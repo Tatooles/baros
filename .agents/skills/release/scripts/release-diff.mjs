@@ -78,6 +78,13 @@ const signals = {
     /^Baros\/Core\/Persistence\/|^Baros\/(Core\/)?Models?\/|^BarosCore\/Sources\/BarosCore\/(Persistence|Models)\/|^BarosCore\/Sources\/BarosCore\/Sync\/Sync(OutboxEntry|CursorState)\.swift$/,
   ).filter((p) => !p.includes("UITestFixture")),
   "Dependencies (Swift packages)": touched(/Package\.resolved$/),
+  // What the app or baros.fit collects, who receives it, and which permissions it asks for: PRIVACY.md checks the disclosures against each hit.
+  "Privacy policy (collected data, providers, permissions, diagnostics)": [
+    ...touched(
+      /\.entitlements$|Info\.plist$|PrivacyInfo\.xcprivacy$|Package\.resolved$|^convex\/schema\.ts$|^Baros\/Core\/Observability\/|Sentry|^BarosCore\/Sources\/BarosCore\/Privacy\/|^SupportSite\/(package\.json|astro\.config\.ts|vercel\.json|src\/layouts\/)/,
+    ).filter((p) => !/Tests\//.test(p)),
+    ...(projectYmlChanges.length ? [`project.yml (${projectYmlChanges.length} non-version lines)`] : []),
+  ],
   "Backend contract (Convex schema/functions)": touched(/^convex\/(?!_generated\/).*\.ts$/).filter((p) => !p.includes(".test.")),
 };
 
