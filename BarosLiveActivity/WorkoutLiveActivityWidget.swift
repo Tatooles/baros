@@ -7,219 +7,299 @@ struct WorkoutLiveActivityWidget: Widget {
         ActivityConfiguration(for: WorkoutLiveActivityAttributes.self) { context in
             WorkoutLiveActivityLockScreenView(context: context)
                 .widgetURL(WorkoutLiveActivityLink.url(for: context.attributes.workoutID))
-                .activityBackgroundTint(BarosBrand.brandBlueBlack)
-                .activitySystemActionForegroundColor(BarosBrand.brandForeground)
+                .activityBackgroundTint(LiveActivityPalette.surface)
+                .activitySystemActionForegroundColor(LiveActivityPalette.foreground)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.bottom) {
-                    HStack(spacing: 10) {
-                        WorkoutLiveActivityMark(size: 24)
+                DynamicIslandExpandedRegion(.leading) {
+                    HStack(spacing: 6) {
+                        WorkoutLiveActivityMark(size: 20, trimHorizontal: true)
+                        WorkoutLiveActivityStateKicker(
+                            isResting: context.isResting,
+                            isLuminanceReduced: false,
+                            compact: true
+                        )
+                    }
+                    .padding(.leading, 10)
+                    .padding(.top, 4)
+                    .accessibilityHidden(true)
+                }
 
-                        Text(context.state.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(BarosBrand.brandForeground)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .truncationMode(.tail)
+                DynamicIslandExpandedRegion(.trailing) {
+                    if context.isResting {
+                        WorkoutLiveActivitySecondaryElapsed(
+                            startedAt: context.attributes.startedAt,
+                            restEndsAt: context.state.restEndsAt,
+                            isLuminanceReduced: false,
+                            font: .caption.monospacedDigit().weight(.medium)
+                        )
+                        .padding(.trailing, 10)
+                        .padding(.top, 4)
+                        .accessibilityHidden(true)
+                    }
+                }
+
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .bottom, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(context.state.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(LiveActivityPalette.foreground)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+
+                                WorkoutLiveActivityTimer(context: context)
+                                    .font(.system(size: 30, weight: .bold).monospacedDigit())
+                                    .tracking(-0.6)
+                                    .foregroundStyle(LiveActivityPalette.foreground)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                    .multilineTextAlignment(.leading)
+                            }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .layoutPriority(1)
 
-                        HStack(spacing: 4) {
-                            if context.isResting {
-                                Image(systemName: "hourglass")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(BarosBrand.brandCobalt)
-                            }
-                            WorkoutLiveActivityTimer(context: context)
-                        }
-                        .font(.title3.monospacedDigit().weight(.bold))
-                        .foregroundStyle(BarosBrand.brandForeground)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .frame(width: 66, alignment: .trailing)
+                            VStack(alignment: .center, spacing: 4) {
+                                Text("SETS")
+                                    .font(.caption2.weight(.semibold))
+                                    .tracking(0.8)
+                                    .foregroundStyle(LiveActivityPalette.secondary)
+                                    .lineLimit(1)
 
-                        WorkoutLiveActivityProgressDial(
-                            completed: context.state.completedSetCount,
-                            total: context.state.totalSetCount,
-                            diameter: 40
-                        )
+                                WorkoutLiveActivityProgressDial(
+                                    completed: context.state.completedSetCount,
+                                    total: context.state.totalSetCount,
+                                    diameter: 44,
+                                    lineWidth: 4,
+                                    isMuted: context.isResting,
+                                    isLuminanceReduced: false
+                                )
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+
+                        if let interval = context.restInterval {
+                            WorkoutLiveActivityRestBar(
+                                interval: interval,
+                                isLuminanceReduced: false
+                            )
+                        }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 2)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 8)
+                    .environment(\.colorScheme, .dark)
                     .workoutLiveActivityActionAccessibility(context: context)
                 }
             } compactLeading: {
-                WorkoutLiveActivityRestMark(context: context)
+                WorkoutLiveActivityRestMark(context: context, size: 20)
+                    .environment(\.colorScheme, .dark)
                     .accessibilityHidden(true)
             } compactTrailing: {
                 WorkoutLiveActivityTimer(context: context)
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(BarosBrand.brandForeground)
-                    .frame(maxWidth: 52)
+                    .font(.footnote.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(
+                        context.isResting
+                            ? LiveActivityPalette.accentForeground
+                            : LiveActivityPalette.foreground
+                    )
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: context.isResting ? 40 : 54, alignment: .trailing)
                     .workoutLiveActivityActionAccessibility(context: context)
             } minimal: {
-                ZStack {
-                    WorkoutLiveActivityRestMark(context: context)
-                }
-                .workoutLiveActivityActionAccessibility(context: context)
+                WorkoutLiveActivityRestMark(context: context, size: 20)
+                    .environment(\.colorScheme, .dark)
+                    .workoutLiveActivityActionAccessibility(context: context)
             }
             .widgetURL(WorkoutLiveActivityLink.url(for: context.attributes.workoutID))
-            .keylineTint(BarosBrand.brandCobalt)
+            .keylineTint(LiveActivityPalette.accentForeground)
         }
     }
 }
 
-private struct WorkoutLiveActivityLockScreenView: View {
-    private struct LayoutMetrics {
-        let metricSpacing: CGFloat
-        let trailingMetricWidth: CGFloat
-        let elapsedTimerMinimumScaleFactor: CGFloat
-        let showsSecondaryCaptions: Bool
-    }
+private enum LiveActivityPalette {
+    static let surface = BarosAdaptiveColor.fixed(0x09121D)
+    static let foreground = BarosAdaptiveColor.fixed(0xF3EBE7)
+    static let secondary = BarosAdaptiveColor.fixed(0xF3EBE7, alpha: 0.70)
+    static let dimmedForeground = BarosAdaptiveColor.fixed(0xF3EBE7, alpha: 0.85)
+    static let dimmedSecondary = BarosAdaptiveColor.fixed(0xF3EBE7, alpha: 0.52)
+    static let track = BarosAdaptiveColor.fixed(0xF3EBE7, alpha: 0.15)
+    static let dimmedTrack = BarosAdaptiveColor.fixed(0xF3EBE7, alpha: 0.08)
+    static let accentFill = BarosAdaptiveColor.fixed(0x1768E5)
+    static let dimmedAccentFill = BarosAdaptiveColor.fixed(0x4D94FF, alpha: 0.68)
+    static let accentForeground = BarosAdaptiveColor.fixed(0x4D94FF)
+    static let dimmedAccentForeground = BarosAdaptiveColor.fixed(0x4D94FF, alpha: 0.85)
+    static let restingRingFill = BarosAdaptiveColor.fixed(0xF3EBE7, alpha: 0.50)
+    static let dimmedRestingRingFill = BarosAdaptiveColor.fixed(0xF3EBE7, alpha: 0.42)
 
+    static let hairline = LinearGradient(
+        colors: [
+            Color.white.opacity(0.14),
+            Color.white.opacity(0.05),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+}
+
+private struct WorkoutLiveActivityLockScreenView: View {
     let context: ActivityViewContext<WorkoutLiveActivityAttributes>
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
-    @ScaledMetric(relativeTo: .caption2) private var elapsedCaptionFontSize: CGFloat = 9
+    @ScaledMetric(relativeTo: .largeTitle) private var scaledHeroTimerSize: CGFloat = 40
 
-    private var layoutMetrics: LayoutMetrics {
-        if dynamicTypeSize.isAccessibilitySize {
-            LayoutMetrics(
-                metricSpacing: 12,
-                trailingMetricWidth: 76,
-                elapsedTimerMinimumScaleFactor: 0.7,
-                showsSecondaryCaptions: false
-            )
-        } else {
-            LayoutMetrics(
-                metricSpacing: 18,
-                trailingMetricWidth: 92,
-                elapsedTimerMinimumScaleFactor: 1,
-                showsSecondaryCaptions: true
-            )
-        }
+    private var primaryColor: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedForeground : LiveActivityPalette.foreground
+    }
+
+    private var secondaryColor: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedSecondary : LiveActivityPalette.secondary
+    }
+
+    private var heroTimerSize: CGFloat {
+        min(max(scaledHeroTimerSize, 36), 44)
     }
 
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(BarosBrand.brandBlueBlack)
-
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            BarosBrand.brandCobalt.opacity(
-                                isLuminanceReduced ? 0.12 : 0.24
-                            ),
-                            BarosBrand.brandCobalt.opacity(0.04),
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                WorkoutLiveActivityMark(
+                    size: dynamicTypeSize.isAccessibilitySize ? 28 : 24,
+                    trimHorizontal: true
                 )
-                .frame(width: 250, height: 42)
-                .rotationEffect(.degrees(-8))
-                .blur(radius: 9)
-                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    WorkoutLiveActivityMark(size: 30)
-                    Text(context.state.title)
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(BarosBrand.brandForeground)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if context.isResting {
-                        Text(
-                            timerInterval: context.attributes.startedAt...Date.distantFuture,
-                            countsDown: false,
-                            showsHours: true
-                        )
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(BarosBrand.brandForeground.opacity(0.62))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .frame(width: 64, alignment: .trailing)
-                    }
+                Text(context.state.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(primaryColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if context.isResting && !dynamicTypeSize.isAccessibilitySize {
+                    WorkoutLiveActivitySecondaryElapsed(
+                        startedAt: context.attributes.startedAt,
+                        restEndsAt: context.state.restEndsAt,
+                        isLuminanceReduced: isLuminanceReduced,
+                        font: .footnote.monospacedDigit().weight(.medium)
+                    )
+                    .layoutPriority(1)
                 }
+            }
 
-                HStack(alignment: .center, spacing: layoutMetrics.metricSpacing) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            if context.isResting {
-                                Image(systemName: "hourglass")
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(BarosBrand.brandCobalt)
-                            }
-                            WorkoutLiveActivityTimer(context: context)
-                        }
-                        .font(.system(.title, design: .rounded).monospacedDigit().weight(.bold))
-                        .foregroundStyle(BarosBrand.brandForeground)
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 0) {
+                    WorkoutLiveActivityStateKicker(
+                        isResting: context.isResting,
+                        isLuminanceReduced: isLuminanceReduced,
+                        compact: false
+                    )
+
+                    WorkoutLiveActivityTimer(context: context)
+                        .font(.system(size: heroTimerSize, weight: .bold).monospacedDigit())
+                        .tracking(-0.8)
+                        .foregroundStyle(primaryColor)
                         .lineLimit(1)
-                        .minimumScaleFactor(layoutMetrics.elapsedTimerMinimumScaleFactor)
+                        .minimumScaleFactor(0.75)
+                        .multilineTextAlignment(.leading)
+                        .padding(.top, 2)
 
-                        if layoutMetrics.showsSecondaryCaptions {
-                            Text(context.isResting ? "REST" : "ELAPSED TIME")
-                                .font(.system(size: elapsedCaptionFontSize, weight: .bold))
-                                .tracking(1.2)
-                                .foregroundStyle(BarosBrand.brandForeground.opacity(0.62))
-                        }
+                    if !dynamicTypeSize.isAccessibilitySize {
                         Group {
                             if let interval = context.restInterval {
-                                ProgressView(timerInterval: interval, countsDown: true) {
-                                    EmptyView()
-                                } currentValueLabel: {
-                                    EmptyView()
-                                }
-                                .progressViewStyle(.linear)
-                                .tint(BarosBrand.brandCobalt)
+                                WorkoutLiveActivityRestBar(
+                                    interval: interval,
+                                    isLuminanceReduced: isLuminanceReduced
+                                )
                             } else {
                                 Color.clear
+                                    .frame(height: 4)
+                                    .accessibilityHidden(true)
                             }
                         }
-                        .frame(height: 3)
-                        .padding(.top, 3)
-                        .accessibilityHidden(true)
+                        .padding(.top, 2)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
 
-                    if context.state.totalSetCount == 0 {
-                        Text("No sets yet")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(BarosBrand.brandForeground.opacity(0.8))
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.8)
-                            .frame(width: layoutMetrics.trailingMetricWidth)
-                            .frame(minHeight: 64)
-                    } else {
+                if dynamicTypeSize.isAccessibilitySize {
+                    accessibilitySetSummary
+                } else {
+                    VStack(alignment: .center, spacing: 4) {
+                        Text("SETS")
+                            .font(.caption2.weight(.semibold))
+                            .tracking(0.8)
+                            .foregroundStyle(secondaryColor)
+                            .lineLimit(1)
+
                         WorkoutLiveActivityProgressDial(
                             completed: context.state.completedSetCount,
                             total: context.state.totalSetCount,
-                            diameter: 68,
-                            showsCaption: layoutMetrics.showsSecondaryCaptions
+                            diameter: 54,
+                            lineWidth: 4.5,
+                            isMuted: context.isResting,
+                            isLuminanceReduced: isLuminanceReduced
                         )
-                        .frame(width: layoutMetrics.trailingMetricWidth)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 15)
 
-            ContainerRelativeShape()
-                .strokeBorder(BarosBrand.brandCobalt, lineWidth: 2)
-                .shadow(
-                    color: BarosBrand.brandCobalt.opacity(
-                        isLuminanceReduced ? 0 : 0.42
-                    ),
-                    radius: 10
+            if dynamicTypeSize.isAccessibilitySize, let interval = context.restInterval {
+                WorkoutLiveActivityRestBar(
+                    interval: interval,
+                    isLuminanceReduced: isLuminanceReduced
                 )
-                .accessibilityHidden(true)
+                .padding(.top, -4)
+            }
         }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .overlay {
+            if !isLuminanceReduced {
+                ContainerRelativeShape()
+                    .strokeBorder(LiveActivityPalette.hairline, lineWidth: 1)
+                    .accessibilityHidden(true)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .workoutLiveActivityActionAccessibility(context: context)
+    }
+
+    @ViewBuilder
+    private var accessibilitySetSummary: some View {
+        if context.state.totalSetCount == 0 {
+            Text("No sets yet")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(secondaryColor)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+        } else {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("SETS")
+                    .font(.caption2.weight(.semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(secondaryColor)
+                    .lineLimit(1)
+
+                let completedText = Text("\(context.state.completedSetCount)")
+                    .font(.title3.weight(.bold).monospacedDigit())
+                    .foregroundStyle(primaryColor)
+                let totalText = Text("/\(context.state.totalSetCount)")
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(secondaryColor)
+
+                Text("\(completedText)\(totalText)")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.numericText())
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
     }
 }
 
@@ -234,6 +314,104 @@ private extension ActivityViewContext where Attributes == WorkoutLiveActivityAtt
     var restInterval: ClosedRange<Date>? {
         guard isResting, let start = state.restStartedAt, let end = state.restEndsAt else { return nil }
         return min(start, end)...end
+    }
+}
+
+private struct WorkoutLiveActivityStateKicker: View {
+    let isResting: Bool
+    let isLuminanceReduced: Bool
+    let compact: Bool
+
+    private var accentColor: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedAccentForeground : LiveActivityPalette.accentForeground
+    }
+
+    private var secondaryColor: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedSecondary : LiveActivityPalette.secondary
+    }
+
+    var body: some View {
+        HStack(spacing: compact ? 4 : 5) {
+            if isResting {
+                Image(systemName: "hourglass")
+                    .font(compact ? .system(size: 9, weight: .semibold) : .caption2.weight(.semibold))
+                    .imageScale(compact ? .medium : .small)
+                    .foregroundStyle(accentColor)
+                Text("REST")
+                    .font(.caption2.weight(.semibold))
+                    .tracking(compact ? 0.6 : 0.8)
+                    .foregroundStyle(accentColor)
+                    .lineLimit(1)
+            } else {
+                Circle()
+                    .fill(accentColor)
+                    .frame(width: compact ? 5 : 6, height: compact ? 5 : 6)
+                Text("ELAPSED")
+                    .font(.caption2.weight(.semibold))
+                    .tracking(compact ? 0.6 : 0.8)
+                    .foregroundStyle(secondaryColor)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+private struct WorkoutLiveActivitySecondaryElapsed: View {
+    let startedAt: Date
+    let restEndsAt: Date?
+    let isLuminanceReduced: Bool
+    let font: Font
+    @ScaledMetric(relativeTo: .footnote) private var shortTimerWidth: CGFloat = 38
+    @ScaledMetric(relativeTo: .footnote) private var longTimerWidth: CGFloat = 58
+
+    private var color: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedSecondary : LiveActivityPalette.secondary
+    }
+
+    private var showsHours: Bool {
+        (restEndsAt ?? .distantFuture).timeIntervalSince(startedAt) >= 3_600
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(
+                timerInterval: startedAt...Date.distantFuture,
+                countsDown: false,
+                showsHours: showsHours
+            )
+            .multilineTextAlignment(.trailing)
+            .frame(maxWidth: showsHours ? longTimerWidth : shortTimerWidth, alignment: .trailing)
+
+            Text("total")
+                .fixedSize()
+        }
+        .font(font)
+        .foregroundStyle(color)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+}
+
+private struct WorkoutLiveActivityRestBar: View {
+    let interval: ClosedRange<Date>
+    let isLuminanceReduced: Bool
+
+    private var fillColor: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedAccentFill : LiveActivityPalette.accentFill
+    }
+
+    var body: some View {
+        ProgressView(timerInterval: interval, countsDown: true) {
+            EmptyView()
+        } currentValueLabel: {
+            EmptyView()
+        }
+        .progressViewStyle(.linear)
+        .tint(fillColor)
+        .frame(height: 4)
+        .clipShape(Capsule())
+        .opacity(isLuminanceReduced ? 0.90 : 1)
+        .accessibilityHidden(true)
     }
 }
 
@@ -259,6 +437,7 @@ private struct WorkoutLiveActivityTimer: View {
 
 private struct WorkoutLiveActivityRestMark: View {
     let context: ActivityViewContext<WorkoutLiveActivityAttributes>
+    let size: CGFloat
 
     var body: some View {
         if let interval = context.restInterval {
@@ -268,21 +447,22 @@ private struct WorkoutLiveActivityRestMark: View {
                 EmptyView()
             }
             .progressViewStyle(.circular)
-            .tint(BarosBrand.brandCobalt)
-            .frame(width: 22, height: 22)
+            .tint(LiveActivityPalette.accentForeground)
+            .frame(width: size, height: size)
             .overlay {
                 Image(systemName: "hourglass")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(BarosBrand.brandForeground)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(LiveActivityPalette.foreground)
             }
         } else {
-            WorkoutLiveActivityMark(size: 22)
+            WorkoutLiveActivityMark(size: size)
         }
     }
 }
 
 private struct WorkoutLiveActivityMark: View {
     let size: CGFloat
+    var trimHorizontal = false
 
     var body: some View {
         ZStack {
@@ -294,6 +474,10 @@ private struct WorkoutLiveActivityMark: View {
                 .scaledToFit()
         }
         .frame(width: size, height: size)
+        .frame(
+            width: trimHorizontal ? size * 0.46 : size,
+            height: trimHorizontal ? size * 0.78 : size
+        )
         .accessibilityHidden(true)
     }
 }
@@ -302,46 +486,80 @@ private struct WorkoutLiveActivityProgressDial: View {
     let completed: Int
     let total: Int
     let diameter: CGFloat
-    var showsCaption = false
-    @ScaledMetric(relativeTo: .caption2) private var captionFontSize: CGFloat = 7
+    let lineWidth: CGFloat
+    let isMuted: Bool
+    let isLuminanceReduced: Bool
 
     private var fraction: Double {
         guard total > 0 else { return 0 }
         return min(1, max(0, Double(completed) / Double(total)))
     }
 
-    private var valueFont: Font {
-        diameter <= 44
-            ? .caption2.monospacedDigit().weight(.bold)
-            : .caption.monospacedDigit().weight(.bold)
+    private var primaryColor: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedForeground : LiveActivityPalette.foreground
+    }
+
+    private var secondaryColor: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedSecondary : LiveActivityPalette.secondary
+    }
+
+    private var trackColor: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedTrack : LiveActivityPalette.track
+    }
+
+    private var progressColor: Color {
+        if isMuted {
+            return isLuminanceReduced
+                ? LiveActivityPalette.dimmedRestingRingFill
+                : LiveActivityPalette.restingRingFill
+        }
+        return isLuminanceReduced
+            ? LiveActivityPalette.dimmedAccentFill
+            : LiveActivityPalette.accentFill
+    }
+
+    private var completedFontSize: CGFloat {
+        diameter <= 48 ? 14 : 16
+    }
+
+    private var totalFontSize: CGFloat {
+        diameter <= 48 ? 11 : 12
     }
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(BarosBrand.brandForeground.opacity(0.18), lineWidth: 4)
+                .strokeBorder(trackColor, lineWidth: lineWidth)
                 .accessibilityHidden(true)
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(
-                    BarosBrand.brandCobalt,
-                    style: StrokeStyle(lineWidth: 4, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .accessibilityHidden(true)
-            VStack(spacing: 0) {
-                Text("\(completed)/\(total)")
-                    .font(valueFont)
-                    .foregroundStyle(BarosBrand.brandForeground)
+
+            if total > 0 {
+                Circle()
+                    .inset(by: lineWidth / 2)
+                    .trim(from: 0, to: fraction)
+                    .stroke(
+                        progressColor,
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .accessibilityHidden(true)
+
+                let completedText = Text("\(completed)")
+                    .font(.system(size: completedFontSize, weight: .bold).monospacedDigit())
+                    .foregroundStyle(primaryColor)
+                let totalText = Text("/\(total)")
+                    .font(.system(size: totalFontSize, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(secondaryColor)
+
+                Text("\(completedText)\(totalText)")
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .padding(.horizontal, 5)
-                if showsCaption {
-                    Text("SETS")
-                        .font(.system(size: captionFontSize, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(BarosBrand.brandForeground.opacity(0.62))
-                }
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, lineWidth + 3)
+                    .contentTransition(.numericText())
+            } else {
+                Text("–")
+                    .font(.system(size: completedFontSize, weight: .medium))
+                    .foregroundStyle(secondaryColor)
+                    .lineLimit(1)
             }
         }
         .frame(width: diameter, height: diameter)
@@ -350,10 +568,13 @@ private struct WorkoutLiveActivityProgressDial: View {
 
 private enum WorkoutLiveActivityAccessibility {
     static func value(context: ActivityViewContext<WorkoutLiveActivityAttributes>) -> Text {
+        let setsText = context.state.totalSetCount == 0
+            ? "no sets yet"
+            : "\(context.state.completedSetCount) of \(context.state.totalSetCount) sets complete"
         if let interval = context.restCountdownInterval {
-            return Text("\(context.state.title), elapsed time \(timerInterval: context.attributes.startedAt...Date.distantFuture, countsDown: false, showsHours: true), rest time remaining \(timerInterval: interval, countsDown: true, showsHours: false), \(context.state.completedSetCount) of \(context.state.totalSetCount) sets complete")
+            return Text("\(context.state.title), elapsed time \(timerInterval: context.attributes.startedAt...Date.distantFuture, countsDown: false, showsHours: true), rest time remaining \(timerInterval: interval, countsDown: true, showsHours: false), \(setsText)")
         }
-        return Text("\(context.state.title), elapsed time \(timerInterval: context.attributes.startedAt...Date.distantFuture, countsDown: false, showsHours: true), \(context.state.completedSetCount) of \(context.state.totalSetCount) sets complete")
+        return Text("\(context.state.title), elapsed time \(timerInterval: context.attributes.startedAt...Date.distantFuture, countsDown: false, showsHours: true), \(setsText)")
     }
 }
 
@@ -367,3 +588,83 @@ private extension View {
             .accessibilityAddTraits(.isButton)
     }
 }
+
+#if DEBUG
+private extension WorkoutLiveActivityAttributes {
+    static var preview: WorkoutLiveActivityAttributes {
+        WorkoutLiveActivityAttributes(
+            workoutID: UUID(),
+            startedAt: Date().addingTimeInterval(-318)
+        )
+    }
+}
+
+private extension WorkoutLiveActivityAttributes.ContentState {
+    static var previewActive: Self {
+        Self(title: "Upper Push", completedSetCount: 2, totalSetCount: 4)
+    }
+
+    static var previewResting: Self {
+        let now = Date()
+        return Self(
+            title: "Upper Push",
+            completedSetCount: 3,
+            totalSetCount: 4,
+            restStartedAt: now.addingTimeInterval(-12),
+            restEndsAt: now.addingTimeInterval(78)
+        )
+    }
+
+    static var previewZeroSets: Self {
+        Self(title: "Workout", completedSetCount: 0, totalSetCount: 0)
+    }
+
+    static var previewComplete: Self {
+        Self(title: "Upper Push", completedSetCount: 4, totalSetCount: 4)
+    }
+
+    static var previewLongTitle: Self {
+        let now = Date()
+        return Self(
+            title: "Upper Body Hypertrophy & Arms",
+            completedSetCount: 12,
+            totalSetCount: 16,
+            restStartedAt: now.addingTimeInterval(-25),
+            restEndsAt: now.addingTimeInterval(65)
+        )
+    }
+}
+
+#Preview("Lock Screen", as: .content, using: WorkoutLiveActivityAttributes.preview) {
+    WorkoutLiveActivityWidget()
+} contentStates: {
+    WorkoutLiveActivityAttributes.ContentState.previewActive
+    WorkoutLiveActivityAttributes.ContentState.previewResting
+    WorkoutLiveActivityAttributes.ContentState.previewZeroSets
+    WorkoutLiveActivityAttributes.ContentState.previewComplete
+    WorkoutLiveActivityAttributes.ContentState.previewLongTitle
+}
+
+#Preview("Dynamic Island Expanded", as: .dynamicIsland(.expanded), using: WorkoutLiveActivityAttributes.preview) {
+    WorkoutLiveActivityWidget()
+} contentStates: {
+    WorkoutLiveActivityAttributes.ContentState.previewActive
+    WorkoutLiveActivityAttributes.ContentState.previewResting
+    WorkoutLiveActivityAttributes.ContentState.previewZeroSets
+    WorkoutLiveActivityAttributes.ContentState.previewLongTitle
+}
+
+#Preview("Dynamic Island Compact", as: .dynamicIsland(.compact), using: WorkoutLiveActivityAttributes.preview) {
+    WorkoutLiveActivityWidget()
+} contentStates: {
+    WorkoutLiveActivityAttributes.ContentState.previewActive
+    WorkoutLiveActivityAttributes.ContentState.previewResting
+}
+
+#Preview("Dynamic Island Minimal", as: .dynamicIsland(.minimal), using: WorkoutLiveActivityAttributes.preview) {
+    WorkoutLiveActivityWidget()
+} contentStates: {
+    WorkoutLiveActivityAttributes.ContentState.previewActive
+    WorkoutLiveActivityAttributes.ContentState.previewResting
+}
+#endif
