@@ -116,7 +116,12 @@ struct ReorderExercisesSheet: View {
     private func undo() {
         guard let previous = history.popLast() else { return }
         notice = nil
-        withAnimation(.snappy(duration: 0.3)) { draft = previous }
+        // Instant when only the grouping changed, as linking is.
+        if previous.orderedIDs == draft.orderedIDs {
+            withoutAnimation { draft = previous }
+        } else {
+            withAnimation(.snappy(duration: 0.3)) { draft = previous }
+        }
     }
 
     private func append(_ exercises: [Exercise], asSuperset: Bool) {
