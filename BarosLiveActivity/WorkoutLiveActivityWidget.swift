@@ -190,11 +190,22 @@ private struct WorkoutLiveActivityLockScreenView: View {
 
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 0) {
-                    WorkoutLiveActivityStateKicker(
-                        isResting: context.isResting,
-                        isLuminanceReduced: isLuminanceReduced,
-                        compact: false
-                    )
+                    HStack(spacing: 5) {
+                        WorkoutLiveActivityStateKicker(
+                            isResting: context.isResting,
+                            isLuminanceReduced: isLuminanceReduced,
+                            compact: false
+                        )
+                        .fixedSize()
+
+                        if context.isResting && dynamicTypeSize.isAccessibilitySize {
+                            WorkoutLiveActivityInlineTotalElapsed(
+                                startedAt: context.attributes.startedAt,
+                                restEndsAt: context.state.restEndsAt,
+                                isLuminanceReduced: isLuminanceReduced
+                            )
+                        }
+                    }
 
                     WorkoutLiveActivityTimer(context: context)
                         .font(.system(size: heroTimerSize, weight: .bold).monospacedDigit())
@@ -353,6 +364,39 @@ private struct WorkoutLiveActivityStateKicker: View {
                     .lineLimit(1)
             }
         }
+    }
+}
+
+private struct WorkoutLiveActivityInlineTotalElapsed: View {
+    let startedAt: Date
+    let restEndsAt: Date?
+    let isLuminanceReduced: Bool
+
+    private var color: Color {
+        isLuminanceReduced ? LiveActivityPalette.dimmedSecondary : LiveActivityPalette.secondary
+    }
+
+    private var showsHours: Bool {
+        (restEndsAt ?? .distantFuture).timeIntervalSince(startedAt) >= 3_600
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("·")
+                .fixedSize()
+            Text("Total")
+                .fixedSize()
+            Text(
+                timerInterval: startedAt...Date.distantFuture,
+                countsDown: false,
+                showsHours: showsHours
+            )
+            .multilineTextAlignment(.leading)
+        }
+        .font(.caption2.monospacedDigit().weight(.medium))
+        .foregroundStyle(color)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 }
 
