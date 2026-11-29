@@ -102,6 +102,8 @@ for (const [key, v] of [...areas].sort((a, b) => b[1].churn - a[1].churn)) {
 console.log("\nSignals:");
 for (const [label, hits] of Object.entries(signals)) {
   console.log(`  ${hits.length ? "YES" : "no "}  ${label}`);
-  for (const h of hits.slice(0, 12)) console.log(`         ${h}`);
-  if (hits.length > 12) console.log(`         ... ${hits.length - 12} more`);
+  // PRIVACY.md reviews every privacy hit, so that signal prints in full.
+  const shown = label.startsWith("Privacy policy") ? hits.length : 12;
+  for (const h of hits.slice(0, shown)) console.log(`         ${h}`);
+  if (hits.length > shown) console.log(`         ... ${hits.length - shown} more`);
 }

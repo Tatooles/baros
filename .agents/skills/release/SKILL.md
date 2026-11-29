@@ -74,7 +74,7 @@ Check GitHub's checks on a `main` candidate: `gh api repos/Tatooles/baros/commit
 
 ### 5. Regression
 
-Follow [REGRESSION.md](REGRESSION.md) on the candidate commit. A blocker gets a fix PR to `main` (⛔ merge), then back to step 4 — the fixed candidate still holds only the base plus release changes, so a pinned base reaches the fix through the release branch.
+Follow [REGRESSION.md](REGRESSION.md) on the candidate commit. A blocker gets a fix PR to `main` (⛔ merge) and a [PRIVACY.md](PRIVACY.md) check of the fix's diff, then back to step 4 — the fixed candidate still holds only the base plus release changes, so a pinned base reaches the fix through the release branch.
 
 **Done when** the regression report shows no blockers.
 
@@ -97,7 +97,7 @@ Show Kevin the `status` and `listing` output, the regression report, and the pri
 Review usually takes a day or two. End the turn; when Kevin says Apple emailed:
 
 - **Approved** (`PENDING_DEVELOPER_RELEASE`) → step 9.
-- **Rejected** → the reason lives in App Store Connect's App Review messages, outside the API: ask Kevin to paste it, or read it with him in the in-app browser. Metadata-only fixes go straight into App Store Connect. Binary fixes take a fix PR to `main` (⛔ merge), a new candidate (step 4, same base rule), regression on the fix's area, `prepare` with the new build, then the resubmission — `asc.mjs` refuses an `UNRESOLVED_ISSUES` submission, so Kevin resubmits that one from the App Store Connect page.
+- **Rejected** → the reason lives in App Store Connect's App Review messages, outside the API: ask Kevin to paste it, or read it with him in the in-app browser. Metadata-only fixes go straight into App Store Connect. Binary fixes take a fix PR to `main` (⛔ merge), a new candidate (step 4, same base rule), regression on the fix's area, a [PRIVACY.md](PRIVACY.md) check of the fix's diff, `prepare` with the new build, then the resubmission — `asc.mjs` refuses an `UNRESOLVED_ISSUES` submission, so Kevin resubmits that one from the App Store Connect page.
 
 ### 9. Release and bump the version
 

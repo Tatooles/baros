@@ -23,7 +23,7 @@ On a branch from `main`, edit `privacy.astro` and the worksheet together, and se
 
 Run `pnpm -C SupportSite test`. Open the PR with the `file-pr` skill, with before/after screenshots of each changed policy section per `AGENTS.md`, and merge it once checks are green. baros.fit deploys from `main`.
 
-**Done when** the PR is merged and `curl -s https://baros.fit/privacy` shows the new `lastUpdated` date.
+**Done when** the PR is merged and `curl -s https://baros.fit/privacy` serves the edited text.
 
 ## 3. App Privacy answers
 
