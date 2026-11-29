@@ -15,7 +15,7 @@ Start once the base is fixed, alongside What's New. In the base range's `release
 
 Then read the policy start to finish for any statement the range made false: a removed provider, a renamed Settings path, a claim tied to an old version.
 
-**Done when** every signal hit and every such PR is either already described accurately or on a list of edits. With no edits, the step 7 summary carries one line: `Privacy: no disclosure changes — <why>`.
+**Done when** every signal hit and every such PR is either already described accurately or on a list of edits. With no edits, confirm `curl -s https://baros.fit/privacy` serves the policy text on `main`, and the step 7 summary carries one line: `Privacy: no disclosure changes — <why>`.
 
 ## 2. Privacy PR
 
@@ -27,6 +27,6 @@ Run `pnpm -C SupportSite test`. Open the PR with the `file-pr` skill, with befor
 
 ## 3. App Privacy answers
 
-The App Store Connect API cannot reach the App Privacy answers. Read the "App Privacy Worksheet" section in `git diff v<previous> origin/main -- docs/release/app-store-submission-pack.md`. When it changed since the last release, whether in step 2 or in a PR in the range, ask Kevin to make App Privacy in App Store Connect match it, or walk the page with him in the in-app browser, before step 7.
+The App Store Connect API cannot reach the App Privacy answers. Read the "App Privacy Worksheet" section in `git diff v<previous> origin/main -- docs/release/app-store-submission-pack.md`. When it changed since the last release, whether in step 2 or in a PR in the range, ask Kevin to make App Privacy in App Store Connect match the worksheet entries for data the candidate collects, or walk the page with him in the in-app browser, before step 7.
 
 **Done when** Kevin confirms App Privacy matches the worksheet, or the worksheet section is unchanged since `v<previous>`.
