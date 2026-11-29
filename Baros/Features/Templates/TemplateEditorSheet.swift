@@ -139,7 +139,12 @@ struct TemplateEditorSheet: View {
     private func undo() {
         guard let previous = history.popLast() else { return }
         notice = nil
-        withAnimation(.snappy(duration: 0.3)) { draft.entries = previous }
+        // Instant when only the grouping changed, as linking is.
+        if previous.map(\.id) == draft.entries.map(\.id) {
+            withoutAnimation { draft.entries = previous }
+        } else {
+            withAnimation(.snappy(duration: 0.3)) { draft.entries = previous }
+        }
     }
 
     private func cancel() {

@@ -41,6 +41,7 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
     /// How far to scroll once a link's label has come or gone above the tapped joint.
     @State private var pendingShift: CGFloat = 0
     @State private var slotChanges = 0
+    @State private var linkToggles = 0
 
     init(
         exercises: [Item],
@@ -220,6 +221,8 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
         .task(id: drag?.id) { await autoscroll() }
         .sensoryFeedback(.impact(weight: .light), trigger: removals)
         .sensoryFeedback(.selection, trigger: slotChanges)
+        // Linking changes the list at once, so the tap is felt rather than seen moving.
+        .sensoryFeedback(.selection, trigger: linkToggles)
         .sensoryFeedback(trigger: drag?.id) { old, new in
             new != nil ? .impact(weight: .medium) : old != nil ? .impact(weight: .light) : nil
         }
@@ -366,14 +369,11 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
             Image(systemName: isLinked ? "link" : "link.badge.plus")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(isLinked ? AppTheme.onBrandAccent : ReorderGrip.color)
-                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 26, height: 26)
                 .background(isLinked ? AppTheme.brandAccentFill : AppTheme.groupedSurface, in: Circle())
                 .overlay(Circle().strokeBorder(isLinked ? Color.clear : ReorderGrip.color.opacity(0.45), lineWidth: 1))
                 .frame(width: 64, height: 44)
                 .contentShape(Rectangle())
-                // The list changes at once; only the tapped joint's icon swaps over.
-                .animation(.snappy(duration: 0.2), value: isLinked)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isLinked ? "Unlink \(names)" : "Link \(names)")
@@ -550,8 +550,6 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
         default: 0
         }
         let toggled = SupersetGrouping.togglingLink(groups, below: upper)
-        // The change is instant. Animated, the cards' own surfaces, the superset outline,
-        // its label and hairlines all fade in and out at once while the rows move.
         if shift != 0, scroll.offset > 0 {
             if supersetCount(toggled) != supersetCount(groups) {
                 // A label was added or removed, so the content's height changes. The scroll
@@ -564,7 +562,10 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
                 scrollHandle.scroll(by: shift, clampingToEnd: false)
             }
         }
-        rearrange(rows.map(\.id), toggled)
+        withoutAnimation {
+            linkToggles += 1
+            rearrange(rows.map(\.id), toggled)
+        }
     }
 
     // MARK: Dragging
@@ -818,6 +819,19 @@ private struct GripPan: UIGestureRecognizerRepresentable {
             otherGestureRecognizer.view is UIScrollView
         }
     }
+}
+
+/// Makes a change with no animation at all, neither one the update inherits nor one
+/// an `.animation` modifier would add.
+///
+/// Linking and its Undo use it. Animated, the cards' own surfaces come and go, and a
+/// superset's label and outline are replaced rather than moved when its first member
+/// changes, since a block is named by its first member. They all cross-fade while the
+/// rows slide.
+func withoutAnimation(_ change: () -> Void) {
+    var transaction = Transaction(animation: nil)
+    transaction.disablesAnimations = true
+    withTransaction(transaction, change)
 }
 
 /// Undo's title, or its icon alone when the bar runs short of room.
