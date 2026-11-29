@@ -27,6 +27,6 @@ Run `pnpm -C SupportSite test`. Open the PR with the `file-pr` skill, with befor
 
 ## 3. App Privacy answers
 
-The App Store Connect API cannot reach the App Privacy answers. When step 2 changed the worksheet, ask Kevin to make App Privacy in App Store Connect match it, or walk the page with him in the in-app browser, before step 7.
+The App Store Connect API cannot reach the App Privacy answers. Read the "App Privacy Worksheet" section in `git diff v<previous> origin/main -- docs/release/app-store-submission-pack.md`. When it changed since the last release, whether in step 2 or in a PR in the range, ask Kevin to make App Privacy in App Store Connect match it, or walk the page with him in the in-app browser, before step 7.
 
-**Done when** Kevin confirms App Privacy matches the worksheet, or the worksheet did not change.
+**Done when** Kevin confirms App Privacy matches the worksheet, or the worksheet section is unchanged since `v<previous>`.
