@@ -10,6 +10,10 @@ enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     /// Watch → iPhone: a freshly launched session is mirrored and waiting for a claim. The start time
     /// lets the iPhone tell this launch from an earlier, abandoned one.
     case readyForClaim(sessionID: UUID, sessionStartedAt: Date)
+    /// Watch → iPhone: this launch couldn't start a session (the Watch is busy, or HealthKit refused), so
+    /// the iPhone records the workout itself now instead of waiting out its timeout. Sent over
+    /// WatchConnectivity `sendMessage`, since there's no mirrored session.
+    case launchFailed(attemptedAt: Date)
     /// iPhone → Watch: the iPhone isn't waiting for this session; end it and save nothing.
     case declineClaim(sessionID: UUID)
     /// iPhone → Watch: the Watch may save this workout, and only on a `finish` naming `token`. It names
@@ -53,7 +57,7 @@ enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     var isDurable: Bool {
         switch self {
         case .finish, .discard, .acknowledged: true
-        case .readyForClaim, .declineClaim, .claim, .continueRecording, .statusRequest, .heartRate: false
+        case .readyForClaim, .launchFailed, .declineClaim, .claim, .continueRecording, .statusRequest, .heartRate: false
         }
     }
 }

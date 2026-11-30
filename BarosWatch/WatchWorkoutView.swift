@@ -17,14 +17,8 @@ struct WatchWorkoutView: View {
                     .multilineTextAlignment(.center)
             }
             .accessibilityIdentifier("BarosWatchIdle")
-        case .waitingForClaim:
-            VStack(spacing: 8) {
-                ProgressView()
-                Text("Starting…")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        case .recording, .ending:
+        case .waitingForClaim, .recording, .ending:
+            // Shown as soon as the session runs; heart rate fills in once the iPhone confirms.
             workout
         }
     }

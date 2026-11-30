@@ -28,6 +28,8 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     /// Allows for clock differences between iPhone and Watch.
     private static let clockTolerance: TimeInterval = 5
     private var readySession: (sessionID: UUID, session: HKWorkoutSession)?
+    /// The Watch reported that this launch couldn't start a session, so none can follow.
+    private var didLaunchFail = false
     /// Called on the main actor with each message from the Watch.
     var onMessage: ((WatchWorkoutMessage) -> Void)?
 
@@ -59,23 +61,33 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
             return false
         }
         readySession = nil
+        didLaunchFail = false
         isAwaitingReadiness = true
         launchRequestedAt = .now
+        LaunchTimings.begin(at: launchRequestedAt)
         defaults.set(launchRequestedAt, forKey: Self.unresolvedLaunchKey)
         defer { isAwaitingReadiness = false }
         do {
             try await healthStore.startWatchApp(toHandle: HealthKitWorkoutRecorder.workoutConfiguration)
+            LaunchTimings.mark("launchReturned")
         } catch {
             // A definite launch failure (for example, the Watch is out of range): no session can follow.
+            LaunchTimings.mark("launchError")
             defaults.removeObject(forKey: Self.unresolvedLaunchKey)
             return false
         }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: Self.mirrorTimeout)
-        while readySession == nil, clock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(200))
+        while readySession == nil, !didLaunchFail, clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        if didLaunchFail, readySession == nil {
+            // The Watch said no session will follow: record on the iPhone now, with no quarantine.
+            defaults.removeObject(forKey: Self.unresolvedLaunchKey)
+            return false
         }
         if readySession == nil {
+            LaunchTimings.mark("timedOut")
             // Abandoned: quarantine from now, so its late session has time to discard itself.
             defaults.set(Date.now, forKey: Self.unresolvedLaunchKey)
             return false
@@ -92,6 +104,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         )
         guard let data = claim.encoded() else { return }
         try? await session.sendToRemoteWorkoutSession(data: data)
+        LaunchTimings.mark("claimSent")
     }
 
     func send(_ command: AppleHealthWatchCommand) {
@@ -122,13 +135,21 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     }
 
     private func adopt(_ session: HKWorkoutSession) {
+        LaunchTimings.mark("mirrorAdopted")
         mirroredSession = session
         session.delegate = self
     }
 
     private func receive(_ data: Data, from session: HKWorkoutSession?) {
         guard let message = WatchWorkoutMessage(data: data) else { return }
+        if case let .launchFailed(attemptedAt) = message {
+            LaunchTimings.mark("launchFailed")
+            let isThisLaunch = attemptedAt >= launchRequestedAt.addingTimeInterval(-Self.clockTolerance)
+            if isAwaitingReadiness, readySession == nil, isThisLaunch { didLaunchFail = true }
+            return
+        }
         if case let .readyForClaim(sessionID, sessionStartedAt) = message {
+            LaunchTimings.mark("readyReceived", watchSessionStartedAt: sessionStartedAt)
             // Only a session started by this launch counts. Anything else (for example, an earlier launch
             // that timed out) is declined, and that Watch session discards.
             let isThisLaunch = sessionStartedAt >= launchRequestedAt.addingTimeInterval(-Self.clockTolerance)
@@ -184,4 +205,48 @@ extension WatchWorkoutLink: WCSessionDelegate {
         guard let data = userInfo[WatchWorkoutMessage.userInfoKey] as? Data else { return }
         Task { @MainActor in self.receive(data, from: nil) }
     }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let data = message[WatchWorkoutMessage.userInfoKey] as? Data else { return }
+        Task { @MainActor in self.receive(data, from: nil) }
+    }
+}
+
+/// Debug builds keep the last few Watch launches' timings (seconds after the launch request), to show
+/// where start-up time goes on a real iPhone and Watch. Release builds record nothing.
+@MainActor
+private enum LaunchTimings {
+    #if DEBUG
+    private static let key = "Baros.Debug.watchLaunchTimings"
+    private static var startedAt: Date?
+    private static var current: [String: String] = [:]
+
+    static func begin(at date: Date) {
+        startedAt = date
+        current = ["requestedAt": date.formatted(.iso8601)]
+        save()
+    }
+
+    static func mark(_ event: String, watchSessionStartedAt: Date? = nil) {
+        guard let startedAt, current[event] == nil else { return }
+        current[event] = String(format: "%.2f", Date.now.timeIntervalSince(startedAt))
+        if let watchSessionStartedAt {
+            current["watchSessionStarted"] = String(format: "%.2f", watchSessionStartedAt.timeIntervalSince(startedAt))
+        }
+        save()
+    }
+
+    private static func save() {
+        var all = UserDefaults.standard.array(forKey: key) as? [[String: String]] ?? []
+        if let index = all.lastIndex(where: { $0["requestedAt"] == current["requestedAt"] }) {
+            all[index] = current
+        } else {
+            all.append(current)
+        }
+        UserDefaults.standard.set(Array(all.suffix(10)), forKey: key)
+    }
+    #else
+    static func begin(at date: Date) {}
+    static func mark(_ event: String, watchSessionStartedAt: Date? = nil) {}
+    #endif
 }

@@ -31,6 +31,8 @@ final class WatchWorkoutManager: NSObject {
     /// How long commands for a stored claim wait for crash recovery before being answered.
     private static let recoveryWait: Duration = .seconds(15)
     private static let stopTimeout: Duration = .seconds(10)
+    /// How long a new launch waits for the previous session to finish saving or closing.
+    private static let previousSessionTimeout: Duration = .seconds(5)
     private static let claimKey = "Baros.Watch.claim"
     private static let outcomesKey = "Baros.Watch.recentOutcomes"
 
@@ -40,6 +42,9 @@ final class WatchWorkoutManager: NSObject {
 
     @ObservationIgnored private let healthStore = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
+    /// The last session this app ended. HealthKit closes it asynchronously, and a new session started
+    /// before it reaches `.ended` can fail to start or to mirror.
+    @ObservationIgnored private var closingSession: HKWorkoutSession?
     @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
     /// Identifies this session in the readiness handshake, so a claim can't land on another session.
     @ObservationIgnored private var sessionID: UUID?
@@ -80,11 +85,17 @@ final class WatchWorkoutManager: NSObject {
     /// Launched by the iPhone with `startWatchApp`. Starts the session and mirroring, then tells the iPhone
     /// it's ready for a claim.
     func start(configuration: HKWorkoutConfiguration) async {
-        guard session == nil else { return }
+        let attemptedAt = Date.now
+        guard await makeRoomForNewSession() else {
+            // Still saving the previous workout: the iPhone records this one itself.
+            sendLaunchFailed(attemptedAt)
+            return
+        }
         let session: HKWorkoutSession
         do {
             session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
         } catch {
+            sendLaunchFailed(attemptedAt)
             return
         }
         let builder = session.associatedWorkoutBuilder()
@@ -94,6 +105,8 @@ final class WatchWorkoutManager: NSObject {
         adopt(session, builder, sessionID: sessionID)
         session.prepare()
         session.startActivity(with: sessionStartedAt)
+        // The workout screen shows now; the claim corrects the start to the iPhone workout's.
+        startDate = sessionStartedAt
         phase = .waitingForClaim
         // Deadlines are armed before any wait, so a slow mirror can't extend an unclaimed session.
         deadlineTask = sessionTask(for: session, after: Self.claimDeadline) { manager in
@@ -101,14 +114,57 @@ final class WatchWorkoutManager: NSObject {
             manager.discardSession(acknowledging: false)
         }
         armAgeLimit(for: session, startedAt: .now)
-        do {
-            try await session.startMirroringToCompanionDevice()
-        } catch {
-            if self.session === session { discardSession(acknowledging: false) }
+        guard await startMirroring(session) else {
+            if self.session === session {
+                discardSession(acknowledging: false)
+                sendLaunchFailed(attemptedAt)
+            }
             return
         }
         guard self.session === session else { return }
         send(.readyForClaim(sessionID: sessionID, sessionStartedAt: sessionStartedAt))
+    }
+
+    /// Clears the way for a new launch: waits for a finishing session to save, replaces an unclaimed one
+    /// (it can never be saved), and lets HealthKit close the last session. False if a claimed session is
+    /// still running, which only a finish or discard from the iPhone may end.
+    private func makeRoomForNewSession() async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: Self.previousSessionTimeout)
+        while phase == .ending || isSettingUp, clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if session != nil {
+            guard claim == nil, !isSettingUp else { return false }
+            discardSession(acknowledging: false)
+        }
+        while let closing = closingSession, closing.state != .ended, clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        closingSession = nil
+        return true
+    }
+
+    /// Mirroring can fail briefly while the previous mirrored session tears down; one retry covers it.
+    private func startMirroring(_ session: HKWorkoutSession) async -> Bool {
+        for attempt in 0..<2 {
+            guard self.session === session else { return false }
+            do {
+                try await session.startMirroringToCompanionDevice()
+                return true
+            } catch {
+                if attempt == 0 { try? await Task.sleep(for: .seconds(1)) }
+            }
+        }
+        return false
+    }
+
+    /// Tells a waiting iPhone right away that this launch has no session, so it records the workout
+    /// itself instead of waiting out its timeout. Only useful immediately, so it isn't queued.
+    private func sendLaunchFailed(_ attemptedAt: Date) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable,
+              let data = WatchWorkoutMessage.launchFailed(attemptedAt: attemptedAt).encoded() else { return }
+        WCSession.default.sendMessage([WatchWorkoutMessage.userInfoKey: data], replyHandler: nil)
     }
 
     /// After a crash or relaunch (`handleActiveWorkoutRecovery`): reattach, re-mirror, and ask the iPhone.
@@ -143,7 +199,10 @@ final class WatchWorkoutManager: NSObject {
         // Setting up or already saving: End has nothing to do (a confirmation may still be on screen).
         guard !isSettingUp, phase != .ending else { return }
         guard let claim, phase == .recording, let session else {
+            let wasWaitingForClaim = phase == .waitingForClaim
             discardSession(acknowledging: false)
+            // Ended before the iPhone claimed it: the iPhone records the workout itself.
+            if wasWaitingForClaim { sendLaunchFailed(.now) }
             return
         }
         send(.statusRequest(workoutID: claim.workoutID, token: claim.token, isEndRequest: true))
@@ -179,7 +238,7 @@ final class WatchWorkoutManager: NSObject {
         case let .continueRecording(workoutID):
             guard claim?.workoutID == workoutID else { return }
             endReplyTask?.cancel()
-        case .acknowledged, .statusRequest, .heartRate, .readyForClaim:
+        case .acknowledged, .statusRequest, .heartRate, .readyForClaim, .launchFailed:
             break // Watch → iPhone only.
         }
     }
@@ -259,6 +318,7 @@ final class WatchWorkoutManager: NSObject {
             }
         }
         session.end()
+        closingSession = session
         if outcome == .failed { builder.discardWorkout() }
         // Only clean up the session this finish started with.
         if self.session === session { clear() }
@@ -268,6 +328,7 @@ final class WatchWorkoutManager: NSObject {
     private func discardSession(acknowledging: Bool, outcome: WatchWorkoutMessage.Outcome = .discarded) {
         let claim = claim
         session?.end()
+        closingSession = session
         builder?.discardWorkout()
         clear()
         if acknowledging, let claim { acknowledge(claim.workoutID, claim.token, outcome) }
@@ -400,7 +461,9 @@ final class WatchWorkoutManager: NSObject {
     private func sessionFailed(_ session: HKWorkoutSession) {
         // For example, another workout app took over the Watch: nothing from this session is saved.
         guard session === self.session, phase != .ending else { return }
+        let wasWaitingForClaim = claim == nil && phase == .waitingForClaim
         discardSession(acknowledging: true, outcome: .failed)
+        if wasWaitingForClaim { sendLaunchFailed(.now) }
     }
 
     private func collectedHeartRate(from builder: HKLiveWorkoutBuilder) {
