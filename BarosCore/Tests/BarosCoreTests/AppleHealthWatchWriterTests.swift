@@ -45,19 +45,29 @@ final class AppleHealthWatchWriterTests: XCTestCase {
     private func snapshot(
         _ status: AppleHealthWorkoutSnapshot.Status,
         endedAfter minutes: Double? = nil,
-        isVisible: Bool = true
+        isVisible: Bool = true,
+        isDeleted: Bool = false
     ) -> AppleHealthWorkoutSnapshot {
         AppleHealthWorkoutSnapshot(
             workoutID: id, status: status, startedAt: start,
             endedAt: minutes.map { start.addingTimeInterval($0 * 60) },
             updatedAt: start.addingTimeInterval((minutes ?? 0) * 60),
-            isDeleted: false, isVisible: isVisible
+            isDeleted: isDeleted, isVisible: isVisible
         )
     }
 
     private func startOnWatch(_ reconciler: AppleHealthWorkoutReconciler) async {
         source.snapshots = [snapshot(.active)]
         await reconciler.requestReconciliation().value
+    }
+
+    /// A 50-minute workout the Watch recorded and saved.
+    private func saveOnWatch(_ reconciler: AppleHealthWorkoutReconciler) async {
+        await startOnWatch(reconciler)
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        await reconciler.requestReconciliation().value
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .saved)
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
     }
 
     func testWatchIsRecordedAsTheWriterBeforeTheClaimIsSent() async {
@@ -176,18 +186,46 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertTrue(ledger.entries.isEmpty)
     }
 
-    func testEditsToAWatchSavedWorkoutAreNotPropagated() async {
-        ledger.save(AppleHealthLedgerEntry(
-            workoutID: id, writer: .watch, phase: .saved, lastWrittenStart: start,
-            lastWrittenEnd: start.addingTimeInterval(50 * 60), isSaveConfirmed: true
-        ))
-        source.snapshots = [snapshot(.completed, endedAfter: 65)]
+    func testEditingAWatchSavedWorkoutReplacesItsHealthCopy() async {
         let reconciler = makeReconciler()
+        await saveOnWatch(reconciler)
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
+        source.snapshots = [snapshot(.completed, endedAfter: 65)]
 
         await reconciler.requestReconciliation().value
 
-        XCTAssertEqual(recorder.saveAttempts, 0)
-        XCTAssertTrue(watch.commands.isEmpty)
+        XCTAssertEqual(recorder.saveAttempts, 1)
+        XCTAssertEqual(ledger.entry(for: id)?.lastWrittenEnd, start.addingTimeInterval(65 * 60))
+        XCTAssertEqual(watch.commands.count, 1, "Only the original finish; the iPhone edits the copy itself")
+    }
+
+    func testDeletingAWatchSavedWorkoutDeletesItsHealthCopy() async {
+        let reconciler = makeReconciler()
+        await saveOnWatch(reconciler)
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
+        source.snapshots = [snapshot(.completed, endedAfter: 50, isDeleted: true)]
+
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.deletedIDs, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
+    }
+
+    func testAWatchCopyNotYetOnTheIPhoneIsDeletedOnceItArrives() async {
+        let reconciler = makeReconciler()
+        await saveOnWatch(reconciler)
+        source.snapshots = [snapshot(.completed, endedAfter: 50, isDeleted: true)]
+
+        // Health hasn't synced the Watch's copy to the iPhone yet: that isn't a delete in Health.
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+        XCTAssertTrue(recorder.deletedIDs.isEmpty)
+
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.deletedIDs, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
     }
 }
 
@@ -225,6 +263,8 @@ private final class WatchTestSnapshotSource: AppleHealthWorkoutSnapshotSource {
 private final class WatchTestRecorder: AppleHealthWorkoutRecording {
     var liveIDs: Set<UUID> = []
     var saveAttempts = 0
+    var savedCopy: AppleHealthSavedCopy?
+    var deletedIDs: [UUID] = []
 
     func authorization() -> AppleHealthAuthorization { .authorized }
     func liveSessionWorkoutIDs() -> Set<UUID> { liveIDs }
@@ -236,12 +276,17 @@ private final class WatchTestRecorder: AppleHealthWorkoutRecording {
         return .visible
     }
     func discardSession(workoutID: UUID) { liveIDs.remove(workoutID) }
-    func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy? { nil }
+    func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy? { savedCopy }
     func saveWorkout(
         workoutID: UUID, startedAt: Date, endedAt: Date, syncVersion: Int64
     ) async throws(AppleHealthRecordingFailure) -> AppleHealthSaveConfirmation {
         saveAttempts += 1
         return .visible
     }
-    func deleteSavedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> Int { 0 }
+    func deleteSavedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> Int {
+        guard savedCopy != nil else { return 0 }
+        savedCopy = nil
+        deletedIDs.append(workoutID)
+        return 1
+    }
 }

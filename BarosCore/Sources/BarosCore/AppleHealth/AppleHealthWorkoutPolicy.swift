@@ -86,9 +86,9 @@ public enum AppleHealthWorkoutPolicy {
         discardLive: AppleHealthWorkoutAction?
     ) -> AppleHealthWorkoutDecision {
         let id = entry.workoutID
-        // Edits and deletes of Watch-saved workouts aren't propagated in 1.6 (ADR 0005, pending the #464
-        // device check of whether the iPhone app can change the Watch app's workout).
-        guard let snapshot, environment.authorization == .authorized, entry.writer != .watch else {
+        // The same for either writer: Health files the Watch app's copy under the iPhone app, so the
+        // iPhone replaces or deletes it directly (#464 device check).
+        guard let snapshot, environment.authorization == .authorized else {
             return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
         }
         let isDeleted = snapshot.isDeleted || snapshot.status == .discarded

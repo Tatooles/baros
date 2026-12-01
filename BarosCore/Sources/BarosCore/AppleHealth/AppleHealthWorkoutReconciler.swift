@@ -336,7 +336,9 @@ public final class AppleHealthWorkoutReconciler {
         case .saved, .savedWhileLocked:
             guard case .finish = entry.pendingWatchCommand else { return }
             entry.phase = .saved
-            entry.isSaveConfirmed = outcome == .saved
+            // Saved on the Watch, but the copy reaches this iPhone's Health store only through Health's own
+            // sync. Until the iPhone has read it, a missing copy means "not here yet", not "deleted in Health".
+            entry.isSaveConfirmed = false
         case .discarded, .failed:
             entry.phase = .abandoned
         }
