@@ -118,6 +118,14 @@ pnpm run convex:test
 pnpm run convex:typecheck
 ```
 
+### PR builds in TestFlight
+
+Every pull request also gets a phone build. An Xcode Cloud workflow on the separate **Baros Dev** app in App Store Connect (`com.kevintatooles.LiftingLog.dev`) archives the `Baros Dev` scheme and sends it to that app's internal TestFlight group. The production Baros app never receives these builds.
+
+- The `Baros Dev` scheme archives the Debug configuration, so a PR build matches the dev app Xcode installs: dev Convex and Clerk, "Baros Dev" name, and developer diagnostics. It talks to the shared dev Convex deployment, so push a PR's backend changes there before testing them.
+- `ci_scripts/ci_post_xcodebuild.sh` writes the PR number, branch, and commit into the build's TestFlight notes. Developer diagnostics shows the same branch and commit inside the app.
+- To switch PRs on a phone, open Baros Dev in the TestFlight app and install another build from its earlier builds. Only one Baros Dev build is installed at a time, and installing one replaces a dev build from Xcode.
+
 ## Convex Setup
 
 Convex auth requires the Clerk JWT issuer domain to be configured on each Convex deployment. For the current development Clerk instance, set:
