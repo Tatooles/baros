@@ -16,6 +16,10 @@ enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     case launchFailed(attemptedAt: Date)
     /// iPhone → Watch: the iPhone isn't waiting for this session; end it and save nothing.
     case declineClaim(sessionID: UUID)
+    /// iPhone → Watch: the iPhone stopped waiting for the launch it requested at `requestedAt` and records
+    /// the workout itself. An unclaimed session that started between `requestedAt` and `abandonedAt` ends
+    /// and saves nothing. Sent when no readiness arrived, so the iPhone has no session ID to decline.
+    case abandonLaunch(requestedAt: Date, abandonedAt: Date)
     /// iPhone → Watch: the Watch may save this workout, and only on a `finish` naming `token`. It names
     /// the session that reported ready, so it can't land on another session.
     case claim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64, sessionID: UUID)
@@ -57,7 +61,8 @@ enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     var isDurable: Bool {
         switch self {
         case .finish, .discard, .acknowledged: true
-        case .readyForClaim, .launchFailed, .declineClaim, .claim, .continueRecording, .statusRequest, .heartRate: false
+        case .readyForClaim, .launchFailed, .declineClaim, .abandonLaunch, .claim, .continueRecording, .statusRequest,
+             .heartRate: false
         }
     }
 }

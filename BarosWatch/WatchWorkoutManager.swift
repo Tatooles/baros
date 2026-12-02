@@ -33,6 +33,8 @@ final class WatchWorkoutManager: NSObject {
     private static let stopTimeout: Duration = .seconds(10)
     /// How long a new launch waits for the previous session to finish saving or closing.
     private static let previousSessionTimeout: Duration = .seconds(5)
+    /// Allows for clock differences between iPhone and Watch.
+    private static let clockTolerance: TimeInterval = 5
     private static let claimKey = "Baros.Watch.claim"
     private static let outcomesKey = "Baros.Watch.recentOutcomes"
 
@@ -48,6 +50,8 @@ final class WatchWorkoutManager: NSObject {
     @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
     /// Identifies this session in the readiness handshake, so a claim can't land on another session.
     @ObservationIgnored private var sessionID: UUID?
+    @ObservationIgnored private var sessionStartedAt: Date?
+    @ObservationIgnored private var readinessTask: Task<Void, Never>?
     @ObservationIgnored private var claim: Claim?
     /// The claim is bound, but `beginCollection` and the metadata aren't done yet.
     @ObservationIgnored private var isSettingUp = false
@@ -103,6 +107,7 @@ final class WatchWorkoutManager: NSObject {
         let sessionID = UUID()
         let sessionStartedAt = Date.now
         adopt(session, builder, sessionID: sessionID)
+        self.sessionStartedAt = sessionStartedAt
         session.prepare()
         session.startActivity(with: sessionStartedAt)
         // The workout screen shows now; the claim corrects the start to the iPhone workout's.
@@ -122,7 +127,22 @@ final class WatchWorkoutManager: NSObject {
             return
         }
         guard self.session === session else { return }
-        send(.readyForClaim(sessionID: sessionID, sessionStartedAt: sessionStartedAt))
+        announceReadiness(for: session, sessionID: sessionID, startedAt: sessionStartedAt)
+    }
+
+    /// Repeats readiness every second until a claim or a decline arrives. Data sent before the iPhone has
+    /// adopted the mirrored session is dropped without an error, so a single send can be lost.
+    private func announceReadiness(for session: HKWorkoutSession, sessionID: UUID, startedAt: Date) {
+        readinessTask?.cancel()
+        let message = WatchWorkoutMessage.readyForClaim(sessionID: sessionID, sessionStartedAt: startedAt)
+        readinessTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.session === session, self.claim == nil, self.phase == .waitingForClaim else { return }
+                self.send(message)
+                self.sendNow(message)
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     /// Clears the way for a new launch: waits for a finishing session to save, replaces an unclaimed one
@@ -162,9 +182,14 @@ final class WatchWorkoutManager: NSObject {
     /// Tells a waiting iPhone right away that this launch has no session, so it records the workout
     /// itself instead of waiting out its timeout. Only useful immediately, so it isn't queued.
     private func sendLaunchFailed(_ attemptedAt: Date) {
+        sendNow(.launchFailed(attemptedAt: attemptedAt))
+    }
+
+    /// WatchConnectivity `sendMessage`, for messages that matter only while the iPhone is reachable.
+    private func sendNow(_ message: WatchWorkoutMessage) {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable,
-              let data = WatchWorkoutMessage.launchFailed(attemptedAt: attemptedAt).encoded() else { return }
-        WCSession.default.sendMessage([WatchWorkoutMessage.userInfoKey: data], replyHandler: nil)
+              let data = message.encoded() else { return }
+        WCSession.default.sendMessage([WatchWorkoutMessage.userInfoKey: data], replyHandler: nil, errorHandler: nil)
     }
 
     /// After a crash or relaunch (`handleActiveWorkoutRecovery`): reattach, re-mirror, and ask the iPhone.
@@ -234,6 +259,14 @@ final class WatchWorkoutManager: NSObject {
         case let .declineClaim(declinedSessionID):
             // The iPhone isn't waiting for this session (for example, its launch timed out).
             guard declinedSessionID == sessionID, claim == nil else { return }
+            discardSession(acknowledging: false)
+        case let .abandonLaunch(requestedAt, abandonedAt):
+            // The iPhone gave up on this launch before hearing from this session, and records it itself.
+            guard
+                claim == nil, phase == .waitingForClaim, let sessionStartedAt,
+                sessionStartedAt >= requestedAt.addingTimeInterval(-Self.clockTolerance),
+                sessionStartedAt <= abandonedAt.addingTimeInterval(Self.clockTolerance)
+            else { return }
             discardSession(acknowledging: false)
         case let .continueRecording(workoutID):
             guard claim?.workoutID == workoutID else { return }
@@ -344,6 +377,9 @@ final class WatchWorkoutManager: NSObject {
     }
 
     private func clear() {
+        readinessTask?.cancel()
+        readinessTask = nil
+        sessionStartedAt = nil
         deadlineTask?.cancel()
         ageTask?.cancel()
         endReplyTask?.cancel()
@@ -516,6 +552,12 @@ extension WatchWorkoutManager: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         guard let data = userInfo[WatchWorkoutMessage.userInfoKey] as? Data,
+              let message = WatchWorkoutMessage(data: data) else { return }
+        Task { @MainActor in self.receive(message) }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let data = message[WatchWorkoutMessage.userInfoKey] as? Data,
               let message = WatchWorkoutMessage(data: data) else { return }
         Task { @MainActor in self.receive(message) }
     }

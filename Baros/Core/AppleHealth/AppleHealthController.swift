@@ -135,7 +135,7 @@ final class AppleHealthController {
             }
         case let .heartRate(workoutID, beatsPerMinute, measuredAt):
             heartRates[workoutID] = LiveHeartRate(beatsPerMinute: beatsPerMinute, measuredAt: measuredAt)
-        case .readyForClaim, .launchFailed, .declineClaim, .claim, .finish, .discard, .continueRecording:
+        case .readyForClaim, .launchFailed, .declineClaim, .abandonLaunch, .claim, .finish, .discard, .continueRecording:
             break // iPhone → Watch only.
         }
     }

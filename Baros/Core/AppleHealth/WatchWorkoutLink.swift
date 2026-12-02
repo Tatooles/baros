@@ -28,6 +28,11 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     /// Allows for clock differences between iPhone and Watch.
     private static let clockTolerance: TimeInterval = 5
     private var readySession: (sessionID: UUID, session: HKWorkoutSession)?
+    /// The mirrored session adopted while the current launch waited, if any.
+    private var launchMirror: HKWorkoutSession?
+    /// The last claim sent. The Watch repeats readiness until a claim arrives, so readiness from the
+    /// claimed session means the claim was lost: it's sent again (the Watch binds a claim only once).
+    private var lastClaim: (sessionID: UUID, data: Data)?
     /// The Watch reported that this launch couldn't start a session, so none can follow.
     private var didLaunchFail = false
     /// Called on the main actor with each message from the Watch.
@@ -61,6 +66,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
             return false
         }
         readySession = nil
+        launchMirror = nil
         didLaunchFail = false
         isAwaitingReadiness = true
         launchRequestedAt = .now
@@ -88,8 +94,15 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         }
         if readySession == nil {
             LaunchTimings.mark("timedOut")
-            // Abandoned: quarantine from now, so its late session has time to discard itself.
-            defaults.set(Date.now, forKey: Self.unresolvedLaunchKey)
+            // Tell this launch's session, if it exists, to end: the iPhone records the workout itself.
+            sendNow(.abandonLaunch(requestedAt: launchRequestedAt, abandonedAt: .now))
+            if launchMirror != nil {
+                // This launch's session already started and was just told to end; no later one can follow.
+                defaults.removeObject(forKey: Self.unresolvedLaunchKey)
+            } else {
+                // Abandoned with no session yet: quarantine from now, so a late one has time to discard itself.
+                defaults.set(Date.now, forKey: Self.unresolvedLaunchKey)
+            }
             return false
         }
         defaults.removeObject(forKey: Self.unresolvedLaunchKey)
@@ -103,6 +116,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
             workoutID: workoutID, startedAt: startedAt, token: token, syncVersion: syncVersion, sessionID: sessionID
         )
         guard let data = claim.encoded() else { return }
+        lastClaim = (sessionID, data)
         try? await session.sendToRemoteWorkoutSession(data: data)
         LaunchTimings.mark("claimSent")
     }
@@ -129,6 +143,18 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         }
     }
 
+    /// Over the mirrored session and WatchConnectivity `sendMessage`, for messages that matter only now.
+    private func sendNow(_ message: WatchWorkoutMessage) {
+        guard let data = message.encoded() else { return }
+        if let session = launchMirror ?? mirroredSession {
+            Task { try? await session.sendToRemoteWorkoutSession(data: data) }
+        }
+        let connectivity = WCSession.default
+        if WCSession.isSupported(), connectivity.activationState == .activated, connectivity.isReachable {
+            connectivity.sendMessage([WatchWorkoutMessage.userInfoKey: data], replyHandler: nil, errorHandler: nil)
+        }
+    }
+
     private func sendOverMirror(_ message: WatchWorkoutMessage) async {
         guard let mirroredSession, let data = message.encoded() else { return }
         try? await mirroredSession.sendToRemoteWorkoutSession(data: data)
@@ -137,6 +163,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     private func adopt(_ session: HKWorkoutSession) {
         LaunchTimings.mark("mirrorAdopted")
         mirroredSession = session
+        if isAwaitingReadiness { launchMirror = session }
         session.delegate = self
     }
 
@@ -150,6 +177,16 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         }
         if case let .readyForClaim(sessionID, sessionStartedAt) = message {
             LaunchTimings.mark("readyReceived", watchSessionStartedAt: sessionStartedAt)
+            // Readiness also arrives over WatchConnectivity; the claim still goes over this launch's mirror.
+            let session = session ?? launchMirror
+            // The Watch repeats readiness every second until it's claimed.
+            if readySession?.sessionID == sessionID { return }
+            if let lastClaim, lastClaim.sessionID == sessionID {
+                if let session = session ?? mirroredSession {
+                    Task { try? await session.sendToRemoteWorkoutSession(data: lastClaim.data) }
+                }
+                return
+            }
             // Only a session started by this launch counts. Anything else (for example, an earlier launch
             // that timed out) is declined, and that Watch session discards.
             let isThisLaunch = sessionStartedAt >= launchRequestedAt.addingTimeInterval(-Self.clockTolerance)
@@ -165,6 +202,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
 
     private func dropMirroredSession(_ session: HKWorkoutSession) {
         if mirroredSession === session { mirroredSession = nil }
+        if launchMirror === session { launchMirror = nil }
         if readySession?.session === session { readySession = nil }
     }
 }
