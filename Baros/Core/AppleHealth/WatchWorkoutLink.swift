@@ -35,6 +35,8 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     private var lastClaim: (sessionID: UUID, data: Data)?
     /// The Watch reported that this launch couldn't start a session, so none can follow.
     private var didLaunchFail = false
+    /// The workout ended while this launch waited.
+    private var didCancelLaunch = false
     /// Called on the main actor with each message from the Watch.
     var onMessage: ((WatchWorkoutMessage) -> Void)?
 
@@ -68,6 +70,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         readySession = nil
         launchMirror = nil
         didLaunchFail = false
+        didCancelLaunch = false
         isAwaitingReadiness = true
         launchRequestedAt = .now
         LaunchTimings.begin(at: launchRequestedAt)
@@ -84,7 +87,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: Self.mirrorTimeout)
-        while readySession == nil, !didLaunchFail, clock.now < deadline {
+        while readySession == nil, !didLaunchFail, !didCancelLaunch, clock.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
         }
         if didLaunchFail, readySession == nil {
@@ -92,8 +95,9 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
             defaults.removeObject(forKey: Self.unresolvedLaunchKey)
             return false
         }
-        if readySession == nil {
-            LaunchTimings.mark("timedOut")
+        if didCancelLaunch || readySession == nil {
+            LaunchTimings.mark(didCancelLaunch ? "cancelled" : "timedOut")
+            readySession = nil
             // Tell this launch's session, if it exists, to end: the iPhone records the workout itself.
             sendNow(.abandonLaunch(requestedAt: launchRequestedAt, abandonedAt: .now))
             if launchMirror != nil {
@@ -107,6 +111,11 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         }
         defaults.removeObject(forKey: Self.unresolvedLaunchKey)
         return true
+    }
+
+    func cancelLaunch() {
+        guard isAwaitingReadiness else { return }
+        didCancelLaunch = true
     }
 
     func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) async {
@@ -240,6 +249,12 @@ extension WatchWorkoutLink: WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        #if DEBUG
+        if let event = userInfo[WatchDiagnostics.userInfoKey] as? String {
+            Task { @MainActor in WatchDiagnostics.store(event) }
+            return
+        }
+        #endif
         guard let data = userInfo[WatchWorkoutMessage.userInfoKey] as? Data else { return }
         Task { @MainActor in self.receive(data, from: nil) }
     }

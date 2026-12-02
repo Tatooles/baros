@@ -36,6 +36,13 @@ final class WatchWorkoutManager: NSObject {
     /// Allows for clock differences between iPhone and Watch.
     private static let clockTolerance: TimeInterval = 5
     private static let claimKey = "Baros.Watch.claim"
+    /// When this Watch build was made, to tell from the diagnostics whether the Watch app updated.
+    private static let buildStamp: String = {
+        guard let url = Bundle.main.executableURL,
+              let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        else { return "unknown" }
+        return date.formatted(.iso8601)
+    }()
     private static let outcomesKey = "Baros.Watch.recentOutcomes"
 
     private(set) var phase: Phase = .idle
@@ -90,7 +97,9 @@ final class WatchWorkoutManager: NSObject {
     /// it's ready for a claim.
     func start(configuration: HKWorkoutConfiguration) async {
         let attemptedAt = Date.now
+        WatchDiagnostics.log("launch: start, phase \(phase), build \(Self.buildStamp), reachable \(WCSession.default.isReachable)")
         guard await makeRoomForNewSession() else {
+            WatchDiagnostics.log("launch: no room (claimed session running)")
             // Still saving the previous workout: the iPhone records this one itself.
             sendLaunchFailed(attemptedAt)
             return
@@ -99,6 +108,7 @@ final class WatchWorkoutManager: NSObject {
         do {
             session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
         } catch {
+            WatchDiagnostics.log("launch: session init failed: \(error)")
             sendLaunchFailed(attemptedAt)
             return
         }
@@ -116,10 +126,13 @@ final class WatchWorkoutManager: NSObject {
         // Deadlines are armed before any wait, so a slow mirror can't extend an unclaimed session.
         deadlineTask = sessionTask(for: session, after: Self.claimDeadline) { manager in
             guard manager.claim == nil else { return }
+            WatchDiagnostics.log("claim deadline passed: ending")
             manager.discardSession(acknowledging: false)
         }
         armAgeLimit(for: session, startedAt: .now)
+        WatchDiagnostics.log("launch: session started \(sessionID.uuidString.prefix(8)), mirroring")
         guard await startMirroring(session) else {
+            WatchDiagnostics.log("launch: mirroring failed twice")
             if self.session === session {
                 discardSession(acknowledging: false)
                 sendLaunchFailed(attemptedAt)
@@ -127,6 +140,7 @@ final class WatchWorkoutManager: NSObject {
             return
         }
         guard self.session === session else { return }
+        WatchDiagnostics.log("launch: mirrored, announcing readiness")
         announceReadiness(for: session, sessionID: sessionID, startedAt: sessionStartedAt)
     }
 
@@ -173,6 +187,7 @@ final class WatchWorkoutManager: NSObject {
                 try await session.startMirroringToCompanionDevice()
                 return true
             } catch {
+                WatchDiagnostics.log("launch: mirroring attempt \(attempt + 1) failed: \(error)")
                 if attempt == 0 { try? await Task.sleep(for: .seconds(1)) }
             }
         }
@@ -245,7 +260,11 @@ final class WatchWorkoutManager: NSObject {
         switch message {
         case let .claim(workoutID, startedAt, token, syncVersion, claimSessionID):
             // Bind synchronously, so a finish in the same batch sees the claim.
-            guard phase == .waitingForClaim, claim == nil, claimSessionID == sessionID, let session, let builder else { return }
+            guard phase == .waitingForClaim, claim == nil, claimSessionID == sessionID, let session, let builder else {
+                WatchDiagnostics.log("claim ignored: phase \(phase), claimed \(claim != nil), session match \(claimSessionID == sessionID)")
+                return
+            }
+            WatchDiagnostics.log("claim received")
             deadlineTask?.cancel()
             let claim = Claim(workoutID: workoutID, token: token)
             self.claim = claim
@@ -255,10 +274,12 @@ final class WatchWorkoutManager: NSObject {
             startDate = startedAt
             Task { await setUp(session, builder, startedAt: startedAt, workoutID: workoutID, syncVersion: syncVersion) }
         case let .finish(workoutID, token, _), let .discard(workoutID, token):
+            WatchDiagnostics.log("\(message.isFinish ? "finish" : "discard") received")
             handleTerminal(message, workoutID: workoutID, token: token)
         case let .declineClaim(declinedSessionID):
             // The iPhone isn't waiting for this session (for example, its launch timed out).
             guard declinedSessionID == sessionID, claim == nil else { return }
+            WatchDiagnostics.log("declined by iPhone: ending")
             discardSession(acknowledging: false)
         case let .abandonLaunch(requestedAt, abandonedAt):
             // The iPhone gave up on this launch before hearing from this session, and records it itself.
@@ -266,7 +287,11 @@ final class WatchWorkoutManager: NSObject {
                 claim == nil, phase == .waitingForClaim, let sessionStartedAt,
                 sessionStartedAt >= requestedAt.addingTimeInterval(-Self.clockTolerance),
                 sessionStartedAt <= abandonedAt.addingTimeInterval(Self.clockTolerance)
-            else { return }
+            else {
+                WatchDiagnostics.log("abandonLaunch ignored: phase \(phase), claimed \(claim != nil)")
+                return
+            }
+            WatchDiagnostics.log("abandonLaunch: ending")
             discardSession(acknowledging: false)
         case let .continueRecording(workoutID):
             guard claim?.workoutID == workoutID else { return }

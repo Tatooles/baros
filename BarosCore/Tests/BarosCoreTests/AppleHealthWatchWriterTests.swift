@@ -186,6 +186,39 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertTrue(ledger.entries.isEmpty)
     }
 
+    func testDiscardingDuringTheWatchLaunchEndsTheLaunchAtOnce() async {
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        let pass = reconciler.requestReconciliation()
+        while !watch.isLaunchHeld { await Task.yield() }
+
+        source.snapshots = [snapshot(.discarded)]
+        reconciler.requestReconciliation()
+        await pass.value
+
+        XCTAssertEqual(watch.launchCancellations, 1)
+        XCTAssertTrue(recorder.liveIDs.isEmpty, "No iPhone session for a workout discarded during the launch")
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+    }
+
+    func testFinishingDuringTheWatchLaunchSavesOnTheIPhone() async {
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        let pass = reconciler.requestReconciliation()
+        while !watch.isLaunchHeld { await Task.yield() }
+
+        source.snapshots = [snapshot(.completed, endedAfter: 1)]
+        reconciler.requestReconciliation()
+        await pass.value
+
+        XCTAssertEqual(watch.launchCancellations, 1)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+        XCTAssertEqual(recorder.saveAttempts, 1)
+        XCTAssertEqual(ledger.entry(for: id)?.writer, .iPhone)
+    }
+
     func testEditingAWatchSavedWorkoutReplacesItsHealthCopy() async {
         let reconciler = makeReconciler()
         await saveOnWatch(reconciler)
@@ -238,7 +271,23 @@ private final class FakeWatchLink: AppleHealthWatchLinking {
     var writerWhenClaimWasSent: AppleHealthLedgerEntry.Writer?
     var commands: [AppleHealthWatchCommand] = []
 
-    func prepareWatchSession(workoutID: UUID) async -> Bool { isReady }
+    /// When set, a launch waits until `cancelLaunch`, like a Watch that never answers.
+    var holdsLaunch = false
+    var launchCancellations = 0
+    private var heldLaunch: CheckedContinuation<Bool, Never>?
+
+    func prepareWatchSession(workoutID: UUID) async -> Bool {
+        guard holdsLaunch else { return isReady }
+        return await withCheckedContinuation { heldLaunch = $0 }
+    }
+
+    func cancelLaunch() {
+        launchCancellations += 1
+        heldLaunch?.resume(returning: false)
+        heldLaunch = nil
+    }
+
+    var isLaunchHeld: Bool { heldLaunch != nil }
 
     func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) async {
         writerWhenClaimWasSent = ledger?.entry(for: workoutID)?.writer

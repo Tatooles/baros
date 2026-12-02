@@ -106,6 +106,7 @@
 		912D588B86AACB756EE66B37 /* CompletedWorkoutEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B73A1BFB640E17165FD3E49 /* CompletedWorkoutEditView.swift */; };
 		91EB3D646631398A9F52C3DB /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E183433B1845E81797DCE67 /* HistoryView.swift */; };
 		920C6FE31D76F085CA3A6293 /* BarosBrand.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC0941499EC84B7040CE8EDF /* BarosBrand.swift */; };
+		922EEFD85B9FED15E65A7190 /* WatchDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67C80BB2981D35612E94B2A9 /* WatchDiagnostics.swift */; };
 		938D96AFF51E6A9ADC7C8F39 /* AppUpdateServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53ACF4138F734FA696F1E985 /* AppUpdateServiceTests.swift */; };
 		9648E59EF3C2727A04EAC646 /* OnboardingFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD824F36A386212D32C34A33 /* OnboardingFlow.swift */; };
 		993F5CDC336BB46EBF7ADF9E /* WatchWorkoutLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 687AB83ACC71D0998A73B02E /* WatchWorkoutLink.swift */; };
@@ -133,6 +134,7 @@
 		C076EEB341F310F942D5B804 /* ConvexSyncArgumentMapperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 110A73B9F77C374CF5A3F0DF /* ConvexSyncArgumentMapperTests.swift */; };
 		C4FFD221970EFA50DF0BBF5C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D98BD4C40E1C5B8977BF9AC5 /* SettingsView.swift */; };
 		C6DC63CA4B0DFB832C7E5CE5 /* RestTimerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 776F226A3F2002E996B67500 /* RestTimerViews.swift */; };
+		CAF165318E11BE3656CF1C14 /* WatchDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67C80BB2981D35612E94B2A9 /* WatchDiagnostics.swift */; };
 		CF89B18ADB82484845F4BD6A /* SwiftDataTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1D50ACD78458E239985830 /* SwiftDataTestSupport.swift */; };
 		D0ADE9D5A7C759EC582ADC14 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = BA5076EFED2D8140E77C87FB /* Sentry */; };
 		D138C3521227342BFEFBB84D /* TimedExerciseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81CCBA2B96D9D02F9A9F97D /* TimedExerciseUITests.swift */; };
@@ -271,6 +273,7 @@
 		62D75149FBAE878C25D0D614 /* ExerciseHistoryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseHistoryRow.swift; sourceTree = "<group>"; };
 		63D053CC597AD0865A0C84D5 /* WhatsNewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewSheet.swift; sourceTree = "<group>"; };
 		679FD279B71FD0B706AFCD1A /* WatchWorkoutMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutMessage.swift; sourceTree = "<group>"; };
+		67C80BB2981D35612E94B2A9 /* WatchDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchDiagnostics.swift; sourceTree = "<group>"; };
 		681B3BF8E6FAF5257948AB56 /* SignedOutReminderBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignedOutReminderBanner.swift; sourceTree = "<group>"; };
 		687AB83ACC71D0998A73B02E /* WatchWorkoutLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutLink.swift; sourceTree = "<group>"; };
 		6BD656B1F611BE5925B97EB6 /* HomePastWorkoutReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePastWorkoutReviewView.swift; sourceTree = "<group>"; };
@@ -700,6 +703,7 @@
 		DFFA79E5FF736FE491A16F84 /* WatchLink */ = {
 			isa = PBXGroup;
 			children = (
+				67C80BB2981D35612E94B2A9 /* WatchDiagnostics.swift */,
 				679FD279B71FD0B706AFCD1A /* WatchWorkoutMessage.swift */,
 			);
 			path = WatchLink;
@@ -1046,6 +1050,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2C511C5F16290109004E6C4F /* BarosWatchApp.swift in Sources */,
+				922EEFD85B9FED15E65A7190 /* WatchDiagnostics.swift in Sources */,
 				59287D4F7180F50496966B5E /* WatchWorkoutManager.swift in Sources */,
 				84A04EB1C3B7B1F0DA1D15C5 /* WatchWorkoutMessage.swift in Sources */,
 				85A7ADB5A0267BC4ABC2112E /* WatchWorkoutView.swift in Sources */,
@@ -1135,6 +1140,7 @@
 				7D7C7011281BAC6866B28823 /* TemplateReviewView.swift in Sources */,
 				4BD77D210ECA5340A1F37DE4 /* TemplatesListView.swift in Sources */,
 				1641AD7E3908F4AD86002131 /* UIHangContextObservability.swift in Sources */,
+				CAF165318E11BE3656CF1C14 /* WatchDiagnostics.swift in Sources */,
 				993F5CDC336BB46EBF7ADF9E /* WatchWorkoutLink.swift in Sources */,
 				C04DFA83EFA1D38BEECBBFBD /* WatchWorkoutMessage.swift in Sources */,
 				60B195E54051085E1C59AA35 /* WhatsNewSheet.swift in Sources */,

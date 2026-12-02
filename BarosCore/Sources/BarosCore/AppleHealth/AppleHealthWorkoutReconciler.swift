@@ -18,6 +18,8 @@ public final class AppleHealthWorkoutReconciler {
     private var generation = 0
     private var isReconciliationPending = false
     private var drainTask: Task<Void, Never>?
+    /// The workout whose Watch launch the current pass is waiting on.
+    private var launchingWorkoutID: UUID?
     private var expiryTasks: [UUID: Task<Void, Never>] = [:]
 
     public init(
@@ -40,6 +42,7 @@ public final class AppleHealthWorkoutReconciler {
     @discardableResult
     public func requestReconciliation() -> Task<Void, Never> {
         isReconciliationPending = true
+        cancelLaunchIfWorkoutEnded()
         if let drainTask { return drainTask }
         let task = Task { [weak self] in
             guard let self else { return }
@@ -69,6 +72,25 @@ public final class AppleHealthWorkoutReconciler {
     public func resumeAfterLocalDataReset() {
         isPaused = false
         requestReconciliation()
+    }
+
+    /// A pass waiting on a Watch launch can't see changes until the wait ends, so a workout finished or
+    /// discarded meanwhile would leave the Watch running for the whole launch timeout. Stop the wait now.
+    private func cancelLaunchIfWorkoutEnded() {
+        guard let launchingWorkoutID else { return }
+        guard let snapshot = try? snapshotSource.snapshots(includingWorkoutIDs: [launchingWorkoutID])
+            .first(where: { $0.workoutID == launchingWorkoutID }) else { return }
+        if snapshot.isDeleted || snapshot.status != .active {
+            watchLink?.cancelLaunch()
+        }
+    }
+
+    private func isStillActive(_ workoutID: UUID) -> Bool {
+        guard let snapshots = try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID]) else {
+            return true // Unknown isn't "ended": record it as before.
+        }
+        guard let snapshot = snapshots.first(where: { $0.workoutID == workoutID }) else { return false }
+        return !snapshot.isDeleted && snapshot.status == .active
     }
 
     private func drain() async {
@@ -131,8 +153,19 @@ public final class AppleHealthWorkoutReconciler {
     ) async {
         switch action {
         case let .launchWatch(workoutID, startedAt, syncVersion):
+            launchingWorkoutID = workoutID
             let isReady = await watchLink?.prepareWatchSession(workoutID: workoutID) ?? false
+            launchingWorkoutID = nil
             guard isCurrent(passGeneration) else { return }
+            if !isReady, !isStillActive(workoutID) {
+                // Finished or discarded during the launch: start no session. The next pass saves a finished
+                // workout with the fallback and abandons a discarded one.
+                update(workoutID, passGeneration) { entry in
+                    entry.writer = .iPhone
+                    entry.phase = .sessionLost
+                }
+                return
+            }
             guard isReady, let watchLink else {
                 // A definite or timed-out failure before any claim: the iPhone records it instead.
                 update(workoutID, passGeneration) { entry in

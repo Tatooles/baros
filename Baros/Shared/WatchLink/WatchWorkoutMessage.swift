@@ -57,6 +57,10 @@ enum WatchWorkoutMessage: Codable, Equatable, Sendable {
         self = message
     }
 
+    var isFinish: Bool {
+        if case .finish = self { true } else { false }
+    }
+
     /// Commands the iPhone also queues with `transferUserInfo`, so they survive the Watch being away.
     var isDurable: Bool {
         switch self {
