@@ -286,7 +286,7 @@ final class WatchWorkoutManager: NSObject {
             guard
                 claim == nil, phase == .waitingForClaim, let sessionStartedAt,
                 sessionStartedAt >= requestedAt.addingTimeInterval(-Self.clockTolerance),
-                sessionStartedAt <= abandonedAt.addingTimeInterval(Self.clockTolerance)
+                sessionStartedAt <= abandonedAt
             else {
                 WatchDiagnostics.log("abandonLaunch ignored: phase \(phase), claimed \(claim != nil)")
                 return

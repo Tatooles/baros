@@ -32,7 +32,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     private var launchMirror: HKWorkoutSession?
     /// The last claim sent. The Watch repeats readiness until a claim arrives, so readiness from the
     /// claimed session means the claim was lost: it's sent again (the Watch binds a claim only once).
-    private var lastClaim: (sessionID: UUID, data: Data)?
+    private var lastClaim: (workoutID: UUID, sessionID: UUID, message: WatchWorkoutMessage)?
     /// The Watch reported that this launch couldn't start a session, so none can follow.
     private var didLaunchFail = false
     /// The workout ended while this launch waited.
@@ -129,13 +129,13 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         let claim = WatchWorkoutMessage.claim(
             workoutID: workoutID, startedAt: startedAt, token: token, syncVersion: syncVersion, sessionID: sessionID
         )
-        guard let data = claim.encoded() else { return }
-        lastClaim = (sessionID, data)
-        try? await session.sendToRemoteWorkoutSession(data: data)
+        lastClaim = (workoutID, sessionID, claim)
+        sendNow(claim, over: session)
         LaunchTimings.mark("claimSent")
     }
 
     func send(_ command: AppleHealthWatchCommand) {
+        if lastClaim?.workoutID == command.workoutID { lastClaim = nil }
         let message: WatchWorkoutMessage = switch command {
         case let .finish(workoutID, token, endedAt): .finish(workoutID: workoutID, token: token, endedAt: endedAt)
         case let .discard(workoutID, token): .discard(workoutID: workoutID, token: token)
@@ -191,23 +191,22 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         }
         if case let .readyForClaim(sessionID, sessionStartedAt) = message {
             LaunchTimings.mark("readyReceived", watchSessionStartedAt: sessionStartedAt)
-            // Readiness also arrives over WatchConnectivity; the claim still goes over this launch's mirror.
-            let session = session ?? launchMirror
             // The Watch repeats readiness every second until it's claimed.
             if readySession?.sessionID == sessionID { return }
             if let lastClaim, lastClaim.sessionID == sessionID {
-                if let session = session ?? mirroredSession {
-                    Task { try? await session.sendToRemoteWorkoutSession(data: lastClaim.data) }
-                }
+                sendNow(lastClaim.message, over: session)
                 return
             }
             // Only a session started by this launch counts. Anything else (for example, an earlier launch
             // that timed out) is declined, and that Watch session discards.
             let isThisLaunch = sessionStartedAt >= launchRequestedAt.addingTimeInterval(-Self.clockTolerance)
-            if isAwaitingReadiness, readySession == nil, isThisLaunch {
-                // Before this launch's mirror is adopted there's nowhere to send a claim: the next repeat
-                // of readiness will find it.
-                if let session { readySession = (sessionID, session) }
+            // A claim goes only to readiness that arrives over the mirror adopted during this launch; a mirror
+            // from a launch already given up on is declined, even if its start time looks recent.
+            let isThisLaunchsMirror = session != nil && session === launchMirror
+            if isAwaitingReadiness, readySession == nil, isThisLaunch, session == nil {
+                // Over WatchConnectivity: wait for the repeat over this launch's mirror.
+            } else if isAwaitingReadiness, readySession == nil, isThisLaunch, isThisLaunchsMirror, let session {
+                readySession = (sessionID, session)
             } else {
                 // Declined over every channel, since a session that never mirrored only hears WatchConnectivity.
                 sendNow(.declineClaim(sessionID: sessionID), over: session)
