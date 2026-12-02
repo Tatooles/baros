@@ -9,13 +9,28 @@ enum WatchDiagnostics {
 
     /// On the Watch: queue one event for the iPhone. `transferUserInfo` delivers it even if the iPhone
     /// isn't reachable right now.
+    @MainActor
     static func log(_ event: String) {
         #if DEBUG && os(watchOS)
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-        let line = "\(Date.now.formatted(.iso8601)) \(event)"
-        WCSession.default.transferUserInfo([userInfoKey: line])
+        guard WCSession.isSupported() else { return }
+        pending.append("\(Date.now.formatted(.iso8601)) \(event)")
+        flush()
         #endif
     }
+
+    /// Sends lines held while WatchConnectivity was still activating (a cold launch logs before that).
+    @MainActor
+    static func flush() {
+        #if DEBUG && os(watchOS)
+        guard WCSession.default.activationState == .activated else { return }
+        for line in pending {
+            WCSession.default.transferUserInfo([userInfoKey: line])
+        }
+        pending = []
+        #endif
+    }
+
+    @MainActor private static var pending: [String] = []
 
     /// On the iPhone: keep the last 200 events.
     static func store(_ event: String) {

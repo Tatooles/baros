@@ -573,7 +573,9 @@ extension WatchWorkoutManager: HKLiveWorkoutBuilderDelegate {
 }
 
 extension WatchWorkoutManager: WCSessionDelegate {
-    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {}
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
+        Task { @MainActor in WatchDiagnostics.flush() }
+    }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         guard let data = userInfo[WatchWorkoutMessage.userInfoKey] as? Data,
