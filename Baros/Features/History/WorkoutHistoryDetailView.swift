@@ -1,4 +1,5 @@
 import BarosCore
+import HealthKit
 import SwiftData
 import SwiftUI
 
@@ -184,7 +185,11 @@ struct WorkoutHistoryDetailView: View {
         let entry = AppleHealthLedgerStore().entry(for: session.id)
         switch (entry?.phase, entry?.writer) {
         case (.saved, .iPhone), (.saved, .watch):
-            // The same whichever device recorded it: Baros history is the source of truth.
+            // The same whichever device recorded it: Baros history is the source of truth. Without Health
+            // access the delete can't reach Health (ADR 0005), so don't promise it.
+            guard HKHealthStore().authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else {
+                return "This removes it from your history. Its copy in Apple Health stays, because Baros no longer has Health access. This can't be undone."
+            }
             return "This removes it from your history and from Apple Health. This can't be undone."
         default:
             return "This removes it from your history. This can't be undone."
