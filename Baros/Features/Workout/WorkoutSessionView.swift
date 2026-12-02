@@ -11,6 +11,7 @@ struct WorkoutSessionView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     let session: WorkoutSession
     @Bindable var engine: ActiveWorkoutEngine
@@ -24,7 +25,8 @@ struct WorkoutSessionView: View {
     @State private var swappingLoggedExercise: LoggedExercise?
     @State private var selectedHistoryExercise: LoggedExercise?
     @State private var pendingScrollTarget: UUID?
-    @State private var collapsedExerciseIDs: Set<UUID> = []
+    @State private var autoCollapseScrollTarget: AutoCollapseScrollTarget?
+    @State private var exerciseCollapseState = WorkoutExerciseCollapseState()
     @State private var revealedExerciseNoteIDs: Set<UUID> = []
     @State private var isWorkoutNoteRevealed = false
     @State private var cachedSortedLoggedExercises: [LoggedExercise]?
@@ -139,6 +141,12 @@ struct WorkoutSessionView: View {
                 UIHangContextObservability.shared.addExerciseDismissed()
                 completeExerciseSelection(scrollProxy: scrollProxy)
             }
+            .onChange(of: autoCollapseScrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation(exerciseCollapseAnimation) {
+                    scrollProxy.scrollTo(target.exerciseID, anchor: .top)
+                }
+            }
             .onChange(of: focusedField) { previousField, newField in
                 UIHangContextObservability.shared.focusChanged(to: newField)
                 if newField != nil {
@@ -156,6 +164,8 @@ struct WorkoutSessionView: View {
                     focusTransitionCoordinator.cancelPendingReveal()
                     focusTransitionCoordinator.synchronizeFocus(nil)
                     focusedField = nil
+                } else if let exerciseID = exerciseID(for: newField) {
+                    recordExerciseInteraction(exerciseID)
                 }
                 if timeEntry?.setID != rpeEditingSetID,
                    RPEEditingFocusPolicy.shouldReset(editingSetID: rpeEditingSetID, newFocusedField: newField) {
@@ -205,6 +215,7 @@ struct WorkoutSessionView: View {
             Button("Retry") {
                 do {
                     try engine.retrySetSave(in: session, context: modelContext)
+                    reconcileExerciseCollapseState()
                 } catch {
                 }
             }
@@ -242,8 +253,12 @@ struct WorkoutSessionView: View {
                 resignFocus()
             }
         }
+        .onChange(of: session.id) { _, _ in
+            exerciseCollapseState = WorkoutExerciseCollapseState()
+        }
         .onChange(of: loggedExerciseStructureKey, initial: true) { _, _ in
             cachedSortedLoggedExercises = session.sortedLoggedExercises
+            reconcileExerciseCollapseState()
             updateUIHangWorkoutContext(becameCurrent: false)
         }
         .onDisappear {
@@ -403,6 +418,9 @@ struct WorkoutSessionView: View {
                 } catch {
                 }
             }
+            if !engine.hasPendingSetSave {
+                recordExerciseInteraction(set.loggedExercise?.id)
+            }
         }
         rpeEditingSetID = nil
         if value != nil || engine.hasPendingSetSave {
@@ -428,6 +446,8 @@ struct WorkoutSessionView: View {
             assign: { self.focusedField = $0 }
         )
         guard let scrollTarget else { return }
+        cachedSortedLoggedExercises = session.sortedLoggedExercises
+        recordExerciseInteraction(scrollTarget, keepInViewIfCollapsedAbove: false)
         focusTransitionCoordinator.scheduleReveal(after: .milliseconds(350)) {
             withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) {
                 scrollProxy.scrollTo(scrollTarget, anchor: .top)
@@ -473,6 +493,7 @@ struct WorkoutSessionView: View {
             keepShownTime()
             rpeEditingSetID = nil
             timeEntry = SetTimeEntry(setID: set.id, startingSeconds: startingSeconds)
+            recordExerciseInteraction(set.loggedExercise?.id)
         case .change(let seconds):
             guard timeEntry?.setID == set.id else { return }
             timeEntry?.seconds = seconds
@@ -523,16 +544,129 @@ struct WorkoutSessionView: View {
         }
     }
 
+    private var exerciseCollapseAnimation: Animation? {
+        reduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0)
+    }
+
+    private var currentCollapseItems: [WorkoutExerciseCollapseItem] {
+        (cachedSortedLoggedExercises ?? session.sortedLoggedExercises).map(WorkoutExerciseCollapseItem.init)
+    }
+
+    private func reconcileExerciseCollapseState() {
+        var nextState = exerciseCollapseState
+        nextState.reconcile(with: currentCollapseItems)
+        if nextState != exerciseCollapseState {
+            exerciseCollapseState = nextState
+        }
+    }
+
+    private func recordExerciseInteraction(
+        _ exerciseID: UUID?,
+        keepInViewIfCollapsedAbove: Bool = true
+    ) {
+        guard let exerciseID, !engine.hasPendingSetSave else { return }
+        let items = currentCollapseItems
+        var nextState = exerciseCollapseState
+        let newlyCollapsed = nextState.handleInteraction(with: exerciseID, exercises: items)
+        guard prepareForAutoCollapse(newlyCollapsed) else { return }
+        guard nextState != exerciseCollapseState else { return }
+        if newlyCollapsed.isEmpty {
+            exerciseCollapseState = nextState
+        } else {
+            let shouldScrollToExercise = keepInViewIfCollapsedAbove
+                && WorkoutExerciseCollapseState.containsCollapsedExerciseAbove(
+                    exerciseID,
+                    in: newlyCollapsed,
+                    exercises: items
+                )
+            withAnimation(exerciseCollapseAnimation) {
+                revealedExerciseNoteIDs.subtract(newlyCollapsed)
+                exerciseCollapseState = nextState
+                if shouldScrollToExercise {
+                    autoCollapseScrollTarget = AutoCollapseScrollTarget(exerciseID: exerciseID)
+                }
+            }
+        }
+    }
+
+    private func prepareForAutoCollapse(_ newlyCollapsed: Set<UUID>) -> Bool {
+        guard !newlyCollapsed.isEmpty else { return true }
+        if let focusedExerciseID = exerciseID(for: focusedField),
+           newlyCollapsed.contains(focusedExerciseID) {
+            focusTransitionCoordinator.transition(
+                to: nil,
+                commit: setInputRegistry.commit,
+                assign: { field in
+                    withAnimation(.workoutFocusDismissal) { focusedField = field }
+                }
+            )
+            guard !engine.hasPendingSetSave else { return false }
+        }
+        if let timeSetID = timeEntry?.setID,
+           let timeExerciseID = exerciseID(forSetID: timeSetID),
+           newlyCollapsed.contains(timeExerciseID) {
+            keepShownTime()
+            guard !engine.hasPendingSetSave else { return false }
+            withAnimation(.workoutFocusDismissal) { timeEntry = nil }
+        }
+        if let rpeSetID = rpeEditingSetID,
+           let rpeExerciseID = exerciseID(forSetID: rpeSetID),
+           newlyCollapsed.contains(rpeExerciseID) {
+            rpeEditingSetID = nil
+        }
+        return true
+    }
+
+    private func exerciseID(for field: WorkoutField?) -> UUID? {
+        switch field {
+        case .exerciseNotes(let id):
+            return id
+        case .setWeight(let setID), .setReps(let setID):
+            return exerciseID(forSetID: setID)
+        case .workoutTitle, .workoutNotes, nil:
+            return nil
+        }
+    }
+
+    private func exerciseID(forSetID setID: UUID) -> UUID? {
+        for loggedExercise in cachedSortedLoggedExercises ?? session.sortedLoggedExercises {
+            if loggedExercise.sets.contains(where: { $0.id == setID && $0.deletedAt == nil }) {
+                return loggedExercise.id
+            }
+        }
+        return nil
+    }
+
     private func isCollapsedBinding(for loggedExercise: LoggedExercise) -> Binding<Bool> {
         Binding(
-            get: { collapsedExerciseIDs.contains(loggedExercise.id) },
+            get: { exerciseCollapseState.isCollapsed(loggedExercise.id) },
             set: { isCollapsed in
                 if isCollapsed {
                     guard prepareForPresentation() else { return }
                     revealedExerciseNoteIDs.remove(loggedExercise.id)
-                    collapsedExerciseIDs.insert(loggedExercise.id)
+                    exerciseCollapseState.setManualCollapsed(
+                        true,
+                        for: loggedExercise.id,
+                        exercises: currentCollapseItems
+                    )
                 } else {
-                    collapsedExerciseIDs.remove(loggedExercise.id)
+                    let items = currentCollapseItems
+                    var nextState = exerciseCollapseState
+                    let newlyCollapsed = nextState.setManualCollapsed(
+                        false,
+                        for: loggedExercise.id,
+                        exercises: items
+                    )
+                    guard prepareForAutoCollapse(newlyCollapsed) else { return }
+                    revealedExerciseNoteIDs.subtract(newlyCollapsed)
+                    exerciseCollapseState = nextState
+                    if WorkoutExerciseCollapseState.containsCollapsedExerciseAbove(
+                        loggedExercise.id,
+                        in: newlyCollapsed,
+                        exercises: items
+                    ) {
+                        autoCollapseScrollTarget = AutoCollapseScrollTarget(exerciseID: loggedExercise.id)
+                    }
                 }
             }
         )
@@ -578,9 +712,13 @@ struct WorkoutSessionView: View {
             onEditRPE: { set in
                 if timeEntry?.setID != set.id { focusedField = .setReps(set.id) }
                 rpeEditingSetID = set.id
+                recordExerciseInteraction(loggedExercise.id)
             },
             timeEntry: timeEntry,
-            onEditTime: editTime
+            onEditTime: editTime,
+            onExerciseInteraction: {
+                recordExerciseInteraction(loggedExercise.id)
+            }
         )
         .id(loggedExercise.id)
     }
@@ -633,6 +771,11 @@ struct WorkoutSessionView: View {
         )
     }
 
+}
+
+private struct AutoCollapseScrollTarget: Equatable {
+    let exerciseID: UUID
+    let token = UUID()
 }
 
 private struct LoggedExerciseStructureValue: Hashable {
