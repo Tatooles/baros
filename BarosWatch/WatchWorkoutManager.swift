@@ -260,7 +260,12 @@ final class WatchWorkoutManager: NSObject {
         switch message {
         case let .claim(workoutID, startedAt, token, syncVersion, claimSessionID):
             // Bind synchronously, so a finish in the same batch sees the claim.
-            guard phase == .waitingForClaim, claim == nil, claimSessionID == sessionID, let session, let builder else {
+            // A claim for a workout this Watch already answered (a discard or finish that arrived first, over
+            // another channel) is never bound: nothing would ever end that recording.
+            guard
+                phase == .waitingForClaim, claim == nil, claimSessionID == sessionID, let session, let builder,
+                recentOutcome(workoutID, token) == nil
+            else {
                 WatchDiagnostics.log("claim ignored: phase \(phase), claimed \(claim != nil), session match \(claimSessionID == sessionID)")
                 return
             }
@@ -315,7 +320,10 @@ final class WatchWorkoutManager: NSObject {
         guard let claim, claim.workoutID == workoutID, claim.token == token, session != nil else {
             // Not this session's claim: repeat an earlier answer, or report there's nothing to save.
             let fallback: WatchWorkoutMessage.Outcome = if case .discard = message { .discarded } else { .failed }
-            send(.acknowledged(workoutID: workoutID, token: token, outcome: recentOutcome(workoutID, token) ?? fallback))
+            let outcome = recentOutcome(workoutID, token) ?? fallback
+            // Remembered, so a claim for this workout that arrives later is refused.
+            rememberOutcome(outcome, for: workoutID, token: token)
+            send(.acknowledged(workoutID: workoutID, token: token, outcome: outcome))
             return
         }
         guard phase != .ending else { return } // Already finishing or discarding; the outcome follows.
