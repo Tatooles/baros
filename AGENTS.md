@@ -88,6 +88,8 @@ Convex agent skills for common tasks can be installed by running
 
 ## Agent skills
 
+`.agents/skills` holds only skills specific to this repo, and `.claude/skills` links to it. The workflow skills these docs name, such as `/triage`, `/wayfinder`, and `/domain-modeling`, come from `mattpocock/skills`, installed per user.
+
 ### Issue tracker
 
 Issues live in GitHub Issues for `Tatooles/baros`; external PRs are not a triage surface. For issues, milestones, and linking PRs to issues, see `docs/agents/issue-tracker.md`.
