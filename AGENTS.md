@@ -1,36 +1,25 @@
 # AGENTS.md
 
 - If using XcodeBuildMCP, use the installed XcodeBuildMCP skill before calling XcodeBuildMCP tools.
-- Never open a draft pull request unless the user explicitly asks for one; otherwise, open a regular, ready-for-review pull request.
-- Merging `convex/` changes to `main` deploys them to production. Before changing a public Convex function or the schema, read README → "Production deploys" for the compatibility rule with installed app builds.
 
 ## Pull requests
 
-- Write the description in the layout of `.github/pull_request_template.md`. `gh pr create --body-file` skips the template, so start from that file.
-- UI or visual changes need before/after screenshots in the PR description. For new UI, include screenshots of the new screen or state.
-- Changes to motion, timing, gestures, navigation, or other interactions need a short screen recording showing the changed behavior.
-- Capture evidence from the running app after the final relevant changes. State the device or simulator and iOS version. Build and test success do not substitute for visual evidence.
-- Upload PR evidence directly to GitHub and verify that it renders in the PR. Never commit PR-only screenshots or recordings, including directories such as `.github/pr-assets/`.
-- If presentation-related files change without affecting visible UI or interactions, explain why in the PR description under "No visual impact."
+- Before opening a PR, read `.github/pull_request_template.md` and follow its format and visual-evidence rules (`gh pr create --body-file` and PR tools skip the template automatically).
+- Never open a draft pull request unless the user explicitly asks for one; otherwise, open a regular, ready-for-review pull request.
 - The merged PR is the record. Plans, QA notes, and evidence go in the PR or its issue; only durable decisions go in the repo, in `docs/adr/`.
 
-## PR risk
+## High-risk changes
 
-Each PR gets a `risk:high`, `risk:medium`, or `risk:low` label: the higher of a floor from the paths it changes and the **Risk:** line in its description.
+Changes in these areas carry extra implementation and verification requirements:
 
-- **The floor** (`HIGH_RISK_AREAS` in `scripts/pr-checks.mjs`) is high for any change to stored data or sync (`Models/`, `Domain/`, `Sync/`, `Persistence/`, `ActiveWorkoutEngine`), to sign-out, reset, deletion, or recovery, or to what the Convex deploy ships. It's low when the PR changes only docs, tests, and agent skills (`.agents/`, `.claude/`, `skills-lock.json`), and medium otherwise.
-- **The Risk: line** is yours to set, with one sentence on why. Raise it above the floor when the change can still lose or overwrite workouts, such as a helper that sync calls. It can't lower the floor.
-
-A `risk:high` PR shows this proof under Tests, for each area it touches:
-
-- **Stored data models:** new fields are optional or defaulted, and a `BarosCore` test opens a store written with the shipped models and checks every row survives the migration, as `SyncSchemaMigrationTests` does.
-- **Sync or edits to saved data:** a test that fails without the change for each behavior it changes, and the existing sync tests pass.
-- **Sign-out, local-data reset, account deletion, or workout recovery:** run that flow's `BarosUITests` on a pool simulator with `-only-testing:BarosUITests/<Class>/<test>`, and name the tests. Don't run the whole suite for this; the nightly run covers it on `main`.
-- **Convex:** a "Production deploy compatibility" section that says how installed builds keep working (README → "Production deploys").
+- **Stored data models:** keep new fields optional or defaulted, and add a `BarosCore` test that opens a store written with the shipped models and checks every row survives the migration, as `SyncSchemaMigrationTests` does.
+- **Sync or edits to saved data:** add a test that fails without the change for each behavior it changes, and verify the existing sync tests pass.
+- **Sign-out, local-data reset, account deletion, or workout recovery:** run that flow's `BarosUITests` on a pool simulator with `-only-testing:BarosUITests/<Class>/<test>`. Don't run the whole suite for this; the nightly run covers it on `main`.
+- **Convex:** merging `convex/` changes to `main` deploys them to production. Before changing a public Convex function or the schema, read README → "Production deploys" to keep installed app builds working.
 
 ## Testing
 
-- Before you push, run `scripts/check-changed.sh`. It runs the CI checks for the paths the branch changed, builds the app and test targets, checks test hygiene, and prints the PR's risk floor. Hosted `BarosTests` and `BarosUITests` need a simulator, so run the affected ones yourself; CI's `ios-unit-tests` runs all of `BarosTests`.
+- Before you push, run `scripts/check-changed.sh`. It runs the CI checks for the paths the branch changed, builds the app and test targets, and checks test hygiene. Hosted `BarosTests` and `BarosUITests` need a simulator, so run the affected ones yourself; CI's `ios-unit-tests` runs all of `BarosTests`.
 - Tests wait on events, not time. A new sleep in a test target needs `// allow-sleep: <why>` at the end of its line or as a comment on the line directly above. A new skip names its tracking issue (`#403`) or carries `// allow-skip: <why>` in the same places. CI's `test-hygiene` check enforces both on added lines; it catches the common calls, and the rule covers every way of waiting on time.
 - Logic lives in the `BarosCore` package. Test it on macOS with `swift test --package-path BarosCore`; that is the default loop for any change outside SwiftUI views and app wiring.
 - New logic and its tests go in `BarosCore` when they need only Foundation, SwiftData, or other cross-platform frameworks. Code that imports SwiftUI, UIKit, ActivityKit, StoreKit, Clerk, Sentry, or ConvexMobile stays in `Baros/`; when package code needs it, define a protocol in the package and keep the adapter in the app, as `CurrentOwnerAdapters` and `ConvexClientFactory` do. Mark only what the app uses `public`.
@@ -56,12 +45,12 @@ A full `BarosUITests` run takes about two hours in CI, so the suite covers only 
 ## Review guidelines
 
 - Treat as P0 any change that can lose or overwrite a user's logged workouts: sync merges, SwiftData model changes, sign-out, local-data reset, account deletion, and active-workout recovery.
-- Flag a PR whose **Risk:** line is missing or lower than the change deserves, such as a change to code that sync or a data-safety flow calls from outside the floor's paths.
+- Flag a PR whose `## Blast Radius` misses data-safety or downstream impact, or that touches a high-risk area without the proof listed in "High-risk changes".
 - Flag a change to a public Convex function's arguments or return shape, or to `convex/schema.ts`, that installed builds can't handle (README → "Production deploys").
 - Flag logic tested through `BarosUITests` or hosted `BarosTests` that `BarosCore` could test, and new UI tests outside the list in "UI tests".
 - Flag new tests that repeat a case an existing test covers, or check what the types already guarantee.
 - Flag each new `allow-sleep:` or `allow-skip:` whose reason doesn't hold up.
-- Flag a visible UI change without before/after screenshots, and a "No visual impact" section the diff contradicts.
+- Flag a visible UI change without before/after screenshots, and a no-visual-impact claim in `## Verification` that the diff contradicts.
 
 ## Simulator storage
 
