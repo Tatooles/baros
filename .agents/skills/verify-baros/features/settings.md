@@ -19,11 +19,13 @@ Settings holds the account row, training preferences (weight unit, RPE entry, re
 Preconditions:
 
 - A baseline launch. For `settings-weight-unit`, add `--launch-args=--uitest-seed-completed-bench-workout --launch-args="Unit Check"`.
-- For `settings-rpe`, replace `--uitest-enable-rpe` in the baseline with `--uitest-reset-rpe`, so the RPE preference starts unset.
+- For `settings-rpe`, the launches are spelled out in its steps below. `--uitest-enable-rpe` and `--uitest-reset-rpe` both write the preference at every launch.
 
-- **Open Settings.** Run `"$AD" press id=SettingsTab`, then `"$AD" wait text "Settings" 5000` and `"$AD" is exists id=SettingsEnvironmentBadge`.
-- **Weight unit.** Press the `Kilograms` segment of `WeightUnitPicker`, using its ref from `snapshot -i`. Then run `"$AD" press id=HistoryTab` and `"$AD" press id=WorkoutHistoryButton-0`. The `WorkoutHistorySetSummary-0-0` label now uses kilograms rather than `185 pounds`.
-- **RPE off and on.** Scroll until `id=SettingsRPEToggle` is visible with `"$AD" scroll down --settle`. `get attrs` shows value `0` or `1`. Start a blank workout with Bench Press and tap `SetRepsField-0-0`. `RPEToolbarButton` is present only when the toggle is `1`. Relaunch without the reset argument, and the toggle keeps its value.
+- **Open Settings.** Run `"$AD" press 'role=button label=Settings' -s "Tab Bar"` and `"$AD" wait id=SettingsEnvironmentBadge 5000`. Don't wait on the text `Settings`, because the tab bar already shows it.
+- **Weight unit.** Press the `Kilograms` segment of `WeightUnitPicker`, using its ref from `snapshot -i`. Then run `"$AD" press 'role=button label=History' -s "Tab Bar"` and `"$AD" press id=WorkoutHistoryButton-0`. The `WorkoutHistorySetSummary-0-0` label now uses kilograms rather than `185 pounds`.
+- **RPE off.** Launch the baseline with `--uitest-reset-rpe` in place of `--uitest-enable-rpe`. Start a blank workout with Bench Press as in [log-workout.md](./log-workout.md), then press `id=SetRepsField-0-0`. `"$AD" is exists id=DismissKeyboardButton` passes, and `"$AD" wait absent id=RPEToolbarButton 3000` passes.
+- **RPE on.** Relaunch with the same arguments, which clears the in-memory workout. Open Settings and scroll until `id=SettingsRPEToggle` is visible with `"$AD" scroll down --settle`. `get attrs` shows value `0`. Press the toggle, and `get attrs` shows `1`. Start a blank workout with Bench Press and press `id=SetRepsField-0-0`, and `"$AD" wait id=RPEToolbarButton 3000` passes.
+- **RPE persists.** Relaunch with the baseline minus **both** `--uitest-enable-rpe` and `--uitest-reset-rpe`. Either flag overwrites the stored choice at launch. Settings → `id=SettingsRPEToggle` still shows value `1`.
 - **Appearance.** Change `AppAppearancePicker` to Dark, then screenshot Home. The background and text invert compared with Light.
 - **Proof.** Capture Settings before and after the change, plus the second screen that reflects it, whether that's History labels, the RPE toolbar, or Home's appearance.
 

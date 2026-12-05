@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Read-only: is this simulator + build worth driving? Changes nothing.
+# Read-only: is this simulator + build worth driving? Changes nothing, including lease state.
+# Run it after installing the build (SKILL.md -> Launch step 3) and before driving.
 # Usage: doctor.sh <simulator-udid> <path-to-Baros.app>
 # Exit 0 when every check passes; each failing check prints FAIL with what to do.
 set -uo pipefail
-udid="${1:?usage: doctor.sh <simulator-udid> <path-to-Baros.app>}"
+udid="$(printf '%s' "${1:?usage: doctor.sh <simulator-udid> <path-to-Baros.app>}" | tr a-f A-F)"
 app="${2:?usage: doctor.sh <simulator-udid> <path-to-Baros.app>}"
 here="$(cd "$(dirname "$0")" && pwd)"
 bundle=com.kevintatooles.LiftingLog.dev
@@ -13,34 +14,41 @@ fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
 
 pool="$HOME/.claude/simulator-pool.json"
 if [ -f "$pool" ]; then
-  if grep -q "\"$udid\"" "$pool"; then ok "simulator $udid is in the shared pool"
-  else fail "simulator $udid is not in $pool; pick a pool device, never a new one"; fi
+  grep -q "\"$udid\"" "$pool" && ok "simulator $udid is in the shared pool" \
+    || fail "simulator $udid is not in $pool; pick a pool device, never a new one"
 fi
 
 state="$(xcrun simctl list devices -j | python3 -c '
 import json, sys
 u = sys.argv[1]
-for devs in json.load(sys.stdin)["devices"].values():
+for runtime, devs in json.load(sys.stdin)["devices"].items():
     for d in devs:
         if d["udid"] == u:
-            print(d["state"], d["name"], sep="|")
+            print(d["state"], d["name"], runtime.rsplit(".", 1)[-1], sep="|")
 ' "$udid")"
-case "$state" in
-  Booted*) ok "simulator booted: ${state#*|}";;
-  "") fail "no simulator with udid $udid";;
-  *) fail "simulator not booted (${state%%|*}); open it with device_open";;
-esac
-
-guard="$HOME/.claude/hooks/simulator-storage-guard.py"
-if [ -f "$guard" ]; then
-  python3 "$guard" status | python3 -c '
-import json, sys
-u = sys.argv[1]
-lease = json.load(sys.stdin).get("leases", {}).get(u)
-print("lease " + (json.dumps(lease) if lease else "none (a Claude session reserves it on its first simulator call)"))
-' "$udid" | sed 's/^/info  /'
+IFS='|' read -r sim_state sim_name sim_runtime <<<"$state"
+if [ -z "$state" ]; then
+  fail "no simulator with udid $udid"
+elif [[ "$sim_runtime" != iOS-* ]]; then
+  fail "$sim_name runs $sim_runtime; Baros needs an iOS pool device"
+elif [ "$sim_state" = Booted ]; then
+  ok "simulator booted: $sim_name ($sim_runtime)"
+else
+  fail "$sim_name is $sim_state; open it with device_open"
 fi
 
+# Raw guard state, read without running the guard (its `status` command reaps idle leases).
+lease_file="$HOME/.claude/simulator-pool-state.json"
+if [ -f "$lease_file" ]; then
+  python3 -c '
+import json, sys
+lease = json.load(open(sys.argv[1])).get("leases", {}).get(sys.argv[2])
+print("info  lease " + (json.dumps(lease) if lease else "none recorded; the storage hook reserves it on your first simulator call"))
+' "$lease_file" "$udid"
+fi
+
+# Debug builds put the app code in Baros.debug.dylib; Baros itself is a small launcher stub.
+payload=(Baros Baros.debug.dylib Info.plist)
 if [ -d "$app" ]; then
   case "$app" in
     */Debug-iphonesimulator/*) ok "build is Debug for the simulator: $app";;
@@ -61,14 +69,19 @@ else
 fi
 
 container="$(xcrun simctl get_app_container "$udid" "$bundle" app 2>/dev/null)"
-if [ -n "$container" ] && [ -d "$app" ]; then
-  if [ "$(shasum "$container/Baros" | cut -d' ' -f1)" = "$(shasum "$app/Baros" | cut -d' ' -f1)" ]; then
-    ok "installed app is this build"
-  else
-    fail "installed app differs from this build; reinstall with agent-device install"
-  fi
-elif [ -z "$container" ]; then
+if [ -z "$container" ]; then
   fail "$bundle is not installed on $udid; install it with agent-device install"
+elif [ -d "$app" ]; then
+  mismatch=""
+  for f in "${payload[@]}"; do
+    if [ -f "$app/$f" ] || [ -f "$container/$f" ]; then
+      a="$(shasum "$app/$f" 2>/dev/null | cut -d' ' -f1)"
+      b="$(shasum "$container/$f" 2>/dev/null | cut -d' ' -f1)"
+      { [ -n "$a" ] && [ "$a" = "$b" ]; } || mismatch="$mismatch $f"
+    fi
+  done
+  [ -z "$mismatch" ] && ok "installed app is this build (${payload[*]})" \
+    || fail "installed app differs from this build in:$mismatch; reinstall with agent-device install"
 fi
 
 [ "$fails" -eq 0 ] && echo "doctor: ready" || echo "doctor: $fails check(s) failed"

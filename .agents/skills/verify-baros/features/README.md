@@ -14,7 +14,7 @@ This directory is the maintained source for verifying Baros's user-facing behavi
 
 - Start every recipe from a fresh baseline launch, plus that recipe's extra `--launch-args`. Relaunching with the in-memory store resets all data, so recipes need no data cleanup.
 - Find targets by accessibility identifier (`id=...`), then by label. Use coordinates only for the sheet-grabber drag.
-- Press tabs with `id=HomeTab`, `id=HistoryTab`, or `id=SettingsTab`, never by label.
+- Press tabs scoped to the tab bar: `"$AD" press 'role=button label=History' -s "Tab Bar"`. The labels are `Home`, `History`, and `Settings`. A bare label can hit a back button with the same name.
 - On the active workout screen, press and then `wait` for the next control. `--settle` never settles there because of the ticking timer.
 - Treat every command as literal, and keep quotes around IDs that contain spaces.
 
