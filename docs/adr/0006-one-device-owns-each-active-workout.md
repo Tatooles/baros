@@ -78,6 +78,11 @@ decisions.
 - **Watch sign-in.** How the Watch gets a Clerk session.
 - **Handoff.** How a handoff runs, and what happens to a Health session that is
   recording when ownership moves.
+- **Health copies a standalone Watch wrote.** Later edits and deletes on the
+  iPhone reach a Health copy only through the iPhone's ledger entry for it, and
+  the iPhone has none for a copy the Watch wrote alone. Either the Watch applies
+  synced edits to its own copy, or the iPhone adopts the copy by its sync
+  identifier.
 - **Takeover.** How the user claims a workout whose owning device is gone, and
   how the old device learns it lost ownership if it comes back.
 
