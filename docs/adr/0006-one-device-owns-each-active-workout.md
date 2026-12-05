@@ -1,0 +1,75 @@
+# One device owns each Active Workout
+
+Status: Proposed for the 2.0 Watch app (#464). Waiting for Kevin to accept it.
+
+## Decision
+
+The 2.0 Watch app logs sets, and a later release runs a whole workout from the
+Watch alone. Both the iPhone and the Watch can then act on the same Active
+Workout. Each Active Workout has exactly one owning device at a time. The owning
+device is a device, not the Current Owner account.
+
+- **The owning device writes.** Only the owning device saves the Active Workout
+  to its local store and drives its `ActiveWorkoutEngine`. The other device shows
+  the owning device's state and sends it requests, such as "log this set" or
+  "finish". The other device never saves the Active Workout itself.
+- **Ownership moves only by an explicit handoff.** Losing contact with the owning
+  device never moves ownership to the other device.
+- **The owning device is the Apple Health writer.** It records the workout's
+  Health copy under ADR 0005, unless it hands that one write to the other device
+  by claim, as 1.6 does. The Health ledger names writers by role,
+  `thisDevice` and `pairedDevice`, so the same recorder runs on either device. A
+  parallel PR renames them from `iPhone` and `watch`.
+- **A standalone Watch owns its workout.** A workout started on the Watch without
+  the iPhone is owned by the Watch and stays local to the Watch until it is
+  finished. Active Workouts still never sync (ADR 0004). The finished workout
+  syncs like any other workout.
+
+### The 1.6 handshake is a narrow case
+
+ADR 0005's "One writer per workout" fits this rule. In 1.6 the iPhone owns every
+Active Workout. The Watch never owns one. It holds a claim only to write the
+workout's Health copy. The claim and its attempt token are an explicit handoff of
+that one write, recorded before the Watch can save. 2.0 extends the same rule from
+the Health copy to the whole workout.
+
+### Why one owning device
+
+Two devices that both edit an Active Workout would need a merge rule for every
+set. One device edits a set while the other deletes it. One device finishes while
+the other logs a set. Each case is new code on the path that saves logged
+workouts, where a wrong rule loses or overwrites sets. No existing merge covers
+it, because Active Workouts never sync and the sync merge handles only finished
+workouts. With one owning device, one `ActiveWorkoutEngine` stays the only path
+that changes the workout, as ADR 0005 already requires.
+
+### Consequences
+
+- ADR 0005's "started here" rule infers that a workout active in the local store
+  was started on this device. After a handoff, the workout is active on a device
+  that didn't start it. The rule then reads "owned here".
+
+## Constraints
+
+These facts were verified on 2026-12-04. They limit the design. They are not
+decisions.
+
+- PR #526 builds `BarosCore` for watchOS, so `ActiveWorkoutEngine` and the
+  Apple Health policy can run on the Watch.
+- `convex-swift` 0.8.2 ships its Rust library only for iOS, the iOS simulator,
+  and macOS. A standalone Watch can't use it and needs another sync route.
+- `clerk-ios` 1.7.4 declares watchOS 10 support.
+
+## Open questions
+
+- **Sync route for a standalone Watch.** Convex's HTTP API behind the existing
+  `SyncClient` protocol, or relaying finished workouts through the iPhone.
+- **Watch sign-in.** How the Watch gets a Clerk session.
+- **Handoff.** How a handoff runs, and what happens to a Health session that is
+  recording when ownership moves.
+
+## Not chosen
+
+- **Both devices edit the same Active Workout and merge.** Every set would need
+  conflict resolution, and a merge is harder to make safe for logged workouts
+  than a single writer. See "Why one owning device".
