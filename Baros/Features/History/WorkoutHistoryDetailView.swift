@@ -182,9 +182,8 @@ struct WorkoutHistoryDetailView: View {
 
     /// Says what happens to this workout's Apple Health copy, if it has one (ADR 0005).
     private var deleteConfirmationMessage: String {
-        let entry = AppleHealthLedgerStore().entry(for: session.id)
-        switch (entry?.phase, entry?.writer) {
-        case (.saved, .iPhone), (.saved, .watch):
+        switch AppleHealthLedgerStore().entry(for: session.id)?.phase {
+        case .saved:
             // The same whichever device recorded it: Baros history is the source of truth. Without Health
             // access the delete can't reach Health (ADR 0005), so don't promise it.
             guard HKHealthStore().authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else {
