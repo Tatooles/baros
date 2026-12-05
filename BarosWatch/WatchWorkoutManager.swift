@@ -101,10 +101,8 @@ final class WatchWorkoutManager {
 
     private func recoverNow() async {
         uiTestRecording = nil
-        guard state.phase == .idle else {
-            dispatch(.recoverySkipped)
-            return
-        }
+        // A session already running here was started or recovered after the relaunch, which settled recovery.
+        guard state.phase == .idle else { return }
         guard let recovered = await health.recover() else {
             dispatch(.nothingRecovered)
             return
