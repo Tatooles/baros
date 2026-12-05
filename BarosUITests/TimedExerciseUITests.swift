@@ -44,9 +44,15 @@ final class TimedExerciseUITests: XCTestCase {
         app.buttons["SetCompletionButton-0-1"].tap()
         XCTAssertTrue(waitForValue(app.buttons["SetTimeField-0-1"], "1 minute, 30 seconds"))
 
+        app.buttons["SetCompletionButton-0-2"].tap()
+        XCTAssertTrue(waitUntil(timeout: 3) { app.buttons["SetCompletionButton-0-2"].label == "Mark set incomplete" })
+        XCTAssertTrue(time.exists, "Completed exercise stays expanded until moving to another exercise")
+
         let carry = app.buttons["SetTimeField-1-0"]
         app.revealAboveWorkoutActions(carry)
         app.textFields["SetWeightField-1-0"].tap()
+        XCTAssertTrue(time.waitToDisappear(timeout: 3), "Completed exercise auto-collapses when moving to the next exercise")
+        XCTAssertTrue(app.buttons["ExerciseHeader-0"].exists)
         app.textFields["SetWeightField-1-0"].typeText("80")
         var lastFrame = CGRect.null
         XCTAssertTrue(waitUntil(timeout: 3) {

@@ -526,28 +526,16 @@ test("PR checks run repository code only without a write token", async () => {
 
   assert.deepEqual(Object.keys(workflow.on), ["pull_request"]);
   assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.deepEqual(Object.keys(workflow.jobs), ["test-hygiene"]);
   assert.equal(workflow.jobs["test-hygiene"].permissions, undefined);
-  assert.equal(workflow.jobs["pr-risk"].permissions, undefined);
 
-  for (const name of ["test-hygiene", "pr-risk"]) {
-    const checkout = workflow.jobs[name].steps.find((step) => step.uses?.startsWith("actions/checkout@"));
-    assert.equal(checkout.with["persist-credentials"], false, `${name} must not keep the checkout token`);
-  }
-
-  const writer = workflow.jobs["pr-risk-label"];
-  assert.equal(writer.needs, "pr-risk");
-  assert.deepEqual(writer.permissions, { issues: "write", "pull-requests": "write" });
+  const checkout = workflow.jobs["test-hygiene"].steps.find((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
   assert.equal(
-    writer.if,
-    "github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'",
-  );
-  assert.ok(
-    writer.steps.every((step) => step.uses === undefined),
-    "the job holding a write token must not check out or run actions",
-  );
-  assert.ok(
-    writer.steps.every((step) => !/\b(node|pnpm|npm|yarn|bash \S|sh \S)|\.\//.test(step.run ?? "")),
-    "the job holding a write token must not run repository code",
+    checkout.with["persist-credentials"],
+    false,
+    "test-hygiene must not keep the checkout token",
   );
 });
 
