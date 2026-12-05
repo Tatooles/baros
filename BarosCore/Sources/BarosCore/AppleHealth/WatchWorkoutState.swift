@@ -243,7 +243,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
             // mirror, so a finish held here can't outlast End's reply timeout.
             finishAwaitingRecovery(&effects)
         case let .recoveredSessionMirrored(sessionID):
-            if phase.session?.id == sessionID, let claim = phase.claim {
+            // Only a session still recording asks; one that a held command is saving or ended has its answer.
+            if case let .recording(session, claim) = phase, session.id == sessionID {
                 effects.append(.send(.statusRequest(workoutID: claim.workoutID, token: claim.token, isEndRequest: false)))
             }
         }
