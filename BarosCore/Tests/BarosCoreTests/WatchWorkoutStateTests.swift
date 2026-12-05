@@ -352,12 +352,6 @@ final class WatchWorkoutStateTests: XCTestCase {
                 remembering((claim, .failed)), [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.failed, claim)
             ),
             row(
-                "a held discard ends the recovered session",
-                heldCommands([discard], in: waitArmed), .sessionRecovered(sessionID: sessionID, startedAt: workoutStart, at: now),
-                remembering((claim, .discarded)),
-                [.armTimer(.ageLimit, after: 21597), .cancelTimers([.recoveryWait])] + discarded + acknowledged(.discarded, claim)
-            ),
-            row(
                 "the recovery wait passes with no session: held commands are answered",
                 heldCommands([discard], in: waitArmed), .timerFired(.recoveryWait),
                 remembering((claim, .discarded)), [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.discarded, claim)

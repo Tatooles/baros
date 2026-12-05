@@ -221,8 +221,6 @@ public struct WatchWorkoutState: Equatable, Sendable {
             )))
         case let .timerFired(timer):
             timerFired(timer, &effects)
-        case .recoverySkipped:
-            finishAwaitingRecovery(&effects)
         case .nothingRecovered:
             storedClaim = nil
             effects.append(.clearStoredClaim)
@@ -431,8 +429,6 @@ public enum WatchWorkoutEvent: Equatable, Sendable {
     case endTapped(at: Date)
     case heartRateCollected(beatsPerMinute: Int, measuredAt: Date?, at: Date)
     case timerFired(WatchWorkoutTimer)
-    /// Crash recovery found this app already running a session.
-    case recoverySkipped
     /// Crash recovery found no session to reattach.
     case nothingRecovered
     case sessionRecovered(sessionID: UUID, startedAt: Date?, at: Date)
