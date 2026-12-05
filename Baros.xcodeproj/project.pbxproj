@@ -25,6 +25,7 @@
 		15918DBC9EBE07ABD6D29670 /* EmptyHistoryPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 454FB40586943F2723492FC8 /* EmptyHistoryPresentationTests.swift */; };
 		1641AD7E3908F4AD86002131 /* UIHangContextObservability.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF0AAACFE6DEE697191BFBA /* UIHangContextObservability.swift */; };
 		1758079DF893D1F29F6A5F8B /* TemplateEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EED5BFD652D5E785F0B322F2 /* TemplateEditorSheet.swift */; };
+		184AA5E1E7118FED940B5A85 /* SentryAppleHealthOutcomeReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B3F45FEAD1A97C45E665D2 /* SentryAppleHealthOutcomeReporter.swift */; };
 		18D01B6DE3B7EC33317AC025 /* AddExerciseSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6795620478217A9EB5FD5B3 /* AddExerciseSheet.swift */; };
 		18FAE56EE28116E10D34F3ED /* AppAppearancePreferenceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8412E207FBE1DB88ACED0B1F /* AppAppearancePreferenceStore.swift */; };
 		19963E4522612DC77999DA75 /* RestTimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B718A68C7A96E4B9318B7C53 /* RestTimerTests.swift */; };
@@ -148,6 +149,7 @@
 		DC2AA020FC074012230D46A8 /* BarosCore in Frameworks */ = {isa = PBXBuildFile; productRef = 188406A8251E320CBA2C2E01 /* BarosCore */; };
 		DC5B20116DD7247106A2B3F1 /* BarosUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D430BBF983AB4BC6FEB5BC9 /* BarosUITests.swift */; };
 		DE22FB530C8134411447E4F6 /* ConvexSyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC72CE677AAA5F7EF79C6CCA /* ConvexSyncClient.swift */; };
+		DEA89B1041229C76F19CE461 /* SentryAppleHealthOutcomeReporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB2E31AEBB5364D095EE9DD /* SentryAppleHealthOutcomeReporterTests.swift */; };
 		E155987743F9A0C9BAC30955 /* UIHangContextObservabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34695689416D39481A075595 /* UIHangContextObservabilityTests.swift */; };
 		E450300723DD993CB6F0190F /* LaunchExperienceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF77CDDB724A34C5E85D9F2F /* LaunchExperienceSheet.swift */; };
 		E6A0DE6C2B0F1E62B68519EF /* WorkoutHistoryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF3E952AAABF0D77BF003D2 /* WorkoutHistoryDetailView.swift */; };
@@ -253,6 +255,7 @@
 		34695689416D39481A075595 /* UIHangContextObservabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIHangContextObservabilityTests.swift; sourceTree = "<group>"; };
 		34A7BF26BF96D523969B77D2 /* ClerkAccountDeleter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClerkAccountDeleter.swift; sourceTree = "<group>"; };
 		34E7B8F0E30270E03AA269C0 /* LaunchExperienceCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchExperienceCoordinatorTests.swift; sourceTree = "<group>"; };
+		35B3F45FEAD1A97C45E665D2 /* SentryAppleHealthOutcomeReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentryAppleHealthOutcomeReporter.swift; sourceTree = "<group>"; };
 		36422AE7E0A1D47B98712BD1 /* ExercisePickerContentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExercisePickerContentTests.swift; sourceTree = "<group>"; };
 		385BBD22C6F91AEF49FA4F12 /* WorkoutLiveActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityAttributes.swift; sourceTree = "<group>"; };
 		391011B5CE890F0C1CC650E6 /* TemplateReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateReviewView.swift; sourceTree = "<group>"; };
@@ -351,6 +354,7 @@
 		D98BD4C40E1C5B8977BF9AC5 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D9A749A4674CD381222EFD74 /* BarosApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarosApp.swift; sourceTree = "<group>"; };
 		DA9615ADEE1BFA19E6244260 /* BarosTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BarosTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DAB2E31AEBB5364D095EE9DD /* SentryAppleHealthOutcomeReporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentryAppleHealthOutcomeReporterTests.swift; sourceTree = "<group>"; };
 		DAF3E952AAABF0D77BF003D2 /* WorkoutHistoryDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryDetailView.swift; sourceTree = "<group>"; };
 		DCA03F6A97DC5E4B559FD09E /* RPEChipRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RPEChipRow.swift; sourceTree = "<group>"; };
 		DCF0AAACFE6DEE697191BFBA /* UIHangContextObservability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIHangContextObservability.swift; sourceTree = "<group>"; };
@@ -422,6 +426,7 @@
 			children = (
 				F6D0EFEEE164EF69014171F5 /* AppleHealthController.swift */,
 				2BD2AC7F8B15A417EB8B2134 /* HealthKitWorkoutRecorder.swift */,
+				35B3F45FEAD1A97C45E665D2 /* SentryAppleHealthOutcomeReporter.swift */,
 				687AB83ACC71D0998A73B02E /* WatchWorkoutLink.swift */,
 			);
 			path = AppleHealth;
@@ -623,6 +628,7 @@
 				34E7B8F0E30270E03AA269C0 /* LaunchExperienceCoordinatorTests.swift */,
 				A8D3DF0D84D449AEEBB18FD5 /* PreviousSetPerformanceTests.swift */,
 				B718A68C7A96E4B9318B7C53 /* RestTimerTests.swift */,
+				DAB2E31AEBB5364D095EE9DD /* SentryAppleHealthOutcomeReporterTests.swift */,
 				BDC49EA0F74AD67C212E209A /* SupersetTests.swift */,
 				CC1D50ACD78458E239985830 /* SwiftDataTestSupport.swift */,
 				DDAF79438867AE4B03C833D2 /* SyncObservabilityTests.swift */,
@@ -1172,6 +1178,7 @@
 				90549B1D069028EFCE819C36 /* RestTimerAlerts.swift in Sources */,
 				7DDB052199EC6CCC4212A1D7 /* RestTimerScenePhase+ScenePhase.swift in Sources */,
 				C6DC63CA4B0DFB832C7E5CE5 /* RestTimerViews.swift in Sources */,
+				184AA5E1E7118FED940B5A85 /* SentryAppleHealthOutcomeReporter.swift in Sources */,
 				9E271B0ADCB359B0939A0EC3 /* SentrySyncObservability.swift in Sources */,
 				BA2F5DE8D041AF193D8E851B /* SetRowView.swift in Sources */,
 				6B170DC4FEC79A65F147BE37 /* SetTimeInput.swift in Sources */,
@@ -1238,6 +1245,7 @@
 				D7FCF44D5C2139A31A579C85 /* LaunchExperienceCoordinatorTests.swift in Sources */,
 				1BE75AA267FD088A1F025F89 /* PreviousSetPerformanceTests.swift in Sources */,
 				19963E4522612DC77999DA75 /* RestTimerTests.swift in Sources */,
+				DEA89B1041229C76F19CE461 /* SentryAppleHealthOutcomeReporterTests.swift in Sources */,
 				5525D30F148CDFA02B8598A3 /* SupersetTests.swift in Sources */,
 				CF89B18ADB82484845F4BD6A /* SwiftDataTestSupport.swift in Sources */,
 				1CA3C2D4EB1DE15086129C9C /* SyncObservabilityTests.swift in Sources */,

@@ -46,6 +46,9 @@ enum SentryEventScrubber {
         if event.tags?["component"] == "local_persistence" {
             return SentrySetSaveFailureReporter.scrub(event)
         }
+        if event.tags?["component"] == "apple_health" {
+            return SentryAppleHealthEvent.scrub(event)
+        }
         if event.tags?["component"] == "sync" {
             event.tags?.removeValue(forKey: "ui_surface")
             event.context?.removeValue(forKey: "ui")
