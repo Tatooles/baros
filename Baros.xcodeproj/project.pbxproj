@@ -110,10 +110,10 @@
 		938D96AFF51E6A9ADC7C8F39 /* AppUpdateServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53ACF4138F734FA696F1E985 /* AppUpdateServiceTests.swift */; };
 		9648E59EF3C2727A04EAC646 /* OnboardingFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD824F36A386212D32C34A33 /* OnboardingFlow.swift */; };
 		993F5CDC336BB46EBF7ADF9E /* WatchWorkoutLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 687AB83ACC71D0998A73B02E /* WatchWorkoutLink.swift */; };
-		9AE0DB1B5CB6CF7B13C4B4DF /* ReorderLinkList.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7ED5945A57B9CDA55AF4687 /* ReorderLinkList.swift */; };
 		9C48CDEEAE041FC54E2134A4 /* WorkoutRecoveryNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A8AE470D90811B40DEA33F /* WorkoutRecoveryNotice.swift */; };
 		9CD891183EBE88A375C504F1 /* SyncRecoveryAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCDF19AED28F861C331A3BF6 /* SyncRecoveryAction.swift */; };
 		9D1670EE8A2239CD5D0C1A45 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 4E2709B6422528E5D6A0209A /* AppIcon.icon */; };
+		9D380E11667BB40A97847D6A /* ReorderSwipeToRemove.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2C8BD39E5D0646802D76DFA /* ReorderSwipeToRemove.swift */; };
 		9DC29890B91BB78CE7A3B5E8 /* BodyFigureArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5C5359815DACFAE48D37B5B /* BodyFigureArtwork.swift */; };
 		9E271B0ADCB359B0939A0EC3 /* SentrySyncObservability.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5AF0566582191A5F473612A /* SentrySyncObservability.swift */; };
 		A05B49D0AB6E217F4A75842E /* WhatsNewVersion1_3View.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDBF6F0AB31325A5534FA052 /* WhatsNewVersion1_3View.swift */; };
@@ -138,6 +138,7 @@
 		CF89B18ADB82484845F4BD6A /* SwiftDataTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1D50ACD78458E239985830 /* SwiftDataTestSupport.swift */; };
 		D0ADE9D5A7C759EC582ADC14 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = BA5076EFED2D8140E77C87FB /* Sentry */; };
 		D138C3521227342BFEFBB84D /* TimedExerciseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81CCBA2B96D9D02F9A9F97D /* TimedExerciseUITests.swift */; };
+		D62CC425C266536120511429 /* ReorderExercisesList.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5DFD9A5F54B86E22381E51 /* ReorderExercisesList.swift */; };
 		D7FCF44D5C2139A31A579C85 /* LaunchExperienceCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34E7B8F0E30270E03AA269C0 /* LaunchExperienceCoordinatorTests.swift */; };
 		D9C47034EDA661798F961FF6 /* ExerciseHistoryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D75149FBAE878C25D0D614 /* ExerciseHistoryRow.swift */; };
 		DBA20AA928E1E72970AA5548 /* ExerciseHistorySessionGroupCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4846247A29E8830EC391BD0 /* ExerciseHistorySessionGroupCard.swift */; };
@@ -147,7 +148,6 @@
 		E155987743F9A0C9BAC30955 /* UIHangContextObservabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34695689416D39481A075595 /* UIHangContextObservabilityTests.swift */; };
 		E205D01C1A36D0E25CC12EF0 /* AppUpdatePrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F2ABEC64F2B017CBD065DD /* AppUpdatePrompt.swift */; };
 		E6A0DE6C2B0F1E62B68519EF /* WorkoutHistoryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF3E952AAABF0D77BF003D2 /* WorkoutHistoryDetailView.swift */; };
-		EBCB094A6E93167C6841FEED /* NativeGroupedReorderList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72A675DA33EED3402F188F59 /* NativeGroupedReorderList.swift */; };
 		ECF35A9788853245B16A7EBD /* HomeStartWorkoutSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27C5D2BF7D584890C7340F92 /* HomeStartWorkoutSheet.swift */; };
 		ED7ADB644D66709FDAD9DB3D /* DeleteDataConfirmationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB8BEE03F664DDD4F87D5FAE /* DeleteDataConfirmationView.swift */; };
 		EFD04EA303D6A70CEAAF979E /* WorkoutHistoryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A818C833AC1D3BA4E797C7CD /* WorkoutHistoryRow.swift */; };
@@ -278,7 +278,6 @@
 		687AB83ACC71D0998A73B02E /* WatchWorkoutLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutLink.swift; sourceTree = "<group>"; };
 		6BD656B1F611BE5925B97EB6 /* HomePastWorkoutReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePastWorkoutReviewView.swift; sourceTree = "<group>"; };
 		6D7B79172B44C55D901423D8 /* BarosWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BarosWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		72A675DA33EED3402F188F59 /* NativeGroupedReorderList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGroupedReorderList.swift; sourceTree = "<group>"; };
 		7393C373A9C49F7A8182E8DF /* AccountDisplayStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDisplayStateTests.swift; sourceTree = "<group>"; };
 		74123B04D836BA0F872DA70D /* ExerciseHistoryPerformanceRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseHistoryPerformanceRow.swift; sourceTree = "<group>"; };
 		776F226A3F2002E996B67500 /* RestTimerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerViews.swift; sourceTree = "<group>"; };
@@ -330,6 +329,7 @@
 		BF2386D026311F4720EF90CE /* WorkoutHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHeaderView.swift; sourceTree = "<group>"; };
 		BFC3EE9597A8BD9057976931 /* ReorderExerciseRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReorderExerciseRow.swift; sourceTree = "<group>"; };
 		C290FBB2CA7EF425B4E16FCA /* WhatsNewVersion1_0View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_0View.swift; sourceTree = "<group>"; };
+		C2C8BD39E5D0646802D76DFA /* ReorderSwipeToRemove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReorderSwipeToRemove.swift; sourceTree = "<group>"; };
 		C3F853222F6DBCFF9B0C4789 /* WhatsNewVersion1_4View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_4View.swift; sourceTree = "<group>"; };
 		C5C5359815DACFAE48D37B5B /* BodyFigureArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyFigureArtwork.swift; sourceTree = "<group>"; };
 		C712C286971BE7C1978A666F /* ExercisePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExercisePickerView.swift; sourceTree = "<group>"; };
@@ -343,7 +343,6 @@
 		D531081F595D8867EA34D882 /* WorkoutLiveActivityCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityCoordinator.swift; sourceTree = "<group>"; };
 		D6076A894B94E6680C16125F /* HomeYearRingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeYearRingView.swift; sourceTree = "<group>"; };
 		D6BD2ACCC1481D31808F5C38 /* DeveloperDiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperDiagnosticsView.swift; sourceTree = "<group>"; };
-		D7ED5945A57B9CDA55AF4687 /* ReorderLinkList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReorderLinkList.swift; sourceTree = "<group>"; };
 		D80A5E794B9F11690E9AE977 /* ActiveWorkoutAccessoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveWorkoutAccessoryView.swift; sourceTree = "<group>"; };
 		D98BD4C40E1C5B8977BF9AC5 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D9A12F32B32E1C9F1C6A850D /* LaunchExperiencePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchExperiencePage.swift; sourceTree = "<group>"; };
@@ -360,6 +359,7 @@
 		E0800BEE55FAC603B1A30047 /* CurrentOwnerLaunchConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentOwnerLaunchConfigurationTests.swift; sourceTree = "<group>"; };
 		E324D579AB4041EAC8A66D20 /* Baros.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Baros.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E471F5A52D5B0BE2C2D5B819 /* TemplatesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplatesListView.swift; sourceTree = "<group>"; };
+		EA5DFD9A5F54B86E22381E51 /* ReorderExercisesList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReorderExercisesList.swift; sourceTree = "<group>"; };
 		EB732FB124E408DF3B3BC320 /* SyncOutboxIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncOutboxIntegrationTests.swift; sourceTree = "<group>"; };
 		EB8BEE03F664DDD4F87D5FAE /* DeleteDataConfirmationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteDataConfirmationView.swift; sourceTree = "<group>"; };
 		EBE5665A291D732FD47B1CFE /* HomeRingModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeRingModelTests.swift; sourceTree = "<group>"; };
@@ -595,10 +595,10 @@
 				01EF284AA0E3A57AA5A5386C /* ExerciseCardView.swift */,
 				B2587D5EEC35D1F502DC01B4 /* ExerciseQuickHistorySheet.swift */,
 				0EC5F25DFB5B9816D415FAC0 /* FinishWorkoutSheet.swift */,
-				72A675DA33EED3402F188F59 /* NativeGroupedReorderList.swift */,
 				BFC3EE9597A8BD9057976931 /* ReorderExerciseRow.swift */,
+				EA5DFD9A5F54B86E22381E51 /* ReorderExercisesList.swift */,
 				26E301A1ADE94900178B7D4F /* ReorderExercisesSheet.swift */,
-				D7ED5945A57B9CDA55AF4687 /* ReorderLinkList.swift */,
+				C2C8BD39E5D0646802D76DFA /* ReorderSwipeToRemove.swift */,
 				A8BA79E3D56FF2BBB6C088A1 /* RestTimerAlerts.swift */,
 				3D220CEF989F81CCD7F27B31 /* RestTimerScenePhase+ScenePhase.swift */,
 				776F226A3F2002E996B67500 /* RestTimerViews.swift */,
@@ -1009,7 +1009,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\n\nif [ \"${CONFIGURATION}\" != \"Release\" ] || [ \"${ACTION}\" != \"install\" ]; then\n  exit 0\nfi\n\nif [ -z \"${SENTRY_AUTH_TOKEN:-}\" ]; then\n  echo \"error: SENTRY_AUTH_TOKEN is required to upload archive dSYMs\"\n  exit 1\nfi\n\nif ! command -v sentry-cli >/dev/null 2>&1; then\n  echo \"error: sentry-cli is required to upload archive dSYMs\"\n  exit 1\nfi\n\nexport SENTRY_ORG=kevin-tatooles\nexport SENTRY_PROJECT=baros-ios\nsentry-cli debug-files upload \"${DWARF_DSYM_FOLDER_PATH}\"\n";
+			shellScript = "set -euo pipefail\n\n# A normal Release build does not require upload credentials. Archives do.\nif [ \"${CONFIGURATION}\" != \"Release\" ] || [ \"${ACTION}\" != \"install\" ]; then\n  exit 0\nfi\n\nif [ -z \"${SENTRY_AUTH_TOKEN:-}\" ]; then\n  echo \"error: SENTRY_AUTH_TOKEN is required to upload archive dSYMs\"\n  exit 1\nfi\n\nif ! command -v sentry-cli >/dev/null 2>&1; then\n  echo \"error: sentry-cli is required to upload archive dSYMs\"\n  exit 1\nfi\n\nexport SENTRY_ORG=kevin-tatooles\nexport SENTRY_PROJECT=baros-ios\nsentry-cli debug-files upload \"${DWARF_DSYM_FOLDER_PATH}\"\n";
 		};
 		1BE28BD9A0FE10AF53495929 /* Write Build Source Metadata */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -1112,14 +1112,14 @@
 				529855CD1812A2289742C375 /* LaunchExperiencePage.swift in Sources */,
 				F31BDE54D77FC6710C931FE9 /* LaunchExperienceSheet.swift in Sources */,
 				454D3190B8833A27C7AD904C /* MuscleFigureView.swift in Sources */,
-				EBCB094A6E93167C6841FEED /* NativeGroupedReorderList.swift in Sources */,
 				9648E59EF3C2727A04EAC646 /* OnboardingFlow.swift in Sources */,
 				7FAB3891D8987EEB4AEC52B9 /* OnboardingPreferencesPage.swift in Sources */,
 				497584817F65396C77144554 /* PrivacyDataSection.swift in Sources */,
 				2ECD33907C8A5FABCC5EF1C3 /* RPEChipRow.swift in Sources */,
 				4EAA8B77042AC0DAB4A6FDE9 /* ReorderExerciseRow.swift in Sources */,
+				D62CC425C266536120511429 /* ReorderExercisesList.swift in Sources */,
 				745C0A0414A80A63A13A218A /* ReorderExercisesSheet.swift in Sources */,
-				9AE0DB1B5CB6CF7B13C4B4DF /* ReorderLinkList.swift in Sources */,
+				9D380E11667BB40A97847D6A /* ReorderSwipeToRemove.swift in Sources */,
 				90549B1D069028EFCE819C36 /* RestTimerAlerts.swift in Sources */,
 				7DDB052199EC6CCC4212A1D7 /* RestTimerScenePhase+ScenePhase.swift in Sources */,
 				C6DC63CA4B0DFB832C7E5CE5 /* RestTimerViews.swift in Sources */,
@@ -1660,7 +1660,7 @@
 			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 9.23.0;
+				minimumVersion = 9.35.0;
 			};
 		};
 		A6B722D2C0A824060420650F /* XCRemoteSwiftPackageReference "clerk-ios" */ = {
@@ -1668,7 +1668,7 @@
 			repositoryURL = "https://github.com/clerk/clerk-ios";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.1.3;
+				minimumVersion = 1.7.4;
 			};
 		};
 		C127582637811537C1AEAC2E /* XCRemoteSwiftPackageReference "convex-swift" */ = {
@@ -1676,7 +1676,7 @@
 			repositoryURL = "https://github.com/get-convex/convex-swift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.8.1;
+				minimumVersion = 0.8.2;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

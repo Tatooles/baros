@@ -342,7 +342,7 @@ final class BarosUITests: XCTestCase {
         captureEditWorkout("07-new-rows")
         moveReorderExercise(named: "Back Squat", before: "Chest Supported Row", in: app)
         captureEditWorkout("08-dragged")
-        app.buttons["DoneReorderExercisesButton"].tap()
+        app.buttons["SaveReorderExercisesButton"].tap()
         XCTAssertTrue(app.buttons["ActiveWorkoutEditButton"].waitToExist(timeout: 3))
         XCTAssertTrue(app.buttons["ExerciseHeader-3"].label.contains("Back Squat"))
         assertActiveWorkoutExerciseOrder(["Bench Press", "Pull-Up", "Incline Dumbbell Press",
@@ -365,28 +365,24 @@ final class BarosUITests: XCTestCase {
         app.buttons["EditWorkoutAddExercisesButton"].tap()
         XCTAssertFalse(app.buttons["ExercisePickerRow-Back Squat-Barbell"].isEnabled)
         app.navigationBars["Add Exercises"].buttons.element(boundBy: 0).tap()
-        let minus = reorderRemoval(named: "Back Squat", revealed: false, in: app)
-        XCTAssertTrue(minus.exists)
-        minus.tap()
-        XCTAssertTrue(waitForRevealedReorderRemoval(named: "Back Squat", timeout: 3, in: app))
-        reorderRemoval(named: "Back Squat", revealed: true, in: app).tap()
-        XCTAssertFalse(reorderExerciseRow(named: "Back Squat", in: app).exists)
+        removeReorderExercise(named: "Back Squat", in: app)
         app.buttons["EditWorkoutAddExercisesButton"].tap()
         app.buttons["ExercisePickerRow-Back Squat-Barbell"].tap()
         app.buttons["ExercisePickerAddSelectedButton"].tap()
         app.buttons["CancelReorderExercisesButton"].tap()
+        discardReorderChanges(in: app)
         openReorderSheet(in: app)
-        XCTAssertEqual(reorderExercisesList(in: app).cells.count, 5)
+        XCTAssertEqual(reorderExerciseRows(in: app).count, 4)
         reorderExercisesList(in: app).swipeUp()
         app.buttons["EditWorkoutAddExercisesButton"].tap()
         app.buttons["ExercisePickerRow-Back Squat-Barbell"].tap()
         app.buttons["ExercisePickerAddSelectedButton"].tap()
         moveReorderExercise(named: "Back Squat", before: "Chest Supported Row", in: app)
-        app.buttons["DoneReorderExercisesButton"].tap()
+        app.buttons["SaveReorderExercisesButton"].tap()
         XCTAssertTrue(app.alerts["Couldn't Save Changes"].waitToExist(timeout: 3))
         app.alerts.buttons["OK"].tap()
-        XCTAssertEqual(reorderExercisesList(in: app).cells.count, 6)
-        app.buttons["DoneReorderExercisesButton"].tap()
+        XCTAssertEqual(reorderExerciseRows(in: app).count, 5)
+        app.buttons["SaveReorderExercisesButton"].tap()
         XCTAssertTrue(app.buttons["ExerciseHeader-4"].waitToExist(timeout: 3))
         XCTAssertTrue(app.buttons["ExerciseHeader-3"].label.contains("Back Squat"))
     }
@@ -405,7 +401,7 @@ final class BarosUITests: XCTestCase {
         app.launchArguments = [
             "--uitest-in-memory-store", "--uitest-enable-rpe", "--uitest-force-signed-out-auth",
             "--uitest-skip-first-run-experience", "--uitest-seed-large-active-workout",
-            "--uitest-accessibility-dynamic-type",
+            "--uitest-accessibility-dynamic-type", "--uitest-keep-rest-controls-open",
         ]
         app.launch()
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 8))
@@ -417,7 +413,9 @@ final class BarosUITests: XCTestCase {
         let badge = app.buttons["RestTimerBadge"]
         XCTAssertTrue(badge.waitToExist(timeout: 3))
         badge.tap()
-        app.buttons["SkipRestButton"].tap()
+        let skip = app.buttons["SkipRestButton"]
+        XCTAssertTrue(skip.waitToExist(timeout: 2))
+        skip.tap()
         minimizeActiveWorkout(in: app)
         XCTAssertTrue((accessory.value as? String ?? "").contains("elapsed"))
         XCTAssertFalse((accessory.value as? String ?? "").contains("Rest "))
@@ -425,7 +423,7 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     func testCompletingSetStartsRestAndSkipRemovesIt() {
-        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout"])
+        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout", "--uitest-keep-rest-controls-open"])
         app.launch()
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 8))
         app.buttons["SetCompletionButton-0-0"].tap()
@@ -434,6 +432,7 @@ final class BarosUITests: XCTestCase {
         let badge = app.buttons["RestTimerBadge"]
         XCTAssertTrue(badge.waitToExist(timeout: 6))
         badge.tap()
+        XCTAssertTrue(skip.waitToExist(timeout: 2))
         skip.tap()
         XCTAssertTrue(waitForAbsence(badge, timeout: 3))
         XCTAssertTrue(waitForAbsence(skip, timeout: 3))
@@ -2160,6 +2159,8 @@ final class BarosUITests: XCTestCase {
         app.buttons["Most performed"].tap()
         XCTAssertTrue(bench.isSelected)
         XCTAssertEqual(add.label, "Add 2 Exercises")
+        let addAsSuperset = app.buttons["ExercisePickerAddAsSupersetButton"]
+        XCTAssertTrue(addAsSuperset.exists, "Top-level Add offers Add as Superset like Edit Workout")
         let selectionScreenshot = XCTAttachment(screenshot: app.screenshot())
         selectionScreenshot.name = "Multi-select picker"
         selectionScreenshot.lifetime = .keepAlways
@@ -2178,7 +2179,8 @@ final class BarosUITests: XCTestCase {
         searchScreenshot.lifetime = .keepAlways
         self.add(searchScreenshot)
         XCTAssertLessThanOrEqual(add.frame.maxY, app.keyboards.firstMatch.frame.minY)
-        add.tap()
+        XCTAssertLessThanOrEqual(addAsSuperset.frame.maxY, app.keyboards.firstMatch.frame.minY)
+        addAsSuperset.tap()
         XCTAssertTrue(app.buttons["ExerciseHeader-0"].waitToExist(timeout: 3))
         XCTAssertTrue(waitForAbsence(app.keyboards.firstMatch, timeout: 3))
         let addedScreenshot = XCTAttachment(screenshot: app.screenshot())
@@ -2186,6 +2188,10 @@ final class BarosUITests: XCTestCase {
         addedScreenshot.lifetime = .keepAlways
         self.add(addedScreenshot)
         assertActiveWorkoutExerciseOrder(["Back Squat", "Bench Press", "Overhead Press"], in: app)
+        XCTAssertEqual(
+            app.descendants(matching: .any).matching(identifier: "SupersetLabel").firstMatch.label,
+            "Superset of 3 exercises"
+        )
     }
 
     @MainActor
@@ -2224,15 +2230,28 @@ final class BarosUITests: XCTestCase {
         blankWorkout.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["AddExerciseButton"].waitToExist(timeout: 3))
         app.buttons["AddExerciseButton"].tap()
-        let squat = app.buttons["ExercisePickerRow-Back Squat-Barbell"]
-        XCTAssertTrue(squat.waitToExist(timeout: 3))
-        squat.tap()
+        let row = app.buttons["ExercisePickerRow-Barbell Row-Barbell"]
+        XCTAssertTrue(row.waitToExist(timeout: 3))
+        row.tap()
         let add = app.buttons["ExercisePickerAddSelectedButton"]
         XCTAssertTrue(add.waitToExist(timeout: 3))
         XCTAssertEqual(add.label, "Add 1 Exercise")
         XCTAssertTrue(add.isHittable)
         XCTAssertGreaterThanOrEqual(add.frame.height, 44)
         XCTAssertTrue(app.buttons["ExercisePickerCancelButton"].isHittable)
+
+        app.buttons["ExercisePickerRow-Back Squat-Barbell"].tap()
+        let addAsSuperset = app.buttons["ExercisePickerAddAsSupersetButton"]
+        XCTAssertTrue(addAsSuperset.waitToExist(timeout: 3))
+        XCTAssertTrue(addAsSuperset.isHittable)
+        XCTAssertGreaterThanOrEqual(addAsSuperset.frame.width, app.frame.width * 0.75,
+                                    "Large text stacks the actions so neither label is cut off")
+        XCTAssertGreaterThanOrEqual(add.frame.width, app.frame.width * 0.75)
+        XCTAssertLessThanOrEqual(addAsSuperset.frame.maxY, add.frame.minY)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Stacked picker actions at largest text"
+        screenshot.lifetime = .keepAlways
+        self.add(screenshot)
     }
 
     @MainActor
@@ -2516,31 +2535,39 @@ final class BarosUITests: XCTestCase {
     }
 
     @MainActor
-    func testReorderMinusRevealsSystemDeleteAndSlidesGripWithCard() {
+    func testReorderSwipeRemovesAndUndoRestoresInPlace() {
         let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout"])
         app.launch()
         openReorderSheet(in: app)
-        let cell = reorderExerciseRow(named: "Back Squat", in: app)
-        let grip = cell.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reorder")).firstMatch
-        let card = cell.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "ReorderExerciseRow-")
-        ).firstMatch
-        XCTAssertTrue(grip.waitToExist(timeout: 3))
-        XCTAssertTrue(card.exists)
-        let gripBefore = grip.frame
-        let cardBefore = card.frame
-        revealReorderRemoval(named: "Back Squat", in: app)
-        let delete = reorderRemoval(named: "Back Squat", revealed: true, in: app)
-        XCTAssertLessThan(grip.frame.minX, gripBefore.minX - 40, "The grip slides with the card")
-        XCTAssertEqual(card.frame.minX - cardBefore.minX, grip.frame.minX - gripBefore.minX, accuracy: 1)
-        XCTAssertGreaterThan(delete.frame.minX, grip.frame.maxX - 1, "Delete sits trailing of the grip")
-        XCTAssertEqual(delete.frame.midY, cell.frame.midY, accuracy: 12)
+        let order = reorderExerciseNames(in: app)
 
-        cell.tap()
-        XCTAssertTrue(waitForAbsence(delete, timeout: 3))
-        XCTAssertEqual(grip.frame.minX, gripBefore.minX, accuracy: 1)
-        XCTAssertEqual(card.frame.minX, cardBefore.minX, accuracy: 1)
-        XCTAssertTrue(cell.exists)
+        // A partial swipe shows Remove with a full-height target; a tap on the row closes it.
+        let remove = revealReorderRemove(named: "Back Squat", in: app)
+        XCTAssertGreaterThanOrEqual(remove.frame.height, 44)
+        reorderExerciseRow(named: "Back Squat", in: app).tap()
+        XCTAssertTrue(waitForAbsence(remove, timeout: 3))
+
+        // A full swipe removes in one gesture and says what goes with it.
+        fullSwipeReorderExercise(named: "Back Squat", in: app)
+        XCTAssertTrue(waitForAbsence(reorderExerciseRow(named: "Back Squat", in: app), timeout: 3))
+        // The lasting warning names the one exercise it comes from, so no notice repeats it.
+        let loss = app.descendants(matching: .any)["ReorderPendingLoss"]
+        XCTAssertTrue(loss.waitToExist(timeout: 3))
+        XCTAssertTrue(loss.label.contains("5 sets with entered values"), loss.label)
+        Thread.sleep(forTimeInterval: 4.5) // allow-sleep: the warning must outlast the 4 s notice timer, and nothing marks that it stayed
+        XCTAssertTrue(loss.exists)
+
+        // Undo steps back through every edit, not just the last, until there's nothing left.
+        removeReorderExercise(named: "Barbell Row", in: app)
+        let undo = app.buttons["ReorderUndoButton"]
+        undo.tap()
+        XCTAssertTrue(reorderExerciseRow(named: "Barbell Row", in: app).waitToExist(timeout: 3))
+        undo.tap()
+        XCTAssertTrue(reorderExerciseRow(named: "Back Squat", in: app).waitToExist(timeout: 3))
+        XCTAssertEqual(reorderExerciseNames(in: app), order, "Undo puts each one back where it was")
+        XCTAssertFalse(undo.isEnabled)
+        XCTAssertFalse(loss.exists)
+        XCTAssertFalse(app.buttons["SaveReorderExercisesButton"].isEnabled, "Nothing to save once it is all undone")
     }
 
     @MainActor
@@ -2558,54 +2585,41 @@ final class BarosUITests: XCTestCase {
         app.launch()
         openReorderSheet(in: app)
         capture("Accessibility size at rest")
-        revealReorderRemoval(named: "Pull-Up", in: app)
-        capture("Accessibility size revealed")
-        XCTAssertTrue(reorderRemoval(named: "Pull-Up", revealed: true, in: app).isHittable)
-        reorderRemoval(named: "Pull-Up", revealed: true, in: app).tap()
-        XCTAssertTrue(waitForAbsence(reorderRemoval(named: "Pull-Up", revealed: false, in: app), timeout: 3))
-        app.buttons["DoneReorderExercisesButton"].tap()
-        XCTAssertEqual(reorderRemovalSummary(in: app), ["Pull-Up, 1 logged set"])
-        capture("Accessibility size confirmation")
-        XCTAssertTrue(app.buttons["Remove and Save"].isHittable)
-        app.buttons["Keep Editing"].tap()
-        XCTAssertTrue(waitForAbsence(app.buttons["Remove and Save"], timeout: 3))
+        let remove = revealReorderRemove(named: "Pull-Up", in: app)
+        XCTAssertTrue(remove.isHittable)
+        capture("Accessibility size Remove revealed")
+        remove.tap()
+        XCTAssertTrue(waitForAbsence(reorderExerciseRow(named: "Pull-Up", in: app), timeout: 3))
+        let undo = app.buttons["ReorderUndoButton"]
+        XCTAssertTrue(undo.isHittable)
+        XCTAssertTrue(app.buttons["EditWorkoutAddExercisesButton"].isHittable)
+        capture("Accessibility size removed")
+        undo.tap()
+        XCTAssertTrue(reorderExerciseRow(named: "Pull-Up", in: app).waitToExist(timeout: 3))
     }
 
     @MainActor
-    func testReorderRemovalsAreDraftOnlyAndConfirmUncheckedEnteredValuesTogether() {
+    func testReorderRemovalsAreDraftOnlyAndSaveKeepsThemWithoutAsking() {
         let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout"])
-        func capture(_ name: String) {
-            let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = name
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
         app.launch()
         openReorderSheet(in: app)
-        capture("Reorder controls")
-        revealReorderRemoval(named: "Back Squat", in: app)
-        capture("Revealed Remove action")
-        reorderRemoval(named: "Barbell Row", revealed: false, in: app).tap()
-        XCTAssertFalse(reorderRemoval(named: "Back Squat", revealed: true, in: app).exists)
-        revealReorderRemoval(named: "Barbell Row", in: app)
-        XCTAssertFalse(reorderRemoval(named: "Back Squat", revealed: true, in: app).exists)
-        reorderRemoval(named: "Barbell Row", revealed: true, in: app).tap()
-        revealReorderRemoval(named: "Back Squat", in: app)
-        reorderRemoval(named: "Back Squat", revealed: true, in: app).tap()
-        app.buttons["DoneReorderExercisesButton"].tap()
-        XCTAssertTrue(app.buttons["Remove and Save"].waitToExist(timeout: 3))
-        XCTAssertEqual(reorderRemovalSummary(in: app), ["Back Squat, 5 logged sets", "Barbell Row, 5 logged sets"])
-        capture("Combined removal confirmation")
-        app.buttons["Keep Editing"].tap()
-        XCTAssertFalse(reorderRemoval(named: "Back Squat", revealed: false, in: app).exists)
+        removeReorderExercise(named: "Back Squat", in: app)
+        removeReorderExercise(named: "Barbell Row", in: app)
+        // Cancel asks first; Keep Editing keeps the draft, Discard throws both removals away.
         app.buttons["CancelReorderExercisesButton"].tap()
+        XCTAssertTrue(app.buttons["Discard Changes"].waitToExist(timeout: 3))
+        // iOS 26 lists Keep Editing; from iOS 27 the dialog is a popover that a tap outside closes.
+        let keep = app.buttons["Keep Editing"]
+        if keep.exists { keep.tap() } else { app.otherElements["PopoverDismissRegion"].firstMatch.tap() }
+        XCTAssertTrue(waitForAbsence(app.buttons["Discard Changes"], timeout: 3))
+        XCTAssertFalse(reorderExerciseRow(named: "Back Squat", in: app).exists)
+        app.buttons["CancelReorderExercisesButton"].tap()
+        discardReorderChanges(in: app)
         openReorderSheet(in: app)
-        XCTAssertTrue(reorderRemoval(named: "Back Squat", revealed: false, in: app).exists)
-        XCTAssertTrue(reorderRemoval(named: "Barbell Row", revealed: false, in: app).exists)
-        revealReorderRemoval(named: "Back Squat", in: app)
-        reorderRemoval(named: "Back Squat", revealed: true, in: app).tap()
-        app.buttons["DoneReorderExercisesButton"].tap()
-        app.buttons["Remove and Save"].tap()
+        XCTAssertTrue(reorderExerciseRow(named: "Back Squat", in: app).exists)
+        XCTAssertTrue(reorderExerciseRow(named: "Barbell Row", in: app).exists)
+        removeReorderExercise(named: "Back Squat", in: app)
+        app.buttons["SaveReorderExercisesButton"].tap()
         XCTAssertTrue(app.buttons["ExerciseHeader-0"].waitToExist(timeout: 3))
         XCTAssertTrue(app.buttons["ExerciseHeader-0"].label.contains("Barbell Row"))
     }
@@ -2615,15 +2629,12 @@ final class BarosUITests: XCTestCase {
         let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout", "--uitest-fail-reorder-exercises-save-once"])
         app.launch()
         openReorderSheet(in: app)
-        revealReorderRemoval(named: "Back Squat", in: app)
-        reorderRemoval(named: "Back Squat", revealed: true, in: app).tap()
-        app.buttons["DoneReorderExercisesButton"].tap()
-        app.buttons["Remove and Save"].tap()
+        removeReorderExercise(named: "Back Squat", in: app)
+        app.buttons["SaveReorderExercisesButton"].tap()
         XCTAssertTrue(app.alerts["Couldn't Save Changes"].waitToExist(timeout: 3))
         app.alerts.buttons["OK"].tap()
-        XCTAssertFalse(reorderRemoval(named: "Back Squat", revealed: false, in: app).exists)
-        app.buttons["DoneReorderExercisesButton"].tap()
-        app.buttons["Remove and Save"].tap()
+        XCTAssertFalse(reorderExerciseRow(named: "Back Squat", in: app).exists)
+        app.buttons["SaveReorderExercisesButton"].tap()
         XCTAssertTrue(app.buttons["ExerciseHeader-0"].waitToExist(timeout: 3))
         XCTAssertTrue(app.buttons["ExerciseHeader-0"].label.contains("Barbell Row"))
     }
@@ -2636,48 +2647,42 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(waitForReorderExercisesList(in: app, timeout: 3))
     }
 
+    /// Swipes a row far enough to show its Remove, without removing it.
     @MainActor
-    private func reorderRemoval(named name: String, revealed: Bool, in app: XCUIApplication) -> XCUIElement {
+    @discardableResult
+    private func revealReorderRemove(named name: String, in app: XCUIApplication) -> XCUIElement {
         let row = reorderExerciseRow(named: name, in: app)
-        guard revealed else { return row.images["minus.circle.fill"].firstMatch }
-        let delete = reorderExercisesList(in: app).buttons["Delete"].firstMatch
-        if delete.exists, row.exists, isReorderDelete(delete, alignedWith: row) { return delete }
-        return reorderExercisesList(in: app).buttons["ReorderDeleteNotShownFor-\(name)"]
+        XCTAssertTrue(row.waitToExist(timeout: 3))
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).press(
+            forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)),
+            withVelocity: .fast, thenHoldForDuration: 0
+        )
+        let remove = app.buttons.matching(NSPredicate(format: "label == %@", "Remove \(name)")).firstMatch
+        XCTAssertTrue(remove.waitToExist(timeout: 3), "Remove did not appear for \(name)")
+        return remove
     }
 
     @MainActor
-    private func isReorderDelete(_ delete: XCUIElement, alignedWith row: XCUIElement) -> Bool {
-        abs(delete.frame.midY - row.frame.midY) <= row.frame.height / 2
-    }
-
-    @MainActor
-    private func waitForRevealedReorderRemoval(named name: String, timeout: TimeInterval, in app: XCUIApplication) -> Bool {
+    private func fullSwipeReorderExercise(named name: String, in app: XCUIApplication) {
         let row = reorderExerciseRow(named: name, in: app)
-        let delete = reorderExercisesList(in: app).buttons["Delete"].firstMatch
-        let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            if row.exists, delete.exists, isReorderDelete(delete, alignedWith: row) { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        } while Date() < deadline
-        return false
+        XCTAssertTrue(row.waitToExist(timeout: 3))
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).press(
+            forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: -0.1, dy: 0.5)),
+            withVelocity: .fast, thenHoldForDuration: 0
+        )
     }
 
     @MainActor
-    private func reorderRemovalSummary(in app: XCUIApplication) -> [String] {
-        let rows = app.descendants(matching: .any).matching(identifier: "ReorderRemovalSummaryRow")
-        XCTAssertTrue(rows.firstMatch.waitToExist(timeout: 3))
-        return rows.allElementsBoundByIndex.map(\.label)
+    private func removeReorderExercise(named name: String, in app: XCUIApplication) {
+        revealReorderRemove(named: name, in: app).tap()
+        XCTAssertTrue(waitForAbsence(reorderExerciseRow(named: name, in: app), timeout: 3))
     }
 
     @MainActor
-    private func revealReorderRemoval(named name: String, in app: XCUIApplication) {
-        let minus = reorderRemoval(named: name, revealed: false, in: app)
-        XCTAssertTrue(minus.waitToExist(timeout: 3), reorderExercisesList(in: app).debugDescription)
-        for _ in 0..<2 {
-            minus.tap()
-            if waitForRevealedReorderRemoval(named: name, timeout: 1.5, in: app) { return }
-        }
-        XCTFail("Delete did not appear for \(name)")
+    private func discardReorderChanges(in app: XCUIApplication) {
+        let discard = app.buttons["Discard Changes"]
+        XCTAssertTrue(discard.waitToExist(timeout: 3))
+        discard.tap()
     }
 
     @MainActor
@@ -3246,6 +3251,18 @@ final class BarosUITests: XCTestCase {
         app.buttons["HistorySetCompletionButton-0-1"].tap()
         dismissKeyboardIfNeeded(in: app)
 
+        // An exercise added while editing saves with the workout.
+        app.buttons["AddHistoryExerciseButton"].tap()
+        XCTAssertTrue(app.navigationBars["Add Exercises"].waitToExist(timeout: 3))
+        XCTAssertFalse(app.buttons["ExercisePickerRow-Bench Press-Barbell"].isEnabled)
+        app.buttons["ExercisePickerRow-Back Squat-Barbell"].tap()
+        app.buttons["ExercisePickerAddSelectedButton"].tap()
+        XCTAssertTrue(app.textFields["HistorySetWeightField-1-0"].waitToExist(timeout: 3))
+        replaceText(in: app.textFields["HistorySetWeightField-1-0"], with: "185")
+        replaceText(in: app.textFields["HistorySetRepsField-1-0"], with: "5")
+        app.buttons["HistorySetCompletionButton-1-0"].tap()
+        dismissKeyboardIfNeeded(in: app)
+
         app.buttons["SaveCompletedWorkoutEditButton"].tap()
 
         XCTAssertTrue(workoutHistoryHeading("Edited Push", in: app).waitToExist(timeout: 3))
@@ -3253,6 +3270,46 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["WorkoutHistorySummary"].label.contains("45:00"))
         XCTAssertTrue(workoutHistorySetValue("205.5 pounds, 6 reps, RPE 8", in: app).exists)
         XCTAssertTrue(workoutHistorySetValue("135 pounds, 8 reps, RPE 7.5", in: app).exists)
+        XCTAssertTrue(workoutHistorySetValue("185 pounds, 5 reps", in: app).exists)
+
+        // The Reorder sheet moves it first, and the menu supersets it with the next exercise.
+        app.buttons["EditWorkoutButton"].tap()
+        XCTAssertTrue(app.buttons["ReorderHistoryExercisesButton"].waitToExist(timeout: 3))
+        app.buttons["ReorderHistoryExercisesButton"].tap()
+        XCTAssertTrue(waitForReorderExercisesList(in: app, timeout: 3))
+        moveReorderExercise(named: "Back Squat", before: "Bench Press", in: app)
+        app.buttons["DoneReorderExercisesButton"].tap()
+        XCTAssertTrue(app.buttons["DoneReorderExercisesButton"].waitToDisappear(timeout: 3))
+        // The editor keeps the scroll position the Reorder tap needed, which can leave the
+        // first card's menu under the navigation bar (Xcode 26.5 builds on CI).
+        let firstExerciseMenu = app.buttons["HistoryExerciseMenuButton-0"]
+        for _ in 0..<3 where !(firstExerciseMenu.exists && firstExerciseMenu.isHittable) {
+            app.swipeDown()
+        }
+        XCTAssertTrue(waitForHittable(firstExerciseMenu, timeout: 3))
+        XCTAssertEqual(app.buttons["HistoryExerciseMenuButton-0"].label, "Back Squat options")
+        app.buttons["HistoryExerciseMenuButton-0"].tap()
+        XCTAssertTrue(app.buttons["HistorySupersetWithNextButton-0"].waitToExist(timeout: 3))
+        app.buttons["HistorySupersetWithNextButton-0"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["SupersetLabel"].waitToExist(timeout: 3))
+        app.buttons["SaveCompletedWorkoutEditButton"].tap()
+        XCTAssertTrue(workoutHistoryHeading("Edited Push", in: app).waitToExist(timeout: 3))
+        XCTAssertEqual(app.buttons["WorkoutHistoryExerciseLink-0"].label, "Back Squat")
+        XCTAssertTrue(app.descendants(matching: .any)["SupersetLabel"].exists)
+
+        // Removing it from the exercise menu takes its sets with it and ends the superset.
+        app.buttons["EditWorkoutButton"].tap()
+        XCTAssertTrue(app.buttons["HistoryExerciseMenuButton-0"].waitToExist(timeout: 3))
+        app.buttons["HistoryExerciseMenuButton-0"].tap()
+        app.buttons["RemoveHistoryExerciseButton-0"].tap()
+        // The dialog nests a copy of its action under the same identifier.
+        app.buttons["ConfirmRemoveHistoryExerciseButton"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["HistoryExerciseMenuButton-1"].waitToDisappear(timeout: 3))
+        app.buttons["SaveCompletedWorkoutEditButton"].tap()
+        XCTAssertTrue(workoutHistoryHeading("Edited Push", in: app).waitToExist(timeout: 3))
+        XCTAssertFalse(workoutHistorySetValue("185 pounds, 5 reps", in: app).exists)
+        XCTAssertTrue(workoutHistorySetValue("205.5 pounds, 6 reps, RPE 8", in: app).exists)
+        XCTAssertFalse(app.descendants(matching: .any)["SupersetLabel"].exists)
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.segmentedControls["HistoryModePicker"].buttons["Exercises"].tap()
@@ -3406,7 +3463,9 @@ final class BarosUITests: XCTestCase {
         app.buttons["EditWorkoutButton"].tap()
         XCTAssertTrue(noteField.waitToExist(timeout: 3))
         replaceText(in: noteField, with: "")
-        app.textFields["CompletedWorkoutTitleField"].tap()
+        // Ending the edit, not a tap on the title: with the keyboard up, the
+        // title scrolls out from under the navigation bar.
+        dismissKeyboardIfNeeded(in: app)
         XCTAssertTrue(addNoteButton.waitToExist(timeout: 3))
         app.buttons["SaveCompletedWorkoutEditButton"].tap()
 
@@ -5064,39 +5123,30 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     private func waitForReorderExercisesList(in app: XCUIApplication, timeout: TimeInterval) -> Bool {
-        let collectionView = app.collectionViews["ReorderExercisesList"]
-        let table = app.tables["ReorderExercisesList"]
-
-        let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            if collectionView.exists || table.exists {
-                return true
-            }
-
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        } while Date() < deadline
-
-        if collectionView.exists || table.exists {
-            return true
-        }
-
-        XCTFail("ReorderExercisesList did not appear as a collection view or table")
-        return false
+        reorderExercisesList(in: app).waitToExist(timeout: timeout)
     }
 
     @MainActor
     private func reorderExercisesList(in app: XCUIApplication) -> XCUIElement {
-        let collectionView = app.collectionViews["ReorderExercisesList"]
-        if collectionView.exists {
-            return collectionView
-        }
-
-        return app.tables["ReorderExercisesList"]
+        app.descendants(matching: .any).matching(identifier: "ReorderExercisesList").firstMatch
     }
 
     @MainActor
+    private func reorderExerciseRows(in app: XCUIApplication) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "ReorderExerciseRow-"))
+    }
+
+    /// The exercise's card, which spans the row out to its grip.
+    @MainActor
     private func reorderExerciseRow(named name: String, in app: XCUIApplication) -> XCUIElement {
-        reorderExercisesList(in: app).cells.containing(NSPredicate(format: "label == %@", name)).firstMatch
+        app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "ReorderExerciseRow-", name)
+        ).firstMatch
+    }
+
+    @MainActor
+    private func reorderExerciseNames(in app: XCUIApplication) -> [String] {
+        reorderExerciseRows(in: app).allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }.map(\.label)
     }
 
     @MainActor
