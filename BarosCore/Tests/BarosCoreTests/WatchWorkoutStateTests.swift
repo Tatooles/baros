@@ -477,12 +477,41 @@ final class WatchWorkoutStateTests: XCTestCase {
         )
     }
 
-    func testOutcomeMemoryKeepsTwenty() {
-        var memory = WatchOutcomeMemory()
-        for _ in 0..<25 {
-            memory.remember(.saved, for: WatchClaim(workoutID: UUID(), token: UUID()))
+    /// 21 claims, each sorting before the one remembered ahead of it, so the oldest is the largest key.
+    private var claimsSortingBackwards: [WatchClaim] {
+        (0...20).map { index in
+            WatchClaim(workoutID: UUID(uuidString: String(format: "%08X-0000-4000-8000-000000000000", 100 - index))!, token: claim.token)
         }
-        XCTAssertEqual(memory.storedValues.count, 20)
+    }
+
+    func testOutcomeMemoryForgetsTheOldestFirst() {
+        let claims = claimsSortingBackwards
+        var memory = WatchOutcomeMemory()
+        for claim in claims {
+            memory.remember(.saved, for: claim)
+        }
+        XCTAssertNil(memory.outcome(for: claims[0]))
+        XCTAssertEqual(memory.outcome(for: claims[1]), .saved)
+        XCTAssertEqual(memory.outcome(for: claims[claims.count - 1]), .saved, "the newest is kept")
+    }
+
+    func testOutcomeMemoryKeepsItsOrderAcrossLaunches() throws {
+        let suiteName = "WatchWorkoutStateTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = WatchWorkoutStore(defaults: defaults)
+        let claims = claimsSortingBackwards
+        var memory = WatchOutcomeMemory()
+        for claim in claims.dropLast() {
+            memory.remember(.saved, for: claim)
+        }
+        store.store(memory)
+
+        var relaunched = store.loadState().outcomes
+        relaunched.remember(.discarded, for: claims[claims.count - 1])
+
+        XCTAssertNil(relaunched.outcome(for: claims[0]))
+        XCTAssertEqual(relaunched.outcome(for: claims[claims.count - 1]), .discarded, "the newest is kept")
     }
 
     func testStoreKeepsTheClaimAndOutcomesAcrossLaunches() throws {

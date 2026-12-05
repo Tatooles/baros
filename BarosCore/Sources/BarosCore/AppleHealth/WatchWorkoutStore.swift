@@ -1,33 +1,31 @@
 import Foundation
 
 /// The Watch's answers to recent commands, by claim, so a repeated command gets the same answer and a
-/// claim for a workout already answered is refused. Keeps the last 20.
-public struct WatchOutcomeMemory: Equatable, Sendable {
+/// claim for a workout already answered is refused. Keeps the 20 most recently answered claims.
+public struct WatchOutcomeMemory: Codable, Equatable, Sendable {
     static let capacity = 20
 
-    private var outcomes: [String: AppleHealthWatchOutcome] = [:]
+    private struct Entry: Codable, Equatable, Sendable {
+        let claim: WatchClaim
+        var outcome: AppleHealthWatchOutcome
+    }
+
+    /// Oldest first.
+    private var entries: [Entry] = []
 
     public init() {}
 
-    init(storedValues: [String: String]) {
-        outcomes = storedValues.compactMapValues(AppleHealthWatchOutcome.init(rawValue:))
-    }
-
-    var storedValues: [String: String] {
-        outcomes.mapValues(\.rawValue)
-    }
-
     func outcome(for claim: WatchClaim) -> AppleHealthWatchOutcome? {
-        outcomes[Self.key(claim)]
+        entries.first { $0.claim == claim }?.outcome
     }
 
     mutating func remember(_ outcome: AppleHealthWatchOutcome, for claim: WatchClaim) {
-        outcomes[Self.key(claim)] = outcome
-        if outcomes.count > Self.capacity, let oldest = outcomes.keys.sorted().first { outcomes.removeValue(forKey: oldest) }
-    }
-
-    private static func key(_ claim: WatchClaim) -> String {
-        "\(claim.workoutID.uuidString)|\(claim.token.uuidString)"
+        if let index = entries.firstIndex(where: { $0.claim == claim }) {
+            entries[index].outcome = outcome
+        } else {
+            entries.append(Entry(claim: claim, outcome: outcome))
+            if entries.count > Self.capacity { entries.removeFirst() }
+        }
     }
 }
 
@@ -44,9 +42,10 @@ public struct WatchWorkoutStore {
 
     /// The state a launch starts from.
     public func loadState() -> WatchWorkoutState {
-        let claim = defaults.data(forKey: Self.claimKey).flatMap { try? JSONDecoder().decode(WatchClaim.self, from: $0) }
-        let outcomes = defaults.dictionary(forKey: Self.outcomesKey) as? [String: String] ?? [:]
-        return WatchWorkoutState(storedClaim: claim, outcomes: WatchOutcomeMemory(storedValues: outcomes))
+        WatchWorkoutState(
+            storedClaim: decoded(WatchClaim.self, forKey: Self.claimKey),
+            outcomes: decoded(WatchOutcomeMemory.self, forKey: Self.outcomesKey) ?? WatchOutcomeMemory()
+        )
     }
 
     public func store(_ claim: WatchClaim?) {
@@ -58,6 +57,10 @@ public struct WatchWorkoutStore {
     }
 
     public func store(_ outcomes: WatchOutcomeMemory) {
-        defaults.set(outcomes.storedValues, forKey: Self.outcomesKey)
+        defaults.set(try? JSONEncoder().encode(outcomes), forKey: Self.outcomesKey)
+    }
+
+    private func decoded<Value: Decodable>(_ type: Value.Type, forKey key: String) -> Value? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
     }
 }
