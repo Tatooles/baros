@@ -1,43 +1,34 @@
 <!--
-Title: a conventional commit in plain language that says what changes for the user,
-such as "fix(workout): rest timer keeps counting while the phone is locked".
-A reader who stops after the opening paragraph should still know what changed and why.
-Delete each comment once its section is filled. For a small risk:low or risk:medium PR, the
-opening paragraph and Tests are often enough.
+Title: `type(scope): subject`, naming a real symbol when one carries the change.
+Body: a one-minute briefing under 40 lines (excluding screenshot tables and media).
+Keep these `##` headings in order, delete each comment once filled, and drop empty sections.
 -->
 
-<!-- The problem in a sentence or two, then how this fixes it. No heading. -->
+## Why
 
-<!-- One bullet per change, said as behavior a user or maintainer notices. -->
--
+<!-- Problem or motivation in a sentence or two. Add `Closes #<n>` or `Refs #<n>` when linked to an issue. -->
 
-<!-- Closes #<n> when this finishes an issue, Refs #<n> when more PRs follow. Delete if there's no issue. -->
-Closes #
+## What changed
 
-<!-- low, medium, or high, then why. CI labels the PR with this or the path floor, whichever is higher. -->
-**Risk:**
+<!-- Concise summary of the changes (bullets work well). -->
 
-## Evidence
+## Scope
+
+<!-- Boundaries of this PR and anything intentionally left out or deferred. -->
+
+## Tradeoffs
+
+<!-- Only rejected alternatives a reviewer would otherwise ask about. Drop if empty. -->
+
+## Blast Radius
+
+<!-- Side effects, downstream callers, data-safety impact, or Convex production compatibility (README → "Production deploys"). Drop if empty. -->
+
+## Verification
 
 <!--
-Start with one bold line saying what the captures prove.
-UI changes: before/after screenshots in a table, with the device, iOS version, and commit for each side.
-Motion, timing, gestures, or navigation: a short recording.
-List anything you couldn't capture under **Not shown:**.
-Presentation files changed but nothing visible did: rename this section "No visual impact" and say why.
-Upload to GitHub. Never commit evidence.
+Commands run (starting with `scripts/check-changed.sh`) and their results.
+- Bug fixes: how it reproduces on main, and the test that fails without the fix.
+- High-risk areas (stored data/sync, account/reset/recovery, Convex): include the proof listed in AGENTS.md → "High-risk changes".
+- UI or visual changes: before/after screenshots (or a short recording for motion/gestures/navigation) with device/simulator, iOS version, and commit. Upload to GitHub; never commit evidence. If presentation files changed with no visible change, note why here.
 -->
-
-## Tests
-
-<!--
-For a bug fix: how it reproduces on main, then the test that fails without the fix and passes with it.
-Then the commands you ran and their results, starting with scripts/check-changed.sh.
-For a risk:high PR, add the proof AGENTS.md → "PR risk" lists for each area it touches.
--->
-
-## Not in this change
-
-<!-- Known gaps, review suggestions you declined and why, and follow-up issues. Delete if none. -->
-
-<!-- Review summary, if your workflow adds one. Then the model and harness that did the work. -->
