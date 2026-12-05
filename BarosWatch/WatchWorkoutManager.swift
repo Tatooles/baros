@@ -1,3 +1,4 @@
+import BarosCore
 import Foundation
 import HealthKit
 import Observation
@@ -64,8 +65,8 @@ final class WatchWorkoutManager: NSObject {
     @ObservationIgnored private var isSettingUp = false
     /// A stored claim exists and recovery hasn't said whether its session survived.
     @ObservationIgnored private var isAwaitingRecovery = false
-    /// Finish or discard commands that arrived before the session could act on them.
-    @ObservationIgnored private var heldCommands: [WatchWorkoutMessage] = []
+    /// Commands that arrived before the session could act on them.
+    @ObservationIgnored private var heldCommands: [AppleHealthWatchCommand] = []
     @ObservationIgnored private var isStopped = false
     @ObservationIgnored private var deadlineTask: Task<Void, Never>?
     @ObservationIgnored private var ageTask: Task<Void, Never>?
@@ -256,6 +257,14 @@ final class WatchWorkoutManager: NSObject {
 
     // MARK: Messages
 
+    private func receive(_ data: Data) {
+        do {
+            receive(try WatchWorkoutMessage(data: data))
+        } catch .unsupportedVersion(let version) {
+            WatchDiagnostics.log("message ignored: unsupported version \(version)")
+        } catch {}
+    }
+
     func receive(_ message: WatchWorkoutMessage) {
         switch message {
         case let .claim(workoutID, startedAt, token, syncVersion, claimSessionID):
@@ -278,9 +287,10 @@ final class WatchWorkoutManager: NSObject {
             phase = .recording
             startDate = startedAt
             Task { await setUp(session, builder, startedAt: startedAt, workoutID: workoutID, syncVersion: syncVersion) }
-        case let .finish(workoutID, token, _), let .discard(workoutID, token):
-            WatchDiagnostics.log("\(message.isFinish ? "finish" : "discard") received")
-            handleTerminal(message, workoutID: workoutID, token: token)
+        case let .command(command):
+            let isFinish = if case .finish = command { true } else { false }
+            WatchDiagnostics.log("\(isFinish ? "finish" : "discard") received")
+            handleTerminal(command)
         case let .declineClaim(declinedSessionID):
             // The iPhone isn't waiting for this session (for example, its launch timed out).
             guard declinedSessionID == sessionID, claim == nil else { return }
@@ -306,20 +316,23 @@ final class WatchWorkoutManager: NSObject {
         }
     }
 
-    private func handleTerminal(_ message: WatchWorkoutMessage, workoutID: UUID, token: UUID) {
+    private func handleTerminal(_ command: AppleHealthWatchCommand) {
+        let (workoutID, token) = switch command {
+        case let .finish(workoutID, token, _), let .discard(workoutID, token): (workoutID, token)
+        }
         if isSettingUp, claim?.workoutID == workoutID {
-            heldCommands.append(message)
-            if case .finish = message { endReplyTask?.cancel() }
+            heldCommands.append(command)
+            if case .finish = command { endReplyTask?.cancel() }
             return
         }
         if isAwaitingRecovery, storedClaim()?.workoutID == workoutID {
-            heldCommands.append(message)
+            heldCommands.append(command)
             armRecoveryWait()
             return
         }
         guard let claim, claim.workoutID == workoutID, claim.token == token, session != nil else {
             // Not this session's claim: repeat an earlier answer, or report there's nothing to save.
-            let fallback: WatchWorkoutMessage.Outcome = if case .discard = message { .discarded } else { .failed }
+            let fallback: AppleHealthWatchOutcome = if case .discard = command { .discarded } else { .failed }
             let outcome = recentOutcome(workoutID, token) ?? fallback
             // Remembered, so a claim for this workout that arrives later is refused.
             rememberOutcome(outcome, for: workoutID, token: token)
@@ -327,7 +340,7 @@ final class WatchWorkoutManager: NSObject {
             return
         }
         guard phase != .ending else { return } // Already finishing or discarding; the outcome follows.
-        switch message {
+        switch command {
         case let .finish(_, _, endedAt):
             phase = .ending
             // Nothing else may end this session while it saves.
@@ -335,7 +348,7 @@ final class WatchWorkoutManager: NSObject {
             ageTask?.cancel()
             endReplyTask?.cancel()
             Task { await finish(at: endedAt) }
-        default:
+        case .discard:
             discardSession(acknowledging: true)
         }
     }
@@ -374,7 +387,7 @@ final class WatchWorkoutManager: NSObject {
         while !isStopped, session.state != .stopped, session.state != .ended, clock.now < deadline {
             try? await Task.sleep(for: .milliseconds(100))
         }
-        var outcome = WatchWorkoutMessage.Outcome.failed
+        var outcome = AppleHealthWatchOutcome.failed
         if isStopped || session.state == .stopped {
             do {
                 try await builder.endCollection(at: endedAt)
@@ -391,7 +404,7 @@ final class WatchWorkoutManager: NSObject {
         acknowledge(claim.workoutID, claim.token, outcome)
     }
 
-    private func discardSession(acknowledging: Bool, outcome: WatchWorkoutMessage.Outcome = .discarded) {
+    private func discardSession(acknowledging: Bool, outcome: AppleHealthWatchOutcome = .discarded) {
         let claim = claim
         session?.end()
         closingSession = session
@@ -430,10 +443,7 @@ final class WatchWorkoutManager: NSObject {
     private func flushHeldCommands() {
         let held = heldCommands
         heldCommands = []
-        for message in held {
-            if case let .finish(workoutID, token, _) = message { handleTerminal(message, workoutID: workoutID, token: token) }
-            if case let .discard(workoutID, token) = message { handleTerminal(message, workoutID: workoutID, token: token) }
-        }
+        held.forEach(handleTerminal)
     }
 
     private func finishAwaitingRecovery() {
@@ -490,7 +500,7 @@ final class WatchWorkoutManager: NSObject {
     }
 
     /// Reports what this Watch actually did with its own claim, and remembers it for repeated commands.
-    private func acknowledge(_ workoutID: UUID, _ token: UUID, _ outcome: WatchWorkoutMessage.Outcome) {
+    private func acknowledge(_ workoutID: UUID, _ token: UUID, _ outcome: AppleHealthWatchOutcome) {
         rememberOutcome(outcome, for: workoutID, token: token)
         send(.acknowledged(workoutID: workoutID, token: token, outcome: outcome))
     }
@@ -508,16 +518,16 @@ final class WatchWorkoutManager: NSObject {
         "\(workoutID.uuidString)|\(token.uuidString)"
     }
 
-    private func rememberOutcome(_ outcome: WatchWorkoutMessage.Outcome, for workoutID: UUID, token: UUID) {
+    private func rememberOutcome(_ outcome: AppleHealthWatchOutcome, for workoutID: UUID, token: UUID) {
         var outcomes = UserDefaults.standard.dictionary(forKey: Self.outcomesKey) as? [String: String] ?? [:]
         outcomes[Self.outcomeKey(workoutID, token)] = outcome.rawValue
         if outcomes.count > 20, let oldest = outcomes.keys.sorted().first { outcomes.removeValue(forKey: oldest) }
         UserDefaults.standard.set(outcomes, forKey: Self.outcomesKey)
     }
 
-    private func recentOutcome(_ workoutID: UUID, _ token: UUID) -> WatchWorkoutMessage.Outcome? {
+    private func recentOutcome(_ workoutID: UUID, _ token: UUID) -> AppleHealthWatchOutcome? {
         let outcomes = UserDefaults.standard.dictionary(forKey: Self.outcomesKey) as? [String: String]
-        return outcomes?[Self.outcomeKey(workoutID, token)].flatMap(WatchWorkoutMessage.Outcome.init(rawValue:))
+        return outcomes?[Self.outcomeKey(workoutID, token)].flatMap(AppleHealthWatchOutcome.init(rawValue:))
     }
 
     // MARK: Delegate hops
@@ -566,8 +576,7 @@ extension WatchWorkoutManager: HKWorkoutSessionDelegate {
     }
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {
-        let messages = data.compactMap(WatchWorkoutMessage.init(data:))
-        Task { @MainActor in messages.forEach(self.receive) }
+        Task { @MainActor in data.forEach(self.receive) }
     }
 }
 
@@ -586,14 +595,12 @@ extension WatchWorkoutManager: WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-        guard let data = userInfo[WatchWorkoutMessage.userInfoKey] as? Data,
-              let message = WatchWorkoutMessage(data: data) else { return }
-        Task { @MainActor in self.receive(message) }
+        guard let data = userInfo[WatchWorkoutMessage.userInfoKey] as? Data else { return }
+        Task { @MainActor in self.receive(data) }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        guard let data = message[WatchWorkoutMessage.userInfoKey] as? Data,
-              let message = WatchWorkoutMessage(data: data) else { return }
-        Task { @MainActor in self.receive(message) }
+        guard let data = message[WatchWorkoutMessage.userInfoKey] as? Data else { return }
+        Task { @MainActor in self.receive(data) }
     }
 }

@@ -202,6 +202,8 @@ targets:
       - path: Baros/Shared/WatchLink
       - path: Baros/AppIcon.icon
         buildPhase: resources
+    dependencies:
+      - package: BarosCore
     settings:
       base:
         PRODUCT_NAME: BarosWatch
