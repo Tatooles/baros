@@ -1,0 +1,42 @@
+# Log a workout
+
+A user starts a workout from Home, adds exercises, logs each set's weight, reps, and RPE, then finishes and saves it. The saved workout appears on Home's ring and in History with the exact sets entered.
+
+## Sub-features
+
+- `log-start-blank` starts an empty workout from Home → Start Workout → Blank Workout.
+- `log-add-exercise` adds an exercise from the Add Exercises picker.
+- `log-set-entry` records weight, reps, and RPE for a set, which marks the set complete and starts the rest timer.
+- `log-finish-save` finishes the workout from the Finish sheet and returns to Home.
+- `log-keep-going` cancels the Finish sheet with Keep Going, which leaves the workout active.
+- `log-minimize` minimizes the active workout to the accessory above the tab bar and reopens it.
+
+## How to get to it (user POV)
+
+- Home → `Start Workout` → `Blank Workout`.
+- Home → `Start Workout` → `Use Past Workout` (needs a completed workout) or `Templates` (see [templates.md](./templates.md)).
+- The `ActiveWorkoutAccessory` above the tab bar reopens a minimized workout from any tab.
+
+## Driving it with agent-device
+
+Preconditions:
+
+- A fresh baseline launch, as described in [README.md](./README.md), with no extra seed arguments.
+- Home shows `No workouts yet.`
+
+- **Start blank.** Run `"$AD" press id=StartWorkoutButton`. The Start Workout sheet lists `Blank Workout`, `Use Past Workout` (disabled, "None yet"), and `Templates`. Then run `"$AD" press id=StartBlankWorkoutButton` and `"$AD" wait id=WorkoutTitle 5000`. The active workout opens titled `Workout`, with today's date and a running clock.
+- **Add Bench Press.** Run `"$AD" press id=AddExerciseButton`, then `"$AD" press 'id="ExercisePickerRow-Bench Press-Barbell"'`, then `"$AD" press id=ExercisePickerAddSelectedButton`. Finally run `"$AD" wait id=SetWeightField-0-0 8000`. A Bench Press card (Barbell • Chest) appears with set 1 empty.
+- **Enter the set.** Run `"$AD" fill id=SetWeightField-0-0 "185"` and `"$AD" fill id=SetRepsField-0-0 "5"`. Then run `"$AD" press id=RPEToolbarButton` and `"$AD" press id=RPEChip-8`. `"$AD" get attrs id=SetWeightField-0-0` shows `"value": "185"`. The set row shows `185`, `5`, and `@8` with a check, and a rest-timer bar starts under it.
+- **Finish.** Run `"$AD" press id=FinishWorkoutButton` and `"$AD" wait id=SaveWorkoutButton 8000`. The Finish sheet shows the save action. For `log-keep-going`, press `id=KeepGoingButton` instead and `wait id=WorkoutTitle`.
+- **Save.** Run `"$AD" press id=SaveWorkoutButton`, then `"$AD" wait id=HomeTitle 8000` and `"$AD" wait absent id=ActiveWorkoutAccessory 5000`. Home now reads `1 workout in the past 30 days.` with a `Today` entry.
+- **Confirm in History.** Run `"$AD" press 'role=button label=History' -s "Tab Bar"` and `"$AD" wait id=WorkoutHistoryButton-0 8000`. `get attrs` on that ID shows a label like `Dec 5, 2026, Workout, 01:10, 1 exercise, 1 set`. Then run `"$AD" press id=WorkoutHistoryButton-0` and `"$AD" wait id=WorkoutHistorySetSummary-0-0 8000`. `get attrs` shows the label `Set 1, 185 pounds, 5 reps, RPE 8`.
+- **Proof.** Capture `screenshot` and `snapshot -i` at the empty Home, the filled set, the Finish sheet, Home after saving, the History list, and the History detail. Put them in `$EVIDENCE` as `01-home-empty` through `06-history-detail`, and write the History labels into `README.txt`.
+
+## Gotchas
+
+- `--settle` never settles on the active workout screen, because the elapsed clock and rest timer keep changing. Press, then `wait` for the next ID.
+- Choosing an RPE chip dismisses the keyboard, so `id=DismissKeyboardButton` no longer exists. Pressing it then fails with `Selector did not match`.
+- The exercise row ID contains spaces. Quote the whole selector: `'id="ExercisePickerRow-Bench Press-Barbell"'`.
+- `log-minimize` has no button. You drag the `Sheet Grabber` to near the bottom of the screen, which is what the UI test helper `minimizeActiveWorkout` does. Take a screenshot, then use `"$AD" gesture` (`"$AD" help gestures`) from the grabber's position. This path hasn't been driven with agent-device yet.
+- Seeding with `--uitest-seed-completed-bench-workout` doesn't prove `log-finish-save`. It writes the result directly. Use it only as a precondition for other features.
+- The History label includes the elapsed duration, so it changes on every run. Assert the set summary label exactly, and the list label only by its `1 exercise, 1 set` suffix.

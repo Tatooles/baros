@@ -127,8 +127,10 @@ private struct WorkoutHeaderMetrics: View {
     @ViewBuilder
     private var heartRate: some View {
         if let appleHealth {
-            TimelineView(.periodic(from: .now, by: 5)) { timeline in
-                if let beatsPerMinute = appleHealth.displayedHeartRate(for: workoutID, at: timeline.date) {
+            // The tick only re-checks for a stale reading. Freshness is judged at render time: a reading that
+            // arrives between ticks is newer than the last tick and would otherwise look like it's from the future.
+            TimelineView(.periodic(from: .now, by: 5)) { _ in
+                if let beatsPerMinute = appleHealth.displayedHeartRate(for: workoutID, at: .now) {
                     HStack(spacing: 5) {
                         Image(systemName: "heart.fill")
                             .font(.caption.weight(.semibold))
