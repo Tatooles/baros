@@ -60,7 +60,9 @@ final class WatchWorkoutManager {
     /// Launched by the iPhone with `startWatchApp`. Starts the session and mirroring, then tells the iPhone
     /// it's ready for a claim.
     func start(configuration: HKWorkoutConfiguration) async {
-        await afterLifecycle { await self.startNow(configuration: configuration, attemptedAt: .now) }
+        // Stamped on arrival, not when its turn comes: the iPhone matches a failure to its launch by this time.
+        let attemptedAt = Date.now
+        await afterLifecycle { await self.startNow(configuration: configuration, attemptedAt: attemptedAt) }
     }
 
     private func startNow(configuration: HKWorkoutConfiguration, attemptedAt: Date) async {
