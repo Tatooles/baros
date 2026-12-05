@@ -153,6 +153,14 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 .armTimer(.ageLimit, after: Self.maximumSessionAge),
                 .log("launch: session started \(sessionID.uuidString.prefix(8)), mirroring"),
             ]
+            if case .pending = recovery {
+                // HealthKit runs one session at a time, so the kept claim's session didn't survive, and recovery
+                // is never asked about it. Settle now, so its held commands are answered and the next workout's
+                // commands aren't held behind it (End would otherwise time out and discard this workout).
+                storedClaim = nil
+                effects.append(.clearStoredClaim)
+                finishAwaitingRecovery(&effects)
+            }
         case let .mirroringFinished(sessionID, succeeded, attemptedAt):
             if !succeeded { effects.append(.log("launch: mirroring failed twice")) }
             guard phase.session?.id == sessionID else { break }
