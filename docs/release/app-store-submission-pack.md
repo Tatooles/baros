@@ -21,7 +21,7 @@ The description, promotional text, keywords, and screenshot set live in [`listin
 
 ## Release Notes
 
-App Store Connect "What's New in This Version" text. The highlights must match that release's in-app What's New sheet (`Baros/App/WhatsNewVersion<version>View.swift`), so update both together.
+App Store Connect "What's New in This Version" text. The highlights must match that release's in-app What's New sheet (`Baros/Features/LaunchExperience/WhatsNew/WhatsNewVersion<version>View.swift`), so update both together.
 
 ### 1.5.1
 

@@ -18,7 +18,7 @@
 
 Each PR gets a `risk:high`, `risk:medium`, or `risk:low` label: the higher of a floor from the paths it changes and the **Risk:** line in its description.
 
-- **The floor** (`HIGH_RISK_AREAS` in `scripts/pr-checks.mjs`) is high for any change to stored data or sync (`Models/`, `Domain/`, `Sync/`, `Persistence/`, `ActiveWorkoutEngine`), to sign-out, reset, deletion, or recovery, or to what the Convex deploy ships. It's low when the PR changes only docs and tests, and medium otherwise.
+- **The floor** (`HIGH_RISK_AREAS` in `scripts/pr-checks.mjs`) is high for any change to stored data or sync (`Models/`, `Domain/`, `Sync/`, `Persistence/`, `ActiveWorkoutEngine`), to sign-out, reset, deletion, or recovery, or to what the Convex deploy ships. It's low when the PR changes only docs, tests, and agent skills (`.agents/`, `.claude/`, `skills-lock.json`), and medium otherwise.
 - **The Risk: line** is yours to set, with one sentence on why. Raise it above the floor when the change can still lose or overwrite workouts, such as a helper that sync calls. It can't lower the floor.
 
 A `risk:high` PR shows this proof under Tests, for each area it touches:
@@ -87,6 +87,8 @@ Convex agent skills for common tasks can be installed by running
 <!-- convex-ai-end -->
 
 ## Agent skills
+
+`.agents/skills` holds only skills specific to this repo, and `.claude/skills` links to it. The workflow skills these docs name, such as `/triage`, `/wayfinder`, and `/domain-modeling`, come from `mattpocock/skills`, installed per user.
 
 ### Issue tracker
 
