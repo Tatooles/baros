@@ -19,12 +19,13 @@ device is a device, not the Current Owner account.
   midway can't leave both devices writing. A Health claim outstanding at handoff
   stays with the device that holds it. The workout's Health ledger entry moves
   with ownership, because a new owning device without it would record a second
-  Health copy.
+  Health copy. Writer roles are relative to the device, so the move swaps
+  `thisDevice` and `pairedDevice`.
 - **The owning device is the Apple Health writer.** It records the workout's
   Health copy under ADR 0005, unless it hands that one write to the other device
   by claim, as 1.6 does. The Health ledger names writers by role,
-  `thisDevice` and `pairedDevice`, so the same recorder runs on either device. A
-  parallel PR renames them from `iPhone` and `watch`.
+  `thisDevice` and `pairedDevice`, so the same recorder runs on either device.
+  PR #529 renames them from `iPhone` and `watch`.
 - **A standalone Watch owns its workout.** A workout started on the Watch without
   the iPhone is owned by the Watch and stays local to the Watch until it is
   finished. Active Workouts still never sync (ADR 0004). The finished workout
@@ -83,6 +84,9 @@ decisions.
   the iPhone has none for a copy the Watch wrote alone. Either the Watch applies
   synced edits to its own copy, or the iPhone adopts the copy by its sync
   identifier.
+- **A claim holder that becomes the owner.** `thisDevice` carries no claim
+  token, so a device that takes ownership while holding the Health claim has no
+  way yet to record the token its finish must match.
 - **Takeover.** How the user claims a workout whose owning device is gone, and
   how the old device learns it lost ownership if it comes back.
 
