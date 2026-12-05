@@ -1,7 +1,6 @@
 # AGENTS.md
 
 - If using XcodeBuildMCP, use the installed XcodeBuildMCP skill before calling XcodeBuildMCP tools.
-- Merging `convex/` changes to `main` deploys them to production. Before changing a public Convex function or the schema, read README → "Production deploys" for the compatibility rule with installed app builds.
 
 ## Pull requests
 
@@ -11,12 +10,12 @@
 
 ## High-risk changes
 
-Call out data-safety and rollout impact in `## Blast Radius`, and show this proof in `## Verification` whenever a PR touches one of these areas:
+Changes in these areas carry extra implementation and verification requirements:
 
-- **Stored data models:** new fields are optional or defaulted, and a `BarosCore` test opens a store written with the shipped models and checks every row survives the migration, as `SyncSchemaMigrationTests` does.
-- **Sync or edits to saved data:** a test that fails without the change for each behavior it changes, and the existing sync tests pass.
-- **Sign-out, local-data reset, account deletion, or workout recovery:** run that flow's `BarosUITests` on a pool simulator with `-only-testing:BarosUITests/<Class>/<test>`, and name the tests. Don't run the whole suite for this; the nightly run covers it on `main`.
-- **Convex:** explain production deploy compatibility in `## Blast Radius` (how installed builds keep working; see README → "Production deploys").
+- **Stored data models:** keep new fields optional or defaulted, and add a `BarosCore` test that opens a store written with the shipped models and checks every row survives the migration, as `SyncSchemaMigrationTests` does.
+- **Sync or edits to saved data:** add a test that fails without the change for each behavior it changes, and verify the existing sync tests pass.
+- **Sign-out, local-data reset, account deletion, or workout recovery:** run that flow's `BarosUITests` on a pool simulator with `-only-testing:BarosUITests/<Class>/<test>`. Don't run the whole suite for this; the nightly run covers it on `main`.
+- **Convex:** merging `convex/` changes to `main` deploys them to production. Before changing a public Convex function or the schema, read README → "Production deploys" to keep installed app builds working.
 
 ## Testing
 
