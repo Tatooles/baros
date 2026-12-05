@@ -28,6 +28,7 @@ struct SetRowView: View, @MainActor Equatable {
     let onPreviewChange: (ActiveWorkoutSetInput.Values?) -> Void
     let onEditRPE: (LoggedSet) -> Void
     let onEditTime: (LoggedSet, SetTimeEdit) -> Void
+    let onExerciseInteraction: () -> Void
     @State private var showsRemoveError = false
     @State private var hasFailedRemoval = false
     @State private var input = ActiveWorkoutSetInput()
@@ -86,6 +87,7 @@ struct SetRowView: View, @MainActor Equatable {
         do {
             try engine.removeSet(set, context: modelContext)
             hasFailedRemoval = false
+            onExerciseInteraction()
         } catch {
             hasFailedRemoval = true
             showsRemoveError = true
@@ -522,6 +524,7 @@ struct SetRowView: View, @MainActor Equatable {
         if let shown = WorkoutNumericInputPolicy.validatedDuration(timeEditingSeconds) {
             preparedValues = preparedValues.settingDuration(shown)
         }
+        var didToggle = false
         withAnimation(.easeInOut(duration: 0.2)) {
             do {
                 try engine.toggleSetCompletion(
@@ -529,11 +532,15 @@ struct SetRowView: View, @MainActor Equatable {
                     preparedValues: preparedValues,
                     context: modelContext
                 )
+                didToggle = true
             } catch {
             }
         }
         if isTimeEditing { onEditTime(set, .close) }
         clearFocusedFieldForThisSet()
+        if didToggle {
+            onExerciseInteraction()
+        }
     }
 
     private func prepareLinkedValues(
@@ -567,17 +574,20 @@ struct SetRowView: View, @MainActor Equatable {
         if let shown = WorkoutNumericInputPolicy.validatedDuration(timeEditingSeconds) {
             values = values.settingDuration(shown)
         }
-        try? engine.fillSetFromPrevious(
+        let didFill = (try? engine.fillSetFromPrevious(
             set,
             previous: previous,
             preparedValues: values,
             context: modelContext
-        )
+        )) != nil
         if isTimeEditing {
             onEditTime(set, .change(WorkoutNumericInputPolicy.validatedDuration(set.durationSeconds) ?? 0))
             onEditTime(set, .close)
         }
         input.clearRejectionsSatisfiedByPreviousFill(inputValues)
+        if didFill {
+            onExerciseInteraction()
+        }
     }
 
     private func publishPreview() {

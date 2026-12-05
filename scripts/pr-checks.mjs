@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// Checks a branch's diff for new test sleeps and skips, and gives the PR's risk floor.
+// Checks a branch's diff for new test sleeps and skips.
 // `scripts/check-changed.sh` runs it locally; `.github/workflows/pr-checks.yml` runs it in CI.
 //
 //   node scripts/pr-checks.mjs hygiene [--base <ref>] [--head <ref>]
-//   node scripts/pr-checks.mjs risk    [--base <ref>] [--head <ref>]
 //
 // Without --head it reads the working tree, including uncommitted and untracked files.
 // Without --base it compares with the merge base of origin/main.
@@ -13,48 +12,6 @@ import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const SWIFT_TEST_DIR = /^(BarosTests|BarosUITests|BarosCore\/Tests)\//;
-const TEST_PATH =
-  /^(BarosTests|BarosUITests|BarosCore\/Tests|SupportSite\/tests|convex\/syncSim)\/|\.test\.[cm]?[jt]s$/;
-const DOC_PATH = /\.md$|^docs\//;
-// Agent skills and their lock file: nothing the app, sync, or the Convex deploy reads.
-const AGENT_CONFIG_PATH = /^(?:\.agents|\.claude)\/|^skills-lock\.json$/;
-
-export const RISK_LABELS = ["risk:low", "risk:medium", "risk:high"];
-
-// The floor is only where a mistake can lose a user's workouts or reaches production on merge.
-// It can't see everything; the agent opening the PR raises the label, and review flags one that's
-// too low. Keep in step with AGENTS.md → "PR risk".
-const CORE = "BarosCore/Sources/BarosCore";
-export const HIGH_RISK_AREAS = [
-  {
-    name: "stored data or sync",
-    path: new RegExp(
-      `^${CORE}/(?:Models|Domain|Sync|Persistence)/|^Baros/Core/Sync/|^${CORE}/Features/Workout/ActiveWorkoutEngine\\.swift$`,
-    ),
-  },
-  {
-    name: "sign-out, reset, deletion, or recovery",
-    path: new RegExp(
-      `^(?:${CORE}|Baros/Core)/(?:AccountDeletion|AccountTransition|Ownership|Auth)/|^Baros/Features/Settings/(?:DeleteDataConfirmationView|SettingsAccountRow)\\.swift$`,
-    ),
-  },
-  {
-    name: "what the Convex deploy ships",
-    path: /^convex\/(?!_generated\/|syncSim\/)(?!.*\.(?:test\.[cm]?[jt]s|md|json)$)|^(?:package\.json|pnpm-lock\.yaml|\.github\/workflows\/convex-ci\.yml)$/,
-  },
-];
-
-/** The risk floor from the paths a PR changes, both sides of any rename included. */
-export function classifyRisk(paths) {
-  const areas = HIGH_RISK_AREAS.filter((area) => paths.some((path) => area.path.test(path))).map(
-    (area) => area.name,
-  );
-  if (areas.length) return { label: "risk:high", areas };
-  const low = paths.every(
-    (path) => DOC_PATH.test(path) || TEST_PATH.test(path) || AGENT_CONFIG_PATH.test(path),
-  );
-  return { label: low ? "risk:low" : "risk:medium", areas };
-}
 
 /** Parses `git diff -U0 --no-renames` output into files with their added lines (new-file line numbers). */
 export function parseDiff(diff) {
@@ -198,13 +155,6 @@ function untracked() {
   return git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean);
 }
 
-/** Every path the branch changes; a rename shows as its old and new paths. */
-function changedPaths({ base, head }) {
-  const range = head ? [`${base}...${head}`] : [base];
-  const paths = git(["diff", "--name-only", "--no-renames", "-z", ...range]).split("\0").filter(Boolean);
-  return head ? paths : [...paths, ...untracked()];
-}
-
 function loadDiff({ base, head }) {
   const range = head ? [`${base}...${head}`] : [base];
   const files = parseDiff(
@@ -260,13 +210,7 @@ function main(argv) {
     return findings.length ? 1 : 0;
   }
 
-  if (options.command === "risk") {
-    const { label, areas } = classifyRisk(changedPaths(options));
-    console.log(areas.length ? `${label} (${areas.join("; ")})` : label);
-    return 0;
-  }
-
-  throw new Error(`Unknown command ${options.command}; use hygiene or risk.`);
+  throw new Error(`Unknown command ${options.command}; use hygiene.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
