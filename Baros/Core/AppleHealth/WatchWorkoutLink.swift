@@ -136,11 +136,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
 
     func send(_ command: AppleHealthWatchCommand) {
         if lastClaim?.workoutID == command.workoutID { lastClaim = nil }
-        let message: WatchWorkoutMessage = switch command {
-        case let .finish(workoutID, token, endedAt): .finish(workoutID: workoutID, token: token, endedAt: endedAt)
-        case let .discard(workoutID, token): .discard(workoutID: workoutID, token: token)
-        }
-        send(message)
+        send(.command(command))
     }
 
     /// Replies and commands: over the mirrored session when connected, and durable ones also queued with
@@ -182,7 +178,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     }
 
     private func receive(_ data: Data, from session: HKWorkoutSession?) {
-        guard let message = WatchWorkoutMessage(data: data) else { return }
+        guard let message = try? WatchWorkoutMessage(data: data) else { return }
         if case let .launchFailed(attemptedAt) = message {
             LaunchTimings.mark("launchFailed")
             let isThisLaunch = attemptedAt >= launchRequestedAt.addingTimeInterval(-Self.clockTolerance)

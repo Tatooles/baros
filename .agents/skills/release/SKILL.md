@@ -10,7 +10,7 @@ Takes the version in `project.yml` (`MARKETING_VERSION`) from merged work to **P
 
 `/release` ships from the newest `main`. `/release build <n>` ships the code of App Store Connect build `<n>` instead, so a release never has to wait for `main` to settle. `/release <x.y.z>` ships a patch to the live release; see [Patch releases](#patch-releases).
 
-Every release keeps the **listing** (the App Store page and baros.fit) showing the app that ships: [LISTING.md](LISTING.md).
+Every release keeps the **listing** (the App Store page and baros.fit) showing the app that ships: [LISTING.md](LISTING.md). It keeps the **disclosures** (privacy policy and App Privacy answers) true for it too: [PRIVACY.md](PRIVACY.md).
 
 **Gate** (⛔): stop, show Kevin exactly what the next action will do, and wait for an explicit yes in this conversation. A yes covers that one action. Everything outside a gate the skill does on its own.
 
@@ -56,9 +56,9 @@ A milestone lists each change once — its issue, or the PR itself when it has n
 
 ### 3. What's New and listing
 
-Follow [WHATS-NEW.md](WHATS-NEW.md): copy for the base range only, sheet, screenshot approval, PR merged to `main`. Alongside it, follow [LISTING.md](LISTING.md), starting its capture as soon as the base is fixed; its approval can share a message with the What's New screenshots.
+Follow [WHATS-NEW.md](WHATS-NEW.md): copy for the base range only, sheet, screenshot approval, PR merged to `main`. Alongside it, follow [LISTING.md](LISTING.md), starting its capture as soon as the base is fixed; its approval can share a message with the What's New screenshots. Also alongside, follow [PRIVACY.md](PRIVACY.md), which needs no approval.
 
-**Done when** the What's New PR is merged, `docs/release/app-store-submission-pack.md` on `main` holds this version's App Store text, and the listing PR is merged with the site PR open, or LISTING.md step 1 found nothing to change.
+**Done when** the What's New PR is merged, `docs/release/app-store-submission-pack.md` on `main` holds this version's App Store text, the listing PR is merged with the site PR open (or LISTING.md step 1 found nothing to change), and PRIVACY.md's steps are done.
 
 ### 4. Build the candidate
 
@@ -74,7 +74,7 @@ Check GitHub's checks on a `main` candidate: `gh api repos/Tatooles/baros/commit
 
 ### 5. Regression
 
-Follow [REGRESSION.md](REGRESSION.md) on the candidate commit. A blocker gets a fix PR to `main` (⛔ merge), then back to step 4 — the fixed candidate still holds only the base plus release changes, so a pinned base reaches the fix through the release branch.
+Follow [REGRESSION.md](REGRESSION.md) on the candidate commit. A blocker gets a fix PR to `main` (⛔ merge) and a [PRIVACY.md](PRIVACY.md) check of the fix's diff, then back to step 4 — the fixed candidate still holds only the base plus release changes, so a pinned base reaches the fix through the release branch.
 
 **Done when** the regression report shows no blockers.
 
@@ -82,15 +82,13 @@ Follow [REGRESSION.md](REGRESSION.md) on the candidate commit. A blocker gets a 
 
 Copy this version's text from the submission pack into a scratch file, byte for byte. Run `node scripts/asc.mjs prepare <version> --build <n> --whats-new <file>`, read the plan, then rerun with `--apply`. This only edits the draft, so it needs no gate.
 
-The API cannot reach the App Privacy answers. When the range adds data collection, a tracking or analytics SDK, or changes `PrivacyInfo.xcprivacy`, ask Kevin to update App Privacy in App Store Connect (or walk the page with him in the in-app browser).
-
 Then, on `main`, run `node scripts/asc.mjs listing <version>`, adding `--screenshots .build/listing/<version>/app-store` when this release recaptured, read the plan, and rerun with `--apply`. A new version starts with the previous version's listing, so without `--screenshots` the current images stay. The command refuses images that differ from the approved MD5s; if the directory is gone, regenerate it (LISTING.md step 2) and show Kevin anything that changed.
 
 **Done when** `status` shows the candidate build attached, `releaseType: MANUAL`, and What's New identical to the pack, and `listing` reports every field and the screenshots matching.
 
 ### 7. ⛔ Submit for review
 
-Show Kevin the `status` and `listing` output and the regression report. On yes: `node scripts/asc.mjs submit <version>`, check the plan, `--apply`.
+Show Kevin the `status` and `listing` output, the regression report, and the privacy result: the merged privacy PR with its edits in a line or two, or PRIVACY.md's `no disclosure changes` line. On yes: `node scripts/asc.mjs submit <version>`, check the plan, `--apply`.
 
 **Done when** `status` shows the submission `WAITING_FOR_REVIEW`.
 
@@ -99,7 +97,7 @@ Show Kevin the `status` and `listing` output and the regression report. On yes: 
 Review usually takes a day or two. End the turn; when Kevin says Apple emailed:
 
 - **Approved** (`PENDING_DEVELOPER_RELEASE`) → step 9.
-- **Rejected** → the reason lives in App Store Connect's App Review messages, outside the API: ask Kevin to paste it, or read it with him in the in-app browser. Metadata-only fixes go straight into App Store Connect. Binary fixes take a fix PR to `main` (⛔ merge), a new candidate (step 4, same base rule), regression on the fix's area, `prepare` with the new build, then the resubmission — `asc.mjs` refuses an `UNRESOLVED_ISSUES` submission, so Kevin resubmits that one from the App Store Connect page.
+- **Rejected** → the reason lives in App Store Connect's App Review messages, outside the API: ask Kevin to paste it, or read it with him in the in-app browser. Metadata-only fixes go straight into App Store Connect. Binary fixes take a fix PR to `main` (⛔ merge), a new candidate (step 4, same base rule), regression on the fix's area, a [PRIVACY.md](PRIVACY.md) check of the fix's diff, `prepare` with the new build, then the resubmission — `asc.mjs` refuses an `UNRESOLVED_ISSUES` submission, so Kevin resubmits that one from the App Store Connect page.
 
 ### 9. Release and bump the version
 
