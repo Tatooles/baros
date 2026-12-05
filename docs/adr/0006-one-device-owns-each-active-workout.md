@@ -57,8 +57,10 @@ decisions.
 - PR #526 builds `BarosCore` for watchOS, so `ActiveWorkoutEngine` and the
   Apple Health policy can run on the Watch.
 - `convex-swift` 0.8.2 ships its Rust library only for iOS, the iOS simulator,
-  and macOS. A standalone Watch can't use it and needs another sync route.
-- `clerk-ios` 1.7.4 declares watchOS 10 support.
+  and macOS. 0.9.0 declares the same platforms (checked 2026-12-05). A
+  standalone Watch can't use it and needs another sync route.
+- The `clerk-ios` 1.7.4 package declares watchOS 10. Which of its products
+  build for watchOS is unchecked.
 
 ## Open questions
 
