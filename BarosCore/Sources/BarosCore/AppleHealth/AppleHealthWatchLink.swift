@@ -23,16 +23,34 @@ public enum AppleHealthWatchOutcome: String, Codable, Equatable, Sendable {
     case failed
 }
 
+/// Why the Watch app wasn't ready for a claim, so the iPhone records the workout instead.
+public enum AppleHealthWatchLaunchFailure: String, CaseIterable, Equatable, Sendable {
+    /// The Watch's session didn't arrive in time.
+    case timedOut = "timed_out"
+    /// The system said no session will follow, for example because the Watch is out of range.
+    case launchFailed = "launch_failed"
+    /// An earlier launch is still unresolved, so no new launch was tried.
+    case earlierLaunchUnresolved = "earlier_launch_unresolved"
+    /// The workout finished or was discarded during the launch.
+    case workoutEnded = "workout_ended"
+}
+
+/// The result of launching the Watch app for a workout.
+public enum AppleHealthWatchLaunchResult: Equatable, Sendable {
+    case ready
+    case failed(AppleHealthWatchLaunchFailure)
+}
+
 /// The iPhone side of the Baros Watch link. The app implements it with `startWatchApp`, the mirrored
 /// workout session, and WatchConnectivity; tests use a fake.
 @MainActor
 public protocol AppleHealthWatchLinking: AnyObject {
     /// The Baros Watch app is paired and installed.
     var isWatchAvailable: Bool { get }
-    /// Launches the Watch app into a workout and waits briefly for its mirrored session. `false` means a
-    /// definite or timed-out failure before any claim, so the iPhone records the workout itself.
-    func prepareWatchSession(workoutID: UUID) async -> Bool
-    /// The workout ended while `prepareWatchSession` waits: stop waiting, return `false`, and tell the
+    /// Launches the Watch app into a workout and waits briefly for its mirrored session. A failure is
+    /// definite or timed out, before any claim, so the iPhone records the workout itself.
+    func prepareWatchSession(workoutID: UUID) async -> AppleHealthWatchLaunchResult
+    /// The workout ended while `prepareWatchSession` waits: stop waiting, fail, and tell the
     /// Watch to end the session this launch started.
     func cancelLaunch()
     /// Sends the claim that lets the Watch save this workout. Sent only after the ledger names the Watch.

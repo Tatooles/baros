@@ -9,6 +9,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
     private var recorder: FakeAppleHealthRecorder!
     private var source: FakeSnapshotSource!
     private var ledger: AppleHealthLedgerStore!
+    private var outcomes: RecordingAppleHealthOutcomeReporter!
     private var settingEnabled = true
     private var now = Date(timeIntervalSince1970: 1_800_000_060)
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -24,6 +25,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         recorder = FakeAppleHealthRecorder()
         source = FakeSnapshotSource()
         ledger = AppleHealthLedgerStore(defaults: defaults)
+        outcomes = RecordingAppleHealthOutcomeReporter()
         settingEnabled = true
     }
 
@@ -37,7 +39,8 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
             ledger: ledger,
             snapshotSource: source,
             isSettingEnabled: { [unowned self] in settingEnabled },
-            now: { [unowned self] in now }
+            now: { [unowned self] in now },
+            outcomeReporter: outcomes
         )
     }
 
@@ -70,6 +73,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertTrue(recorder.fallbackSaves.isEmpty)
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
         XCTAssertEqual(ledger.entry(for: id)?.copy?.isSaveConfirmed,true)
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .liveSession, isConfirmed: true)], "Reported once")
     }
 
     func testTransientFinishFailureFallsBackWithoutDuplicating() async {
@@ -88,6 +92,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
 
         XCTAssertTrue(recorder.fallbackSaves.isEmpty, "The existing copy must be found, not saved again")
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .existingCopy, isConfirmed: true)])
     }
 
     func testTransientFallbackFailureRetriesOnTheNextPass() async {
@@ -104,6 +109,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
 
         XCTAssertEqual(recorder.fallbackSaves.count, 1)
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .fallback, isConfirmed: true)])
     }
 
     func testTerminalSaveFailureStopsRetrying() async {
@@ -118,6 +124,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(recorder.saveAttempts, 1)
         XCTAssertNil(ledger.entry(for: id)?.writer)
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.abandoned(.healthKitRefused)])
     }
 
     func testFailedStartStillSavesWithTheFallbackAtFinish() async {
@@ -146,6 +153,34 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertTrue(recorder.liveIDs.isEmpty)
         XCTAssertTrue(recorder.savedIDs.isEmpty)
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.abandoned(.workoutRemoved)])
+    }
+
+    func testFinishingWithTheSettingOffReportsWritingOff() async {
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        await reconciler.requestReconciliation().value
+
+        settingEnabled = false
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        await reconciler.requestReconciliation().value
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.abandoned(.writingOff)], "Reported once")
+    }
+
+    func testAWorkoutWithTheSettingOffThroughoutReportsNothing() async {
+        settingEnabled = false
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        await reconciler.requestReconciliation().value
+
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertTrue(outcomes.recorded.isEmpty, "Health was never tried for it, so there is no outcome to report")
     }
 
     func testFailedSnapshotFetchChangesNothing() async {
@@ -209,6 +244,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
 
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
         XCTAssertEqual(ledger.entry(for: id)?.copy?.isSaveConfirmed,false)
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .fallback, isConfirmed: false)])
     }
 
     func testTurningTheSettingOffDuringTheLookupStopsTheFallbackSave() async {
@@ -224,6 +260,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
 
         XCTAssertEqual(recorder.saveAttempts, 0, "Turning the setting back on later must not export it")
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.abandoned(.writingOff)])
     }
 
     func testResetDuringTheLookupStopsTheFallbackSave() async {
@@ -308,6 +345,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
 
         XCTAssertEqual(recorder.fallbackSaves, [id])
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .restored, isConfirmed: true)])
     }
 
     func testDeletingACopyAlreadyDeletedInHealthNeverRestoresIt() async {

@@ -11,6 +11,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
     private var watch: FakeWatchLink!
     private var source: WatchTestSnapshotSource!
     private var ledger: AppleHealthLedgerStore!
+    private var outcomes: RecordingAppleHealthOutcomeReporter!
     private var settingEnabled = true
     private var now = Date(timeIntervalSince1970: 1_800_000_060)
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -24,6 +25,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         source = WatchTestSnapshotSource()
         ledger = AppleHealthLedgerStore(defaults: defaults)
         watch.ledger = ledger
+        outcomes = RecordingAppleHealthOutcomeReporter()
         settingEnabled = true
     }
 
@@ -38,7 +40,8 @@ final class AppleHealthWatchWriterTests: XCTestCase {
             snapshotSource: source,
             watchLink: watch,
             isSettingEnabled: { [unowned self] in settingEnabled },
-            now: { [unowned self] in now }
+            now: { [unowned self] in now },
+            outcomeReporter: outcomes
         )
     }
 
@@ -94,6 +97,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
 
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
         XCTAssertEqual(recorder.saveAttempts, 0, "Watch or nothing: the iPhone never saves it")
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .watch, method: .liveSession, isConfirmed: true)])
     }
 
     func testPendingCommandIsResentUntilAcknowledged() async {
@@ -119,6 +123,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertTrue(watch.claims.isEmpty)
         XCTAssertEqual(recorder.liveIDs, [id])
         XCTAssertEqual(ledger.entry(for: id)?.writer, .thisDevice)
+        XCTAssertEqual(outcomes.recorded, [.watchLaunchFellBack(.timedOut)])
     }
 
     func testDiscardedWorkoutTellsTheWatchToDiscard() async {
@@ -131,6 +136,20 @@ final class AppleHealthWatchWriterTests: XCTestCase {
 
         XCTAssertEqual(watch.commands, [.discard(workoutID: id, token: watch.claims.first!.token)])
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementDiscarded])
+    }
+
+    func testAFailedFinishOnTheWatchAbandonsTheWorkout() async {
+        let reconciler = makeReconciler()
+        await startOnWatch(reconciler)
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        await reconciler.requestReconciliation().value
+
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .failed)
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .failed)
+
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementFailed], "A duplicate acknowledgement isn't reported again")
     }
 
     func testHiddenOwnerDiscardsTheWatchSession() async {
@@ -205,6 +224,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(watch.launchCancellations, 1)
         XCTAssertTrue(recorder.liveIDs.isEmpty, "No iPhone session for a workout discarded during the launch")
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.watchLaunchFellBack(.workoutEnded), .abandoned(.workoutRemoved)])
     }
 
     func testFinishingDuringTheWatchLaunchSavesOnTheIPhone() async {
@@ -222,6 +242,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertTrue(recorder.liveIDs.isEmpty)
         XCTAssertEqual(recorder.saveAttempts, 1)
         XCTAssertEqual(ledger.entry(for: id)?.writer, .thisDevice)
+        XCTAssertEqual(outcomes.recorded, [.watchLaunchFellBack(.workoutEnded), .saved(by: .iPhone, method: .fallback, isConfirmed: true)])
     }
 
     func testEditingAWatchSavedWorkoutReplacesItsHealthCopy() async {
@@ -334,16 +355,16 @@ private final class FakeWatchLink: AppleHealthWatchLinking {
     /// When set, a launch waits until `cancelLaunch`, like a Watch that never answers.
     var holdsLaunch = false
     var launchCancellations = 0
-    private var heldLaunch: CheckedContinuation<Bool, Never>?
+    private var heldLaunch: CheckedContinuation<AppleHealthWatchLaunchResult, Never>?
 
-    func prepareWatchSession(workoutID: UUID) async -> Bool {
-        guard holdsLaunch else { return isReady }
+    func prepareWatchSession(workoutID: UUID) async -> AppleHealthWatchLaunchResult {
+        guard holdsLaunch else { return isReady ? .ready : .failed(.timedOut) }
         return await withCheckedContinuation { heldLaunch = $0 }
     }
 
     func cancelLaunch() {
         launchCancellations += 1
-        heldLaunch?.resume(returning: false)
+        heldLaunch?.resume(returning: .failed(.workoutEnded))
         heldLaunch = nil
     }
 
