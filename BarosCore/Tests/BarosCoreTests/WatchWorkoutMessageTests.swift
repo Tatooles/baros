@@ -36,11 +36,14 @@ final class WatchWorkoutMessageTests: XCTestCase {
         }
     }
 
-    func testDataWithoutAVersionIsMalformed() throws {
-        let unversioned = try XCTUnwrap(#"{"declineClaim":{"sessionID":"C4A9E7F1-2B3D-4E5F-8A6B-9C0D1E2F3A03"}}"#.data(using: .utf8))
+    func testDataWithoutAValidVersionIsMalformed() throws {
+        let decline = #"{"declineClaim":{"sessionID":"C4A9E7F1-2B3D-4E5F-8A6B-9C0D1E2F3A03"}}"#
+        for json in [decline, #"{"message":\#(decline),"version":0}"#] {
+            let data = try XCTUnwrap(json.data(using: .utf8))
 
-        XCTAssertThrowsError(try WatchWorkoutMessage(data: unversioned)) { error in
-            XCTAssertEqual(error as? WatchWorkoutMessage.DecodingError, .malformed)
+            XCTAssertThrowsError(try WatchWorkoutMessage(data: data), json) { error in
+                XCTAssertEqual(error as? WatchWorkoutMessage.DecodingError, .malformed, json)
+            }
         }
     }
 

@@ -361,13 +361,19 @@ final class WatchWorkoutStateTests: XCTestCase {
                 recoveredRecording, .timerFired(.recoveryWait), settledAfterRecovery, [.cancelTimers([.recoveryWait])]
             ),
             row(
-                // Recovery is never asked about a session that didn't survive, so it stays pending into the next
-                // claimed workout, whose first command then waits out the recovery wait.
-                "a recovery that never reported holds the next workout's first command",
-                State(phase: .recording(claimed, claim), storedClaim: claim, recovery: .pending(isWaitArmed: false)),
-                .received(.command(finish)),
-                heldCommands([finish], in: State(phase: .recording(claimed, claim), storedClaim: claim, recovery: .pending(isWaitArmed: true))),
-                [.armTimer(.recoveryWait, after: 15)]
+                // Recovery is never asked about a session that didn't survive. HealthKit runs one session at a time,
+                // so a new session means the kept claim's session is gone: recovery settles before the next claim.
+                "a new session settles a recovery that never reported",
+                kept, .sessionStarted(sessionID: sessionID, at: now),
+                waiting,
+                [.armTimer(.claimDeadline, after: 45), .armTimer(.ageLimit, after: 21600), .clearStoredClaim, .cancelTimers([.recoveryWait])]
+            ),
+            row(
+                "a new session answers commands held for the kept claim",
+                heldCommands([finish], in: waitArmed), .sessionStarted(sessionID: sessionID, at: now),
+                remembering((claim, .failed), in: waiting),
+                [.armTimer(.claimDeadline, after: 45), .armTimer(.ageLimit, after: 21600), .clearStoredClaim, .cancelTimers([.recoveryWait])]
+                    + acknowledged(.failed, claim)
             ),
         ])
     }
