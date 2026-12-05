@@ -123,6 +123,14 @@ public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
         }
     }
 
+    /// The paired device's claim while it may still record or save. Its messages act only on this claim.
+    var liveClaimToken: UUID? {
+        switch state {
+        case let .pairedDeviceRecording(token, _), let .awaitingPairedDevice(token, _): token
+        default: nil
+        }
+    }
+
     var session: Session? {
         switch state {
         case let .observed(session), let .recording(session), let .sessionLost(session): session

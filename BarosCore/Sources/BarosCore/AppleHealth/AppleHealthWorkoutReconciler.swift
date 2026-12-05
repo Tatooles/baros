@@ -342,10 +342,9 @@ public final class AppleHealthWorkoutReconciler {
 
     /// The Watch carried out a command. Only an acknowledgement for the pending command counts.
     public func handleWatchAcknowledgement(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome) {
-        // Only the current claim's acknowledgement counts; a delayed one for an old claim is ignored.
-        guard !isPaused, var entry = ledger.entry(for: workoutID), entry.writer == .pairedDevice(token: token) else {
-            return
-        }
+        // Only a live claim's acknowledgement counts. One for an old claim, or a late duplicate after the copy
+        // was saved, is ignored: abandoning a saved copy would stop later edits and deletes reaching it.
+        guard !isPaused, var entry = ledger.entry(for: workoutID), entry.liveClaimToken == token else { return }
         switch outcome {
         case .saved, .savedWhileLocked:
             guard case let .awaitingPairedDevice(_, .finish(startedAt, endedAt, syncVersion)) = entry.state else { return }
@@ -359,14 +358,7 @@ public final class AppleHealthWorkoutReconciler {
                 isSaveConfirmed: false
             ))
         case .discarded, .failed:
-            // Only while the claim is live. A late duplicate answered after the Watch forgot this claim must
-            // not abandon a copy that's already saved, or later edits and deletes would stop reaching it.
-            switch entry.state {
-            case .pairedDeviceRecording, .awaitingPairedDevice:
-                entry.state = .abandoned(.pairedDevice(token: token))
-            default:
-                return
-            }
+            entry.state = .abandoned(.pairedDevice(token: token))
         }
         ledger.save(entry)
     }
@@ -374,15 +366,12 @@ public final class AppleHealthWorkoutReconciler {
     /// What the Watch should do with its session, when it asks (after a relaunch, or from its End button).
     /// `nil` means keep recording. A workout the iPhone doesn't know is discarded.
     public func watchCommand(forStatusOf workoutID: UUID, token: UUID, isEndRequest: Bool) -> AppleHealthWatchCommand? {
-        guard var entry = ledger.entry(for: workoutID) else { return .discard(workoutID: workoutID, token: token) }
-        switch entry.state {
-        case let .awaitingPairedDevice(claimToken, pending) where claimToken == token:
-            return pending.watchCommand(workoutID: workoutID, token: token)
-        case let .pairedDeviceRecording(claimToken, _) where claimToken == token:
-            break
-        default:
+        guard var entry = ledger.entry(for: workoutID), entry.liveClaimToken == token else {
             // A claim the iPhone doesn't know or has given up on: its session can never be saved.
             return .discard(workoutID: workoutID, token: token)
+        }
+        if case let .awaitingPairedDevice(_, pending) = entry.state {
+            return pending.watchCommand(workoutID: workoutID, token: token)
         }
         let isActive = (try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID]))?
             .first { $0.workoutID == workoutID }?.status == .active
