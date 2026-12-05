@@ -115,6 +115,10 @@ public struct WatchWorkoutState: Equatable, Sendable {
         }
     }
 
+    /// A claim was kept across a relaunch and HealthKit hasn't said whether its session survived. A launch
+    /// asks first: starting a session would end the kept one.
+    public var isAwaitingRecovery: Bool { recovery != .settled }
+
     public var startDate: Date? { phase.session?.startDate }
     public var heartRate: Int? { phase.session?.heartRate }
 
@@ -153,14 +157,6 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 .armTimer(.ageLimit, after: Self.maximumSessionAge),
                 .log("launch: session started \(sessionID.uuidString.prefix(8)), mirroring"),
             ]
-            if case .pending = recovery {
-                // HealthKit runs one session at a time, so the kept claim's session didn't survive, and recovery
-                // is never asked about it. Settle now, so its held commands are answered and the next workout's
-                // commands aren't held behind it (End would otherwise time out and discard this workout).
-                storedClaim = nil
-                effects.append(.clearStoredClaim)
-                finishAwaitingRecovery(&effects)
-            }
         case let .mirroringFinished(sessionID, succeeded, attemptedAt):
             if !succeeded { effects.append(.log("launch: mirroring failed twice")) }
             guard phase.session?.id == sessionID else { break }
@@ -243,11 +239,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
             phase = .recording(Session(id: sessionID, startDate: startDate), claim)
             let age = recoveredAt.timeIntervalSince(startDate)
             effects.append(.armTimer(.ageLimit, after: max(0, Self.maximumSessionAge - age)))
+            // The session survived, so its claim is live: held commands run now. Saving doesn't wait for the
+            // mirror, so a finish held here can't outlast End's reply timeout.
+            finishAwaitingRecovery(&effects)
         case let .recoveredSessionMirrored(sessionID):
             if phase.session?.id == sessionID, let claim = phase.claim {
                 effects.append(.send(.statusRequest(workoutID: claim.workoutID, token: claim.token, isEndRequest: false)))
             }
-            finishAwaitingRecovery(&effects)
         }
         return effects
     }
