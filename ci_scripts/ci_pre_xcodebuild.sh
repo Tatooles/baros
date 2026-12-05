@@ -10,4 +10,5 @@ if command -v sentry-cli >/dev/null 2>&1; then
   exit 0
 fi
 
+brew trust --tap getsentry/tools
 brew install getsentry/tools/sentry-cli@3
