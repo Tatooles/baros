@@ -74,8 +74,8 @@ public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
         /// Terminal: the person deleted the Health copy in the Health app. It is never restored.
         case removedInHealth(Writer)
         /// Terminal: this workout never gets a Health copy from this device. A paired-device writer keeps
-        /// its token, so the paired device's late messages still match the claim. `nil` means no writer,
-        /// for example after write permission was revoked.
+        /// its token to name the claim; nothing the paired device sends later revives it. `nil` means no
+        /// writer, for example after write permission was revoked.
         case abandoned(Writer?)
     }
 

@@ -420,8 +420,8 @@ public final class AppleHealthWorkoutReconciler {
         ledger.save(entry)
     }
 
-    /// Edits the saved copy's record while the entry is still saved. A Watch acknowledgement that arrived
-    /// during the HealthKit call may have abandoned it.
+    /// Edits the saved copy's record only while the entry is still saved: it may have changed during the
+    /// HealthKit call.
     private func updateSavedCopy(
         _ workoutID: UUID,
         _ passGeneration: Int,
