@@ -130,14 +130,16 @@ if touches "$workflow_paths"; then
   run "Workflow contract tests" workflow_contracts
 fi
 
-echo
-echo "Risk floor: $(node scripts/pr-checks.mjs risk --base "$base") (see AGENTS.md → \"PR risk\")"
-
+notes=()
 if touches '^project\.yml$'; then
-  echo "project.yml changed: run xcodegen generate and commit Baros.xcodeproj with it."
+  notes+=("project.yml changed: run xcodegen generate and commit Baros.xcodeproj with it.")
 fi
 if touches '^(Baros|BarosLiveActivity|BarosWatch|BarosTests|BarosUITests)/'; then
-  echo "Hosted tests aren't run here: run the affected BarosTests and BarosUITests classes on a simulator (AGENTS.md → Testing)."
+  notes+=("Hosted tests aren't run here: run the affected BarosTests and BarosUITests classes on a simulator (AGENTS.md → Testing).")
+fi
+if (( ${#notes[@]} > 0 )); then
+  echo
+  for note in "${notes[@]}"; do echo "$note"; done
 fi
 
 echo
