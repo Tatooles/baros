@@ -23,7 +23,7 @@ public struct AppleHealthWorkoutDecision: Equatable, Sendable {
     public let action: AppleHealthWorkoutAction?
 }
 
-/// The level-triggered rules from ADR 0005, for iPhone-writer workouts.
+/// The level-triggered rules from ADR 0005.
 ///
 /// Each pass compares a workout's committed state with its ledger entry and returns at most one
 /// action. It never replays events, so the result depends only on the current state.
@@ -43,21 +43,30 @@ public enum AppleHealthWorkoutPolicy {
             return AppleHealthWorkoutDecision(entry: nil, action: discardLive)
         }
 
-        if entry.isTerminal {
+        switch entry.state {
+        case .removedInHealth, .abandoned:
             return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
-        }
-
-        if entry.phase == .saved || entry.phase == .deletingWithWorkout || entry.phase == .deletedWithWorkout {
-            return decideSaved(snapshot, entry: entry, environment: environment, discardLive: discardLive)
-        }
-
-        if entry.writer == .watch {
-            return decideWatch(snapshot, entry: entry, environment: environment, discardLive: discardLive)
+        case let .saved(copy), let .deletingWithWorkout(copy), let .deletedWithWorkout(copy):
+            return decideSaved(snapshot, entry: entry, copy: copy, environment: environment, discardLive: discardLive)
+        case let .pairedDeviceRecording(token, session):
+            return decidePairedDevice(
+                snapshot,
+                entry: entry,
+                token: token,
+                session: session,
+                environment: environment,
+                discardLive: discardLive
+            )
+        case let .awaitingPairedDevice(token, pending):
+            let command = pending.watchCommand(workoutID: entry.workoutID, token: token)
+            return AppleHealthWorkoutDecision(entry: entry, action: .sendWatchCommand(command))
+        case .observed, .launchingPairedDevice, .recording, .sessionLost:
+            break
         }
 
         // A missing row (local-data reset, account deletion), a tombstone, or a discard: no Health copy.
         guard let snapshot, !snapshot.isDeleted, snapshot.status != .discarded else {
-            entry.phase = .abandoned
+            entry.state = .abandoned(entry.writer)
             return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
         }
 
@@ -82,6 +91,7 @@ public enum AppleHealthWorkoutPolicy {
     private static func decideSaved(
         _ snapshot: AppleHealthWorkoutSnapshot?,
         entry: AppleHealthLedgerEntry,
+        copy: AppleHealthLedgerEntry.HealthCopy,
         environment: AppleHealthEnvironment,
         discardLive: AppleHealthWorkoutAction?
     ) -> AppleHealthWorkoutDecision {
@@ -100,9 +110,9 @@ public enum AppleHealthWorkoutPolicy {
                 environment.isSettingEnabled,
                 snapshot.status == .completed,
                 let endedAt = snapshot.endedAt,
-                snapshot.startedAt != entry.lastWrittenStart || endedAt != entry.lastWrittenEnd
+                snapshot.startedAt != copy.startedAt || endedAt != copy.endedAt
             else { return AppleHealthWorkoutDecision(entry: entry, action: nil) }
-            let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: entry.lastWrittenVersion)
+            let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: copy.syncVersion)
             return AppleHealthWorkoutDecision(
                 entry: entry,
                 action: .replaceSavedWorkout(workoutID: id, startedAt: snapshot.startedAt, endedAt: endedAt, syncVersion: version)
@@ -112,7 +122,7 @@ public enum AppleHealthWorkoutPolicy {
             // The delete was reverted (for example by sync): save it again. If an interrupted delete left
             // the copy in place, the higher sync version replaces it rather than adding a second one.
             guard let endedAt = snapshot.endedAt else { return AppleHealthWorkoutDecision(entry: entry, action: nil) }
-            let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: entry.lastWrittenVersion)
+            let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: copy.syncVersion)
             return AppleHealthWorkoutDecision(
                 entry: entry,
                 action: .saveWorkout(workoutID: id, startedAt: snapshot.startedAt, endedAt: endedAt, syncVersion: version)
@@ -122,55 +132,48 @@ public enum AppleHealthWorkoutPolicy {
         }
     }
 
-    /// A Watch-writer workout (ADR 0005, "One writer per workout"). The iPhone never saves it; it sends
-    /// the Watch one durable command, finish or discard, and resends it until acknowledged.
-    private static func decideWatch(
+    /// A workout the paired device records (ADR 0005, "One writer per workout"). This device never saves
+    /// it; it sends the paired device one durable command, finish or discard, and resends it until
+    /// acknowledged.
+    private static func decidePairedDevice(
         _ snapshot: AppleHealthWorkoutSnapshot?,
         entry: AppleHealthLedgerEntry,
+        token: UUID,
+        session: AppleHealthLedgerEntry.Session,
         environment: AppleHealthEnvironment,
         discardLive: AppleHealthWorkoutAction?
     ) -> AppleHealthWorkoutDecision {
         var entry = entry
-        let id = entry.workoutID
-        if let pending = entry.pendingWatchCommand {
-            return AppleHealthWorkoutDecision(entry: entry, action: .sendWatchCommand(pending))
-        }
-
-        let command: AppleHealthWatchCommand?
+        let pending: AppleHealthLedgerEntry.PendingCommand?
         if let snapshot, !snapshot.isDeleted, snapshot.status != .discarded {
-            let age = entry.sessionStartedAt.map { environment.now.timeIntervalSince($0) } ?? 0
             switch snapshot.status {
-            case .active where !environment.allowsWriting || !snapshot.isVisible || age > AppleHealthEnvironment.maximumSessionAge:
-                command = .discard(workoutID: id, token: entry.watchToken ?? id)
+            case .active where !environment.allowsWriting || !snapshot.isVisible || session.hasExpired(at: environment.now):
+                pending = .discard
             case .active:
-                command = nil
+                pending = nil
             case .completed:
-                if environment.allowsWriting, let token = entry.watchToken, let endedAt = snapshot.endedAt {
-                    command = .finish(workoutID: id, token: token, endedAt: endedAt)
+                if environment.allowsWriting, let endedAt = snapshot.endedAt {
+                    pending = .finish(startedAt: snapshot.startedAt, endedAt: endedAt, syncVersion: session.syncVersion)
                 } else {
-                    command = .discard(workoutID: id, token: entry.watchToken ?? id)
+                    pending = .discard
                 }
             case .discarded:
-                command = .discard(workoutID: id, token: entry.watchToken ?? id)
+                pending = .discard
             }
         } else {
-            command = .discard(workoutID: id, token: entry.watchToken ?? id)
+            pending = .discard
         }
 
-        guard let command else { return AppleHealthWorkoutDecision(entry: entry, action: discardLive) }
-        entry.pendingWatchCommand = command
-        entry.phase = .awaitingWatch
-        if case let .finish(_, _, endedAt) = command {
-            entry.lastWrittenStart = snapshot?.startedAt
-            entry.lastWrittenEnd = endedAt
-        }
+        guard let pending else { return AppleHealthWorkoutDecision(entry: entry, action: discardLive) }
+        entry.state = .awaitingPairedDevice(token: token, pending)
+        let command = pending.watchCommand(workoutID: entry.workoutID, token: token)
         return AppleHealthWorkoutDecision(entry: entry, action: .sendWatchCommand(command))
     }
 
     private static func observedEntry(for snapshot: AppleHealthWorkoutSnapshot?) -> AppleHealthLedgerEntry? {
         // Active Workouts never sync (ADR 0004), so an active workout here was started on this device.
         guard let snapshot, snapshot.status == .active, !snapshot.isDeleted else { return nil }
-        return AppleHealthLedgerEntry(workoutID: snapshot.workoutID)
+        return AppleHealthLedgerEntry(workoutID: snapshot.workoutID, state: .observed(nil))
     }
 
     private static func decideActive(
@@ -182,68 +185,65 @@ public enum AppleHealthWorkoutPolicy {
     ) -> AppleHealthWorkoutDecision {
         var entry = entry
         let id = snapshot.workoutID
-        let hasBegun = entry.writer == .iPhone
+        let session = entry.session
+        // Hidden by sign-out, or running too long: end it. The fallback saves the workout at finish.
+        let endsLiveSession = hasLiveSession && (!snapshot.isVisible || session?.hasExpired(at: environment.now) == true)
 
-        // Setting turned off, or write permission revoked, after recording began: write nothing.
-        if hasBegun, !environment.allowsWriting {
-            entry.writer = .none
-            entry.phase = .abandoned
-            return AppleHealthWorkoutDecision(entry: entry, action: hasLiveSession ? .discardSession(workoutID: id) : nil)
-        }
-
-        if hasLiveSession, entry.writer == .iPhone, entry.phase == .sessionLost {
-            // A session recovered after a relaunch: adopt it again so it finishes normally.
-            entry.phase = .recording
-        }
-
-        if hasLiveSession {
-            let age = entry.sessionStartedAt.map { environment.now.timeIntervalSince($0) } ?? 0
-            if !snapshot.isVisible || age > AppleHealthEnvironment.maximumSessionAge {
-                // Hidden by sign-out, or running too long: end it. The fallback saves the workout at finish.
-                entry.phase = .sessionLost
-                return AppleHealthWorkoutDecision(entry: entry, action: .discardSession(workoutID: id))
+        switch entry.state {
+        case .recording, .sessionLost:
+            // Setting turned off, or write permission revoked, after recording began: write nothing.
+            guard environment.allowsWriting else {
+                entry.state = .abandoned(nil)
+                return AppleHealthWorkoutDecision(entry: entry, action: hasLiveSession ? .discardSession(workoutID: id) : nil)
             }
-            return AppleHealthWorkoutDecision(entry: entry, action: nil)
-        }
+            if hasLiveSession, !endsLiveSession {
+                // Still recording, or a session recovered after a relaunch: adopt it so it finishes normally.
+                entry.state = .recording(session)
+                return AppleHealthWorkoutDecision(entry: entry, action: nil)
+            }
+            // Ended above, or the session ended without Baros asking (a crash, a reboot, or another app's
+            // session).
+            entry.state = .sessionLost(session)
+            return AppleHealthWorkoutDecision(entry: entry, action: endsLiveSession ? .discardSession(workoutID: id) : nil)
 
-        if entry.phase == .recording || entry.phase == .launchingWatch {
-            // The session ended without Baros asking (a crash, a reboot, or another app's session), or the
-            // app quit while launching the Watch, before any claim.
-            entry.phase = .sessionLost
-            return AppleHealthWorkoutDecision(entry: entry, action: nil)
-        }
+        case .launchingPairedDevice:
+            if hasLiveSession, !endsLiveSession {
+                return AppleHealthWorkoutDecision(entry: entry, action: nil)
+            }
+            // Ended above, or the app quit while launching the paired device, before any claim.
+            entry.state = .observed(session)
+            return AppleHealthWorkoutDecision(entry: entry, action: endsLiveSession ? .discardSession(workoutID: id) : nil)
 
-        // A live session starts only on the pass that first sees the workout, close to its start. A
-        // workout seen earlier with writing off (the setting turned on mid-workout) gets the fallback save.
-        let isFreshStart = environment.now.timeIntervalSince(snapshot.startedAt) <= AppleHealthEnvironment.liveStartWindow
-        guard
-            isNewlyObserved,
-            entry.writer == .undecided,
-            entry.phase == .observed,
-            environment.allowsWriting,
-            snapshot.isVisible,
-            isFreshStart
-        else {
-            return AppleHealthWorkoutDecision(entry: entry, action: nil)
-        }
-
-        let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: entry.lastWrittenVersion)
-        entry.sessionStartedAt = environment.now
-        entry.lastWrittenVersion = version
-        if environment.isWatchAvailable {
-            // Try the Watch first. The writer stays undecided until the Watch is ready for a claim.
-            entry.phase = .launchingWatch
+        case .observed:
+            if hasLiveSession {
+                return AppleHealthWorkoutDecision(entry: entry, action: endsLiveSession ? .discardSession(workoutID: id) : nil)
+            }
+            // A live session starts only on the pass that first sees the workout, close to its start. A
+            // workout seen earlier with writing off (the setting turned on mid-workout) gets the fallback save.
+            let isFreshStart = environment.now.timeIntervalSince(snapshot.startedAt) <= AppleHealthEnvironment.liveStartWindow
+            guard isNewlyObserved, environment.allowsWriting, snapshot.isVisible, isFreshStart else {
+                return AppleHealthWorkoutDecision(entry: entry, action: nil)
+            }
+            let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: entry.lastWrittenVersion)
+            let started = AppleHealthLedgerEntry.Session(startedAt: environment.now, syncVersion: version)
+            if environment.isWatchAvailable {
+                // Try the Watch first. There is no writer until the Watch is ready for a claim.
+                entry.state = .launchingPairedDevice(started)
+                return AppleHealthWorkoutDecision(
+                    entry: entry,
+                    action: .launchWatch(workoutID: id, startedAt: snapshot.startedAt, syncVersion: version)
+                )
+            }
+            entry.state = .recording(started)
             return AppleHealthWorkoutDecision(
                 entry: entry,
-                action: .launchWatch(workoutID: id, startedAt: snapshot.startedAt, syncVersion: version)
+                action: .startSession(workoutID: id, startedAt: snapshot.startedAt, syncVersion: version)
             )
+
+        default:
+            // `decide` routes every other state before this point. A Health bug must never crash Baros.
+            return AppleHealthWorkoutDecision(entry: entry, action: nil)
         }
-        entry.writer = .iPhone
-        entry.phase = .recording
-        return AppleHealthWorkoutDecision(
-            entry: entry,
-            action: .startSession(workoutID: id, startedAt: snapshot.startedAt, syncVersion: version)
-        )
     }
 
     private static func decideCompleted(
@@ -258,20 +258,18 @@ public enum AppleHealthWorkoutPolicy {
         guard environment.allowsWriting, let endedAt = snapshot.endedAt else {
             // Finished while the setting is off or permission is missing: this workout is never written,
             // even if the setting is turned on later.
-            entry.writer = .none
-            entry.phase = .abandoned
+            entry.state = .abandoned(nil)
             return AppleHealthWorkoutDecision(entry: entry, action: hasLiveSession ? .discardSession(workoutID: id) : nil)
         }
 
-        if hasLiveSession, entry.writer == .iPhone, entry.phase == .recording || entry.phase == .sessionLost {
+        if hasLiveSession, entry.writer == .thisDevice {
             // A session recovered after a relaunch finishes like any other.
-            entry.phase = .recording
+            entry.state = .recording(entry.session)
             return AppleHealthWorkoutDecision(entry: entry, action: .finishSession(workoutID: id, endedAt: endedAt))
         }
 
         let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: entry.lastWrittenVersion)
-        entry.writer = .iPhone
-        entry.phase = .sessionLost
+        entry.state = .sessionLost(entry.session)
         return AppleHealthWorkoutDecision(
             entry: entry,
             action: hasLiveSession

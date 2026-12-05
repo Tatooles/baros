@@ -36,19 +36,13 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
         )
     }
 
-    private func entry(
-        writer: AppleHealthLedgerEntry.Writer,
-        phase: AppleHealthLedgerEntry.Phase,
-        sessionStartedAt: Date? = nil,
-        lastWrittenVersion: Int64? = nil
-    ) -> AppleHealthLedgerEntry {
-        AppleHealthLedgerEntry(
-            workoutID: id,
-            writer: writer,
-            phase: phase,
-            sessionStartedAt: sessionStartedAt,
-            lastWrittenVersion: lastWrittenVersion
-        )
+    private func entry(_ state: AppleHealthLedgerEntry.State) -> AppleHealthLedgerEntry {
+        AppleHealthLedgerEntry(workoutID: id, state: state)
+    }
+
+    /// A session started at the workout's start.
+    private func session(version: Int64 = 1) -> AppleHealthLedgerEntry.Session {
+        AppleHealthLedgerEntry.Session(startedAt: start, syncVersion: version)
     }
 
     private func decide(
@@ -73,7 +67,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
 
         let version = AppleHealthSyncVersion.next(updatedAt: start, lastWritten: nil)
         XCTAssertEqual(decision.action, .startSession(workoutID: id, startedAt: start, syncVersion: version))
-        XCTAssertEqual(decision.entry?.writer, .iPhone)
+        XCTAssertEqual(decision.entry?.writer, .thisDevice)
         XCTAssertEqual(decision.entry?.phase, .recording)
         XCTAssertEqual(decision.entry?.lastWrittenVersion, version)
     }
@@ -82,12 +76,12 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
         let decision = decide(snapshot(.active), environment(settingEnabled: false))
 
         XCTAssertNil(decision.action)
-        XCTAssertEqual(decision.entry, AppleHealthLedgerEntry(workoutID: id))
+        XCTAssertEqual(decision.entry, entry(.observed(nil)))
     }
 
     func testTurningTheSettingOnMidWorkoutWaitsForTheFallback() {
         // First seen with the setting off, then the setting is turned on a minute later.
-        let observed = AppleHealthLedgerEntry(workoutID: id)
+        let observed = entry(.observed(nil))
         let decision = decide(snapshot(.active), entry: observed, environment(minutesAfterStart: 2))
 
         XCTAssertNil(decision.action)
@@ -99,7 +93,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
 
         XCTAssertNil(decision.action)
         XCTAssertEqual(decision.entry?.phase, .observed)
-        XCTAssertEqual(decision.entry?.writer, .undecided)
+        XCTAssertNil(decision.entry?.writer)
     }
 
     func testHiddenActiveWorkoutDoesNotStartASession() {
@@ -110,7 +104,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testRunningSessionIsLeftAlone() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(snapshot(.active), entry: recording, live: true, environment(minutesAfterStart: 40))
 
         XCTAssertNil(decision.action)
@@ -118,16 +112,16 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testHidingTheOwnerDiscardsTheSessionAndKeepsTheFallback() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(snapshot(.active, isVisible: false), entry: recording, live: true, environment())
 
         XCTAssertEqual(decision.action, .discardSession(workoutID: id))
         XCTAssertEqual(decision.entry?.phase, .sessionLost)
-        XCTAssertEqual(decision.entry?.writer, .iPhone)
+        XCTAssertEqual(decision.entry?.writer, .thisDevice)
     }
 
     func testSessionPastTheMaximumAgeIsDiscardedAndKeepsTheFallback() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let minutes = AppleHealthEnvironment.maximumSessionAge / 60 + 1
         let decision = decide(snapshot(.active), entry: recording, live: true, environment(minutesAfterStart: minutes))
 
@@ -136,7 +130,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testSessionThatEndedOnItsOwnIsMarkedLost() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(snapshot(.active), entry: recording, live: false, environment())
 
         XCTAssertNil(decision.action)
@@ -144,16 +138,16 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testTurningTheSettingOffMidWorkoutDiscardsAndWritesNothing() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(snapshot(.active), entry: recording, live: true, environment(settingEnabled: false))
 
         XCTAssertEqual(decision.action, .discardSession(workoutID: id))
-        XCTAssertEqual(decision.entry?.writer, AppleHealthLedgerEntry.Writer.none)
+        XCTAssertNil(decision.entry?.writer)
         XCTAssertEqual(decision.entry?.phase, .abandoned)
     }
 
     func testRevokedPermissionMidWorkoutDiscardsAndWritesNothing() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(snapshot(.active), entry: recording, live: true, environment(authorization: .denied))
 
         XCTAssertEqual(decision.action, .discardSession(workoutID: id))
@@ -163,7 +157,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     // MARK: Completed
 
     func testCompletedWorkoutWithALiveSessionFinishesItAtTheBarosEndTime() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(snapshot(.completed, endedAfter: 50), entry: recording, live: true, environment(minutesAfterStart: 51))
 
         XCTAssertEqual(decision.action, .finishSession(workoutID: id, endedAt: start.addingTimeInterval(50 * 60)))
@@ -171,7 +165,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testCompletedWorkoutWithoutASessionUsesTheFallbackSave() {
-        let lost = entry(writer: .iPhone, phase: .sessionLost, sessionStartedAt: start, lastWrittenVersion: 5)
+        let lost = entry(.sessionLost(session(version: 5)))
         let completed = snapshot(.completed, endedAfter: 50, updatedAfter: 50)
         let decision = decide(completed, entry: lost, environment(minutesAfterStart: 51))
 
@@ -180,21 +174,21 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
             decision.action,
             .saveWorkout(workoutID: id, startedAt: start, endedAt: start.addingTimeInterval(50 * 60), syncVersion: version)
         )
-        XCTAssertEqual(decision.entry?.writer, .iPhone)
+        XCTAssertEqual(decision.entry?.writer, .thisDevice)
     }
 
     func testWorkoutStartedBeforeTheSettingWasTurnedOnIsSavedAtFinish() {
-        let observed = AppleHealthLedgerEntry(workoutID: id)
+        let observed = entry(.observed(nil))
         let decision = decide(snapshot(.completed, endedAfter: 50), entry: observed, environment(minutesAfterStart: 51))
 
         guard case .saveWorkout = decision.action else {
             return XCTFail("Expected a fallback save, got \(String(describing: decision.action))")
         }
-        XCTAssertEqual(decision.entry?.writer, .iPhone)
+        XCTAssertEqual(decision.entry?.writer, .thisDevice)
     }
 
     func testWorkoutFinishedWithTheSettingOffIsNeverWritten() {
-        let observed = AppleHealthLedgerEntry(workoutID: id)
+        let observed = entry(.observed(nil))
         let decision = decide(snapshot(.completed, endedAfter: 50), entry: observed, environment(settingEnabled: false))
 
         XCTAssertNil(decision.action)
@@ -211,7 +205,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     // MARK: Discarded, deleted, missing
 
     func testDiscardedWorkoutDiscardsTheSessionAndSavesNothing() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(snapshot(.discarded), entry: recording, live: true, environment())
 
         XCTAssertEqual(decision.action, .discardSession(workoutID: id))
@@ -219,7 +213,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testTombstonedActiveWorkoutDiscardsTheSession() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(snapshot(.active, isDeleted: true), entry: recording, live: true, environment())
 
         XCTAssertEqual(decision.action, .discardSession(workoutID: id))
@@ -227,7 +221,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testMissingRowOnlyDiscardsTheLiveSession() {
-        let recording = entry(writer: .iPhone, phase: .recording, sessionStartedAt: start)
+        let recording = entry(.recording(session()))
         let decision = decide(nil, entry: recording, live: true, environment())
 
         XCTAssertEqual(decision.action, .discardSession(workoutID: id))
@@ -235,7 +229,9 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testMissingRowNeverTouchesASavedCopy() {
-        let saved = entry(writer: .iPhone, phase: .saved)
+        let saved = entry(.saved(AppleHealthLedgerEntry.HealthCopy(
+            writer: .thisDevice, syncVersion: nil, startedAt: nil, endedAt: nil, isSaveConfirmed: false
+        )))
         let decision = decide(nil, entry: saved, environment())
 
         XCTAssertNil(decision.action)
@@ -250,7 +246,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testWriterNoneIsTerminal() {
-        let abandoned = entry(writer: .none, phase: .abandoned)
+        let abandoned = entry(.abandoned(nil))
         let decision = decide(snapshot(.completed, endedAfter: 50), entry: abandoned, environment(minutesAfterStart: 51))
 
         XCTAssertNil(decision.action)
@@ -259,16 +255,20 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
 
     // MARK: Recovery, edits, and deletes (#462)
 
-    private func saved(start savedStart: Date? = nil, end: Date? = nil, version: Int64 = 1) -> AppleHealthLedgerEntry {
-        AppleHealthLedgerEntry(
-            workoutID: id, writer: .iPhone, phase: .saved, lastWrittenVersion: version,
-            lastWrittenStart: savedStart ?? start, lastWrittenEnd: end ?? start.addingTimeInterval(50 * 60),
+    private func savedCopy(version: Int64 = 1) -> AppleHealthLedgerEntry.HealthCopy {
+        AppleHealthLedgerEntry.HealthCopy(
+            writer: .thisDevice, syncVersion: version,
+            startedAt: start, endedAt: start.addingTimeInterval(50 * 60),
             isSaveConfirmed: true
         )
     }
 
+    private func saved(version: Int64 = 1) -> AppleHealthLedgerEntry {
+        entry(.saved(savedCopy(version: version)))
+    }
+
     func testRecoveredSessionIsAdoptedAgainWhileActive() {
-        let lost = entry(writer: .iPhone, phase: .sessionLost, sessionStartedAt: start)
+        let lost = entry(.sessionLost(session()))
         let decision = decide(snapshot(.active), entry: lost, live: true, environment())
 
         XCTAssertNil(decision.action)
@@ -276,7 +276,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testRecoveredSessionFinishesNormally() {
-        let lost = entry(writer: .iPhone, phase: .sessionLost, sessionStartedAt: start)
+        let lost = entry(.sessionLost(session()))
         let decision = decide(snapshot(.completed, endedAfter: 50), entry: lost, live: true, environment(minutesAfterStart: 51))
 
         XCTAssertEqual(decision.action, .finishSession(workoutID: id, endedAt: start.addingTimeInterval(50 * 60)))
@@ -309,8 +309,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testRevertedDeleteSavesTheWorkoutAgain() {
-        var deleted = saved()
-        deleted.phase = .deletedWithWorkout
+        let deleted = entry(.deletedWithWorkout(savedCopy()))
         let decision = decide(snapshot(.completed, endedAfter: 50, updatedAfter: 200), entry: deleted, environment())
 
         guard case .saveWorkout = decision.action else {
@@ -319,8 +318,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testCopyDeletedInHealthIsNeverRestored() {
-        var removed = saved()
-        removed.phase = .removedInHealth
+        let removed = entry(.removedInHealth(.thisDevice))
 
         XCTAssertNil(decide(snapshot(.completed, endedAfter: 65, updatedAfter: 200), entry: removed, environment()).action)
     }

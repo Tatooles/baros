@@ -1,78 +1,154 @@
 import Foundation
 
 /// What this device knows about one workout's Apple Health copy (ADR 0005, "The ledger").
+///
+/// Roles are relative to the device that runs the recorder, so the same ledger works on an iPhone
+/// and on a Watch that records its own workouts. Each state holds only the data valid in it.
 public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
-    public enum Writer: String, Codable, Sendable {
-        /// Started on this device, but no writer has been chosen yet.
-        case undecided
-        case iPhone
-        /// The Baros Watch app owns the session. Once a claim is sent it is "Watch or nothing".
-        case watch
-        /// Never saved to Health, for example after write permission was revoked.
-        case none
+    /// Who saves the workout to Health.
+    enum Writer: Codable, Equatable, Sendable {
+        case thisDevice
+        /// The Baros app on the paired device. It saves only on a `finish` that names this claim token.
+        case pairedDevice(token: UUID)
     }
 
-    public enum Phase: String, Codable, Sendable {
-        /// Seen active on this device. Nothing was started.
-        case observed
-        /// The Watch app is being launched; no claim has been sent.
-        case launchingWatch
-        /// A live session is recording.
-        case recording
-        /// A command was sent to the Watch writer and is waiting for its acknowledgement.
-        case awaitingWatch
-        /// The live session ended early. The fallback saves the workout at finish.
-        case sessionLost
+    /// A live session started on this device, or launched on the paired device.
+    struct Session: Codable, Equatable, Sendable {
+        var startedAt: Date
+        /// The sync version the session started with. Every later save is higher.
+        var syncVersion: Int64
+
+        func hasExpired(at now: Date) -> Bool {
+            now.timeIntervalSince(startedAt) > AppleHealthEnvironment.maximumSessionAge
+        }
+    }
+
+    /// The Health copy as this device last wrote or found it.
+    struct HealthCopy: Codable, Equatable, Sendable {
+        var writer: Writer
+        var syncVersion: Int64?
+        var startedAt: Date?
+        var endedAt: Date?
+        /// A save completed on this device, so a later missing copy means the person deleted it in Health.
+        var isSaveConfirmed: Bool
+    }
+
+    /// The command the paired device hasn't acknowledged yet. It is resent until it is.
+    enum PendingCommand: Codable, Equatable, Sendable {
+        /// The paired device saves the workout with these times and version.
+        case finish(startedAt: Date, endedAt: Date, syncVersion: Int64)
+        case discard
+
+        func watchCommand(workoutID: UUID, token: UUID) -> AppleHealthWatchCommand {
+            switch self {
+            case let .finish(_, endedAt, _): .finish(workoutID: workoutID, token: token, endedAt: endedAt)
+            case .discard: .discard(workoutID: workoutID, token: token)
+            }
+        }
+    }
+
+    enum State: Codable, Equatable, Sendable {
+        /// Seen active on this device, and no writer is chosen. The session is a paired-device launch that
+        /// was cut off before any claim; the fallback can still save the workout at finish.
+        case observed(Session?)
+        /// The paired device's app is being launched. No claim has been sent, so there's no writer yet.
+        case launchingPairedDevice(Session)
+        /// This device is the writer and its live session is recording.
+        case recording(Session?)
+        /// This device is the writer, but its live session ended early or never started. The fallback
+        /// saves the workout at finish.
+        case sessionLost(Session?)
+        /// The paired device is the writer and records the workout. Once a claim is sent, the outcome is
+        /// "paired device or nothing".
+        case pairedDeviceRecording(token: UUID, Session)
+        /// A command was sent to the paired device and waits for its acknowledgement.
+        case awaitingPairedDevice(token: UUID, PendingCommand)
         /// A Health copy was saved. Later date or duration edits replace it; a tombstone deletes it.
-        case saved
+        case saved(HealthCopy)
         /// The Baros workout was deleted and its Health copy was confirmed to exist; the delete may not
         /// have finished. A retry that finds nothing means Baros already deleted it.
-        case deletingWithWorkout
+        case deletingWithWorkout(HealthCopy)
         /// The Baros workout was deleted, so Baros deleted its Health copy. If the delete is reverted,
         /// the workout is saved again.
-        case deletedWithWorkout
+        case deletedWithWorkout(HealthCopy)
         /// Terminal: the person deleted the Health copy in the Health app. It is never restored.
+        case removedInHealth(Writer)
+        /// Terminal: this workout never gets a Health copy from this device. A paired-device writer keeps
+        /// its token to name the claim; nothing the paired device sends later revives it. `nil` means no
+        /// writer, for example after write permission was revoked.
+        case abandoned(Writer?)
+    }
+
+    /// The state's case without its data, for checks and display that don't need the data.
+    public enum Phase: Equatable, Sendable {
+        case observed
+        case launchingPairedDevice
+        case recording
+        case awaitingPairedDevice
+        case sessionLost
+        case saved
+        case deletingWithWorkout
+        case deletedWithWorkout
         case removedInHealth
-        /// Terminal: this workout never gets a Health copy from this device.
         case abandoned
     }
 
     public let workoutID: UUID
-    public var writer: Writer
-    public var phase: Phase
-    public var sessionStartedAt: Date?
-    public var lastWrittenVersion: Int64?
-    public var lastWrittenStart: Date?
-    public var lastWrittenEnd: Date?
-    /// A save completed on this device, so a later missing copy means the person deleted it in Health.
-    public var isSaveConfirmed: Bool
-    /// The token in the Watch claim; the Watch saves only on a `finish` that names it.
-    public var watchToken: UUID?
-    /// The command the Watch hasn't acknowledged yet.
-    public var pendingWatchCommand: AppleHealthWatchCommand?
+    var state: State
 
-    public init(
-        workoutID: UUID,
-        writer: Writer = .undecided,
-        phase: Phase = .observed,
-        sessionStartedAt: Date? = nil,
-        lastWrittenVersion: Int64? = nil,
-        lastWrittenStart: Date? = nil,
-        lastWrittenEnd: Date? = nil,
-        isSaveConfirmed: Bool = false,
-        watchToken: UUID? = nil,
-        pendingWatchCommand: AppleHealthWatchCommand? = nil
-    ) {
-        self.workoutID = workoutID
-        self.writer = writer
-        self.phase = phase
-        self.sessionStartedAt = sessionStartedAt
-        self.lastWrittenVersion = lastWrittenVersion
-        self.lastWrittenStart = lastWrittenStart
-        self.lastWrittenEnd = lastWrittenEnd
-        self.isSaveConfirmed = isSaveConfirmed
-        self.watchToken = watchToken
-        self.pendingWatchCommand = pendingWatchCommand
+    public var phase: Phase {
+        switch state {
+        case .observed: .observed
+        case .launchingPairedDevice: .launchingPairedDevice
+        case .recording, .pairedDeviceRecording: .recording
+        case .awaitingPairedDevice: .awaitingPairedDevice
+        case .sessionLost: .sessionLost
+        case .saved: .saved
+        case .deletingWithWorkout: .deletingWithWorkout
+        case .deletedWithWorkout: .deletedWithWorkout
+        case .removedInHealth: .removedInHealth
+        case .abandoned: .abandoned
+        }
+    }
+
+    /// `nil` until a writer is chosen, and for a workout abandoned without one.
+    var writer: Writer? {
+        switch state {
+        case .observed, .launchingPairedDevice: nil
+        case .recording, .sessionLost: .thisDevice
+        case let .pairedDeviceRecording(token, _), let .awaitingPairedDevice(token, _): .pairedDevice(token: token)
+        case let .saved(copy), let .deletingWithWorkout(copy), let .deletedWithWorkout(copy): copy.writer
+        case let .removedInHealth(writer): writer
+        case let .abandoned(writer): writer
+        }
+    }
+
+    /// The paired device's claim while it may still record or save. Its messages act only on this claim.
+    var liveClaimToken: UUID? {
+        switch state {
+        case let .pairedDeviceRecording(token, _), let .awaitingPairedDevice(token, _): token
+        default: nil
+        }
+    }
+
+    var session: Session? {
+        switch state {
+        case let .observed(session), let .recording(session), let .sessionLost(session): session
+        case let .launchingPairedDevice(session), let .pairedDeviceRecording(_, session): session
+        default: nil
+        }
+    }
+
+    var copy: HealthCopy? {
+        switch state {
+        case let .saved(copy), let .deletingWithWorkout(copy), let .deletedWithWorkout(copy): copy
+        default: nil
+        }
+    }
+
+    /// The sync version this device last saved or started a session with; the next save is higher.
+    var lastWrittenVersion: Int64? {
+        if let copy { copy.syncVersion } else { session?.syncVersion }
     }
 
     var isTerminal: Bool {
@@ -83,7 +159,8 @@ public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
 /// Device-local storage for the ledger. It is never a SwiftData model and never syncs (ADR 0005).
 @MainActor
 public final class AppleHealthLedgerStore {
-    public nonisolated static let standardKey = "Baros.AppleHealth.ledger"
+    /// Versioned so a ledger written in an earlier shape is ignored rather than misread.
+    public nonisolated static let standardKey = "Baros.AppleHealth.ledger.v2"
 
     private let defaults: UserDefaults
     private let key: String
