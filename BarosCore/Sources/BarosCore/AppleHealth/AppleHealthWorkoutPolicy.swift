@@ -241,7 +241,8 @@ public enum AppleHealthWorkoutPolicy {
             )
 
         default:
-            preconditionFailure("Decided in decide(workoutID:snapshot:entry:hasLiveSession:environment:)")
+            // `decide` routes every other state before this point. A Health bug must never crash Baros.
+            return AppleHealthWorkoutDecision(entry: entry, action: nil)
         }
     }
 
