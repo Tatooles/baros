@@ -123,7 +123,7 @@ if [ -n "$app" ]; then
     [ "$built_id" = "$bundle" ] && ok "bundle id $bundle" || fail "bundle id is '$built_id', expected $bundle"
     dd="$(cd "$app/../../../.." && pwd)"  # <dd>/Build/Products/<cfg>/Baros.app
     stamp_file="$dd/baros-verify-source.txt"
-    # build.sh records which checkout it built; a "before" build comes from base-worktree.sh's.
+    # build.sh records which checkout it built; a "before" build comes from scripts/pr-evidence/base-worktree.sh's.
     src="$(cat "$dd/baros-verify-checkout.txt" 2>/dev/null || echo "$repo")"
     [ "$src" = "$repo" ] && side="the checkout" || side="its source checkout $src"
     if [ -f "$stamp_file" ]; then

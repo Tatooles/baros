@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the Debug Baros app for the iOS Simulator and record which source it came from.
 # Usage: build.sh <derived-data-dir> [<checkout>]
-#   <checkout> defaults to this script's checkout; pass base-worktree.sh's path for a "before" build.
+#   <checkout> defaults to this script's checkout; pass scripts/pr-evidence/base-worktree.sh's path for a "before" build.
 # Use an absolute path in your scratchpad, or <worktree>/DerivedData/baros-verify (git-ignored).
 # stdout is only the .app path; the xcodebuild log goes to <derived-data-dir>/baros-verify-build.log.
 # Debug is required: the --uitest-* launch arguments the verify-baros skill relies on are

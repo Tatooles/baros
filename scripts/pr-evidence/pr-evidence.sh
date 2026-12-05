@@ -20,14 +20,14 @@ upload)
     [ "$(stat -f %z "$f")" -lt 10000000 ] || { echo "$f is over 10 MB; run prepare-video.sh or crop it" >&2; exit 2; }
   done
   work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-  printf '# %s\n\nPR evidence from the verify-baros skill.\n' "$title" >"$work/README.md"
+  printf '# %s\n\nBaros PR evidence. See .github/pull_request_evidence.md in the repo.\n' "$title" >"$work/README.md"
   # gh gist create takes text only; binaries go in through the gist's git repo.
   url="$(gh gist create --desc "$title" "$work/README.md")"  # secret unless --public
   id="${url##*/}"
   gh gist clone "$id" "$work/gist" -- --quiet
   for f in "$@"; do cp "$f" "$work/gist/$(basename "$f")"; done
   git -C "$work/gist" add -A
-  git -C "$work/gist" -c user.name=verify-baros -c user.email=verify-baros@users.noreply.github.com \
+  git -C "$work/gist" -c user.name=baros-pr-evidence -c user.email=baros-pr-evidence@users.noreply.github.com \
     commit --quiet -m "$title"
   git -C "$work/gist" push --quiet origin HEAD
   sha="$(git -C "$work/gist" rev-parse HEAD)"

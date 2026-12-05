@@ -34,6 +34,6 @@ Commands run (starting with `scripts/check-changed.sh`) and their results.
   - UI or visual changes: before/after screenshots (or screenshots of the new screen/state for new UI).
   - Motion, timing, gestures, navigation, or other interactions: a short screen recording showing the changed behavior.
   - Capture from the running app after the final relevant changes, and state the device/simulator, iOS version, and commit.
-  - Upload directly to GitHub and verify it renders in the PR. Never commit PR-only screenshots or recordings (including `.github/pr-assets/`).
+  - Attach it to the PR and check that it renders, following `.github/pull_request_evidence.md`. Never commit PR-only screenshots or recordings (including `.github/pr-assets/`).
   - Presentation files changed with no visible UI or interaction change: explain why here.
 -->

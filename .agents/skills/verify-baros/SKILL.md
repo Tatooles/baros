@@ -1,6 +1,6 @@
 ---
 name: verify-baros
-description: Drive the real Baros iPhone app on a pool iOS Simulator to prove a change works the way a user meets it, and capture screenshot and accessibility-tree evidence. Use when verifying a UI or behavior change in the running app, collecting PR before/after evidence, or reproducing a bug by hand, rather than writing or running XCTest.
+description: Drive the real Baros iPhone app on a pool iOS Simulator to prove a change works the way a user meets it, and capture screenshot and accessibility-tree evidence. Use when verifying a UI or behavior change in the running app, capturing screenshots or recordings from it, or reproducing a bug by hand, rather than writing or running XCTest.
 ---
 
 # Verify Baros
@@ -112,7 +112,10 @@ EVIDENCE=<scratchpad>/verify-baros/$(date +%Y%m%d-%H%M%S)-<feature>
 mkdir -p "$EVIDENCE"
 "$AD" screenshot "$EVIDENCE/01-<step>.png" --pixel-density 3
 "$AD" snapshot -i > "$EVIDENCE/01-<step>.ax.txt"
+"$AD" record start --scope device "$EVIDENCE/run.mp4" --hide-touches   # later: "$AD" record stop
 ```
+
+`--hide-touches` skips the tap markers, which can take `record stop` over a minute to draw.
 
 Proof standards:
 
@@ -120,12 +123,11 @@ Proof standards:
 - **Capture the action and the resulting state.** Save a screenshot and accessibility tree before the key action and after it, not only the final screen.
 - **Check side effects in a second view.** A saved workout must appear in History with the right set labels. A settings change must show on the screen that uses it. A deletion must leave History empty.
 - **Name what was faked.** `--uitest-force-signed-out-auth` and `--uitest-sync-owner` replace Clerk and Convex. Evidence gathered with them doesn't prove sign-in or real sync. Say so, and use a real account flow when that is the claim.
-- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result. PR evidence needs the device and version, and the screenshots go to GitHub, never into the repo.
+- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result. Screenshots and recordings never go into the repo. To attach them to a PR, including before/after captures, follow `.github/pull_request_evidence.md`.
 
-### PR evidence and variants
+### Light mode, text size, and iOS 26
 
-- **Packaging proof for a PR** (before/after screenshots, a screen recording, uploading them): read [references/pr-evidence.md](references/pr-evidence.md) after the change is verified.
-- **Light mode, other text sizes, or iOS 26:** read [references/variants.md](references/variants.md). Prefer the app's own appearance setting and one-launch flags, and put back any simulator-wide setting you change. Check iOS 26 only when the change has code that should behave differently there, or when the user asks.
+Read [references/variants.md](references/variants.md) when the change needs checking in one of these. Prefer the app's own appearance setting and one-launch flags, and put back any simulator-wide setting you change. Check iOS 26 only when the change has code that should behave differently there, or when the user asks.
 
 ## Cleanup
 
@@ -147,7 +149,7 @@ Don't erase the simulator or uninstall other apps, and don't kill `Simulator` or
 | `scripts/doctor.sh <udid> [<app-path>]` | Read-only readiness check. Without an app, it checks only whether the device is free. With one, run it after install. The exit code is the number of failures. |
 | `scripts/source-stamp.sh [<checkout>]` | Prints `<HEAD> <hash of uncommitted app changes>`. `build.sh` and `doctor.sh` use it to detect a stale build. |
 
-The PR-evidence scripts are listed in [references/pr-evidence.md](references/pr-evidence.md). Run any of them from the repo root or by absolute path. They locate the repo through git.
+`build.sh` takes a second checkout for a "before" build (see `.github/pull_request_evidence.md`). Run any of them from the repo root or by absolute path. They locate the repo through git.
 
 ## Keeping the map honest
 
