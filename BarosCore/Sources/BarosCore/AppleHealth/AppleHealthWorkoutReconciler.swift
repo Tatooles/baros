@@ -374,12 +374,15 @@ public final class AppleHealthWorkoutReconciler {
     /// What the Watch should do with its session, when it asks (after a relaunch, or from its End button).
     /// `nil` means keep recording. A workout the iPhone doesn't know is discarded.
     public func watchCommand(forStatusOf workoutID: UUID, token: UUID, isEndRequest: Bool) -> AppleHealthWatchCommand? {
-        guard var entry = ledger.entry(for: workoutID), entry.writer == .pairedDevice(token: token) else {
-            // A session for a workout or claim the iPhone doesn't know: it can never be saved.
-            return .discard(workoutID: workoutID, token: token)
-        }
-        if case let .awaitingPairedDevice(_, pending) = entry.state {
+        guard var entry = ledger.entry(for: workoutID) else { return .discard(workoutID: workoutID, token: token) }
+        switch entry.state {
+        case let .awaitingPairedDevice(claimToken, pending) where claimToken == token:
             return pending.watchCommand(workoutID: workoutID, token: token)
+        case let .pairedDeviceRecording(claimToken, _) where claimToken == token:
+            break
+        default:
+            // A claim the iPhone doesn't know or has given up on: its session can never be saved.
+            return .discard(workoutID: workoutID, token: token)
         }
         let isActive = (try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID]))?
             .first { $0.workoutID == workoutID }?.status == .active
