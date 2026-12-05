@@ -44,6 +44,6 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Workout history](./workout-history.md) | Workout list, detail, exercise mode, edit a completed workout | Not yet. IDs come from the passing `BarosUITests` |
 | [Templates](./templates.md) | Create a template, start from it, save a workout as one | Not yet. IDs come from the passing `BarosUITests` |
 | [Settings and preferences](./settings.md) | Weight unit, RPE toggle, appearance, environment badge | Not yet. IDs come from the passing `BarosUITests` |
-| [Delete local data](./delete-local-data.md) | Signed-out local reset, a data-safety flow | Not yet. IDs come from the passing `BarosUITests` |
+| [Delete local data](./delete-local-data.md) | Signed-out local reset, a data-safety flow | 2026-12-05 (`reset-confirm-gate`, `reset-success`), iPhone 17 (iOS 27 slot 1), iOS 27.2 |
 
 When you first drive a "Not yet" recipe, fix whatever it gets wrong and fill in the date and device.

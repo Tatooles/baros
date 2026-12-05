@@ -16,13 +16,24 @@ A signed-out user can erase every workout stored on the iPhone from Settings →
 
 Preconditions:
 
-- A baseline launch, which includes `--uitest-in-memory-store`, plus `--launch-args=--uitest-seed-completed-bench-workout --launch-args="Reset Check"`, so there is history to erase. Never add `--uitest-reset-persistent-store`.
-- For `reset-failure`, also add `--launch-args=--uitest-fail-local-reset-once`.
+- Launch with exactly this command, so the in-memory store is fixed in place. Never add `--uitest-reset-persistent-store`:
 
-- **See the data first.** Run `"$AD" press 'role=button label=History' -s "Tab Bar"` and `"$AD" wait id=WorkoutHistoryButton-0 5000`. Confirm that its label contains `Reset Check`, then capture the list. If it doesn't, stop: you aren't on the seeded in-memory store.
+  ```sh
+  "$AD" open com.kevintatooles.LiftingLog.dev --relaunch \
+    --launch-args=--uitest-in-memory-store --launch-args=--uitest-force-signed-out-auth \
+    --launch-args=--uitest-skip-first-run-experience --launch-args=--uitest-reset-app-appearance \
+    --launch-args=--uitest-reset-exercise-picker-sort --launch-args=--uitest-reset-home-ring-period \
+    --launch-args=--uitest-reset-signed-out-reminder --launch-args=--uitest-enable-rpe \
+    --launch-args=--uitest-seed-completed-bench-workout --launch-args="Reset Check"
+  ```
+
+  Then `"$AD" wait id=HomeTitle 15000` must pass before you continue.
+- For `reset-failure`, also add `--launch-args=--uitest-fail-local-reset-once` to that command.
+
+- **See the data first.** Run `"$AD" press 'role=button label=History' -s "Tab Bar"` and `"$AD" wait id=WorkoutHistoryButton-0 5000`. Confirm that its label contains `Reset Check`, then capture the list. That proves the seed ran. Only the launch command above proves the store is in memory, because the seed also writes to the saved store when the in-memory flag is missing.
 - **Open the flow.** Run `"$AD" press 'role=button label=Settings' -s "Tab Bar"`, then `"$AD" scroll down --settle` until `id=SettingsDeleteLocalDataRow` is visible. `SettingsDeleteAccountRow` is absent while signed out. Run `"$AD" press id=SettingsDeleteLocalDataRow` and `"$AD" wait id=DeleteDataConfirmationField 5000`. The row itself is also labeled `Delete Local Data`, so waiting on that text proves nothing.
 - **Confirmation gate.** `"$AD" get attrs id=DeleteDataConfirmButton` shows it disabled. Run `"$AD" fill id=DeleteDataConfirmationField "DELETE"`, and the button becomes enabled.
-- **Delete.** Run `"$AD" press id=DeleteDataConfirmButton`. For `reset-success`, Settings returns with the `Settings` tab selected. Then `"$AD" press 'role=button label=History' -s "Tab Bar"` shows the empty state, and `WorkoutHistoryButton-0` is absent (`wait absent id=WorkoutHistoryButton-0 5000`).
+- **Delete.** Run `"$AD" press id=DeleteDataConfirmButton`. The reset runs asynchronously. For `reset-success`, `"$AD" wait absent id=DeleteDataConfirmButton 5000` and `"$AD" wait id=SettingsEnvironmentBadge 5000` pass, with the `Settings` tab selected. Then `"$AD" press 'role=button label=History' -s "Tab Bar"` shows the empty state, and `WorkoutHistoryButton-0` is absent (`wait absent id=WorkoutHistoryButton-0 5000`).
 - **Failure path.** With `--uitest-fail-local-reset-once`, run `"$AD" wait id=DeleteDataErrorMessage 5000`. Go back, and History still lists `WorkoutHistoryButton-0`. Retry the delete, and it succeeds.
 - **Proof.** Capture History before, the confirmation screen with the button disabled and then enabled, Settings after, and History after.
 

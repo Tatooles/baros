@@ -22,8 +22,10 @@ Start with [features/README.md](features/README.md): it indexes the feature reci
 1. **Build** the Debug app. A cold build takes several minutes, and a warm rebuild about 20 seconds. The script's stdout is only the `.app` path, and it exits non-zero on failure. Replace the path with your own absolute scratchpad path:
 
    ```sh
-   APP="$(.agents/skills/verify-baros/scripts/build.sh "/abs/path/to/scratchpad/baros-dd")" || echo "build failed"
+   APP="$(.agents/skills/verify-baros/scripts/build.sh "/abs/path/to/scratchpad/baros-dd")" || exit 1
    ```
+
+   On failure, stop and read the last lines it printed, or `<derived-data>/baros-verify-build.log`. Never continue with an empty `$APP`.
 
    Debug matters: the `--uitest-*` flags are compiled out of Release. Use the script, not the README's generic simulator build. That command builds x86_64 too and fails to link, because the ConvexMobile xcframework has no x86_64 simulator slice. The script builds only the host architecture.
 
@@ -70,7 +72,7 @@ Run this after Launch step 3 (install) and before driving, and again whenever an
 .agents/skills/verify-baros/scripts/doctor.sh <pool-udid> "$APP"
 ```
 
-It checks that the device is a booted iOS pool device, prints its recorded lease, and confirms the build is a Debug simulator build of `com.kevintatooles.LiftingLog.dev`. It also checks that the build matches the current checkout (`build.sh` saves a source stamp) and that the installed `Baros`, `Baros.debug.dylib`, and `Info.plist` match the build. Any `FAIL` line names the fix. Don't drive an app the doctor fails on: a stale install proves the old code.
+It checks that the device is a booted iOS pool device, prints its recorded lease, and confirms the build is a Debug simulator build of `com.kevintatooles.LiftingLog.dev`. It also checks that the build matches the current checkout (`build.sh` saves a source stamp) and that every file in the installed bundle matches the build, including `Baros.debug.dylib`, where Debug code lives. Any `FAIL` line names the fix. Don't drive an app the doctor fails on: a stale install proves the old code.
 
 ## Drive
 
