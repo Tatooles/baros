@@ -1,7 +1,8 @@
 import Foundation
 
 /// The Watch's answers to recent commands, by claim, so a repeated command gets the same answer and a
-/// claim for a workout already answered is refused. Keeps the 20 most recently answered claims.
+/// claim for a workout already answered is refused. Keeps 20 claims and forgets the one first answered
+/// longest ago; answering a claim again doesn't move it.
 public struct WatchOutcomeMemory: Codable, Equatable, Sendable {
     static let capacity = 20
 

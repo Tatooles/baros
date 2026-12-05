@@ -34,6 +34,9 @@ final class WatchWorkoutManager {
     @ObservationIgnored private let health = WatchHealthSession()
     @ObservationIgnored private let messaging = WatchMessaging()
     @ObservationIgnored private var timers: [WatchWorkoutTimer: Task<Void, Never>] = [:]
+    /// The start or recovery running now. Both wait on HealthKit, so they run one at a time: otherwise
+    /// one could act on a phase the other changed while it waited, and lose a claimed workout.
+    @ObservationIgnored private var lifecycle: Task<Void, Never>?
 
     private init() {
         let store = WatchWorkoutStore()
@@ -57,7 +60,10 @@ final class WatchWorkoutManager {
     /// Launched by the iPhone with `startWatchApp`. Starts the session and mirroring, then tells the iPhone
     /// it's ready for a claim.
     func start(configuration: HKWorkoutConfiguration) async {
-        let attemptedAt = Date.now
+        await afterLifecycle { await self.startNow(configuration: configuration, attemptedAt: .now) }
+    }
+
+    private func startNow(configuration: HKWorkoutConfiguration, attemptedAt: Date) async {
         WatchDiagnostics.log("launch: start, phase \(phase), build \(Self.buildStamp), reachable \(messaging.isReachable)")
         uiTestRecording = nil
         // A session that's saving or setting up gets a moment to finish first.
@@ -85,6 +91,10 @@ final class WatchWorkoutManager {
 
     /// After a crash or relaunch (`handleActiveWorkoutRecovery`): reattach, re-mirror, and ask the iPhone.
     func recover() async {
+        await afterLifecycle { await self.recoverNow() }
+    }
+
+    private func recoverNow() async {
         uiTestRecording = nil
         guard state.phase == .idle else {
             dispatch(.recoverySkipped)
@@ -107,6 +117,16 @@ final class WatchWorkoutManager {
         dispatch(.endTapped(at: .now))
     }
 
+    private func afterLifecycle(_ work: @escaping @MainActor () async -> Void) async {
+        let previous = lifecycle
+        let current = Task {
+            await previous?.value
+            await work()
+        }
+        lifecycle = current
+        await current.value
+    }
+
     private func dispatch(_ event: WatchWorkoutEvent) {
         for effect in state.handle(event) {
             perform(effect)
@@ -120,8 +140,9 @@ final class WatchWorkoutManager {
             Task { dispatch(.setUpFinished(sessionID: sessionID, succeeded: await setUp.value)) }
         case let .finish(claim, endedAt):
             Task {
-                guard let outcome = await health.finish(at: endedAt) else { return }
-                dispatch(.sessionFinished(claim, outcome))
+                // `nil` means no session was left to save, so nothing was saved. Reporting it still moves the
+                // state out of `.ending`; otherwise the Watch would refuse every later launch.
+                dispatch(.sessionFinished(claim, await health.finish(at: endedAt) ?? .failed))
             }
         case .discardSession:
             health.discard()
