@@ -16,7 +16,7 @@ A signed-out user can erase every workout stored on the iPhone from Settings →
 
 Preconditions:
 
-- Launch with exactly this command, so the in-memory store is fixed in place. Never add `--uitest-reset-persistent-store`:
+- Launch with this command, so the in-memory store is fixed in place. The only flag you may add is the `reset-failure` flag below. Never add `--uitest-reset-persistent-store`:
 
   ```sh
   "$AD" open com.kevintatooles.LiftingLog.dev --relaunch \
@@ -24,10 +24,10 @@ Preconditions:
     --launch-args=--uitest-skip-first-run-experience --launch-args=--uitest-reset-app-appearance \
     --launch-args=--uitest-reset-exercise-picker-sort --launch-args=--uitest-reset-home-ring-period \
     --launch-args=--uitest-reset-signed-out-reminder --launch-args=--uitest-enable-rpe \
-    --launch-args=--uitest-seed-completed-bench-workout --launch-args="Reset Check"
+    --launch-args=--uitest-seed-completed-bench-workout --launch-args="Reset Check" || exit 1
   ```
 
-  Then `"$AD" wait id=HomeTitle 15000` must pass before you continue.
+  If `open` fails, stop: an earlier launch on the saved store may still be on screen. Then `"$AD" wait id=HomeTitle 15000` must pass before you continue.
 - For `reset-failure`, also add `--launch-args=--uitest-fail-local-reset-once` to that command.
 
 - **See the data first.** Run `"$AD" press 'role=button label=History' -s "Tab Bar"` and `"$AD" wait id=WorkoutHistoryButton-0 5000`. Confirm that its label contains `Reset Check`, then capture the list. That proves the seed ran. Only the launch command above proves the store is in memory, because the seed also writes to the saved store when the in-memory flag is missing.

@@ -25,7 +25,7 @@ Start with [features/README.md](features/README.md): it indexes the feature reci
    APP="$(.agents/skills/verify-baros/scripts/build.sh "/abs/path/to/scratchpad/baros-dd")" || exit 1
    ```
 
-   On failure, stop and read the last lines it printed, or `<derived-data>/baros-verify-build.log`. Never continue with an empty `$APP`.
+   On failure, stop and read the last lines it printed, or `<derived-data>/baros-verify-build.log`. Never continue with an empty `$APP`. Agent tools often start a new shell for each command, so `$APP` and `$AD` don't carry over. Paste the literal paths into later commands: `<derived-data>/Build/Products/Debug-iphonesimulator/Baros.app`, and the `agentDevice.command` path from `device_open`.
 
    Debug matters: the `--uitest-*` flags are compiled out of Release. Use the script, not the README's generic simulator build. That command builds x86_64 too and fails to link, because the ConvexMobile xcframework has no x86_64 simulator slice. The script builds only the host architecture.
 
