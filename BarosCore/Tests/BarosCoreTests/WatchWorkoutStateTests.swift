@@ -535,3 +535,17 @@ final class WatchWorkoutStateTests: XCTestCase {
         return state
     }
 }
+
+private extension WatchWorkoutState {
+    init(
+        phase: Phase,
+        storedClaim: WatchClaim? = nil,
+        recovery: Recovery = .settled,
+        lastHeartRateSentAt: Date = .distantPast
+    ) {
+        self.init(storedClaim: storedClaim, outcomes: WatchOutcomeMemory())
+        self.phase = phase
+        self.recovery = recovery
+        self.lastHeartRateSentAt = lastHeartRateSentAt
+    }
+}

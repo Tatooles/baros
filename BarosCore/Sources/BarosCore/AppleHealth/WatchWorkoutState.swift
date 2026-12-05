@@ -2,13 +2,8 @@ import Foundation
 
 /// The iPhone's permission for the Watch to save one workout, and only on a `finish` naming `token`.
 public struct WatchClaim: Codable, Hashable, Sendable {
-    public let workoutID: UUID
-    public let token: UUID
-
-    public init(workoutID: UUID, token: UUID) {
-        self.workoutID = workoutID
-        self.token = token
-    }
+    let workoutID: UUID
+    let token: UUID
 }
 
 /// The Watch writer's decisions (ADR 0005, "Watch writer"). `handle(_:)` takes what happened and returns
@@ -24,8 +19,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
         public let id: UUID
         /// What the screen counts from. While waiting for a claim it's the session's own start, which
         /// `abandonLaunch` also checks; the claim replaces it with the iPhone workout's start.
-        public var startDate: Date
-        public var heartRate: Int?
+        var startDate: Date
+        var heartRate: Int?
     }
 
     public enum Phase: Equatable, Sendable {
@@ -64,7 +59,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         }
     }
 
-    public enum Recovery: Equatable, Sendable {
+    enum Recovery: Equatable, Sendable {
         case settled
         /// A claim was kept across a relaunch and recovery hasn't said whether its session survived.
         /// Commands for it wait; the first one starts the recovery wait.
@@ -96,8 +91,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
 
     public internal(set) var phase: Phase = .idle
     /// The claim kept across relaunches, so a recovered session knows it may be saved.
-    public internal(set) var storedClaim: WatchClaim?
-    public internal(set) var recovery: Recovery = .settled
+    var storedClaim: WatchClaim?
+    var recovery: Recovery = .settled
     /// Commands that arrived while the session was setting up or recovery was pending, in arrival order.
     /// They're handled at the next flush (setup done, or recovery over), against whatever is current then.
     var heldCommands: [AppleHealthWatchCommand] = []
@@ -105,26 +100,10 @@ public struct WatchWorkoutState: Equatable, Sendable {
     var lastHeartRateSentAt = Date.distantPast
 
     /// A launch starts here: recovery is pending if a claim was kept.
-    public init(storedClaim: WatchClaim?, outcomes: WatchOutcomeMemory) {
+    init(storedClaim: WatchClaim?, outcomes: WatchOutcomeMemory) {
         self.storedClaim = storedClaim
         self.outcomes = outcomes
         recovery = storedClaim == nil ? .settled : .pending(isWaitArmed: false)
-    }
-
-    init(
-        phase: Phase,
-        storedClaim: WatchClaim? = nil,
-        recovery: Recovery = .settled,
-        heldCommands: [AppleHealthWatchCommand] = [],
-        outcomes: WatchOutcomeMemory = WatchOutcomeMemory(),
-        lastHeartRateSentAt: Date = .distantPast
-    ) {
-        self.phase = phase
-        self.storedClaim = storedClaim
-        self.recovery = recovery
-        self.heldCommands = heldCommands
-        self.outcomes = outcomes
-        self.lastHeartRateSentAt = lastHeartRateSentAt
     }
 
     public var screenPhase: ScreenPhase {

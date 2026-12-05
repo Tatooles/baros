@@ -13,8 +13,6 @@ public struct WatchOutcomeMemory: Codable, Equatable, Sendable {
     /// Oldest first.
     private var entries: [Entry] = []
 
-    public init() {}
-
     func outcome(for claim: WatchClaim) -> AppleHealthWatchOutcome? {
         entries.first { $0.claim == claim }?.outcome
     }
