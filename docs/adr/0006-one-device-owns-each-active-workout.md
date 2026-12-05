@@ -14,7 +14,10 @@ device is a device, not the Current Owner account.
   the owning device's state and sends it requests, such as "log this set" or
   "finish". The other device never saves the Active Workout itself.
 - **Ownership moves only by an explicit handoff.** Losing contact with the owning
-  device never moves ownership to the other device.
+  device never moves ownership to the other device. The old owning device records
+  durably that it gave up the workout before the new one changes it, so a restart
+  midway can't leave both devices writing. A Health claim outstanding at handoff
+  stays with the device that holds it.
 - **The owning device is the Apple Health writer.** It records the workout's
   Health copy under ADR 0005, unless it hands that one write to the other device
   by claim, as 1.6 does. The Health ledger names writers by role,
