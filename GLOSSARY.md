@@ -65,3 +65,11 @@ _Avoid_: Unsaved data, offline data, sync failure
 **Pseudonymous Current Owner ID**:
 A stable one-way code that lets Baros count distinct Current Owners in diagnostics without sending a raw account identifier, name, or email address. It is cleared when the Current Owner changes or signs out.
 _Avoid_: User ID, owner token, account ID
+
+**Connected Assistant**:
+A third-party AI chat app, such as ChatGPT or Claude, that a person has linked to their Baros account so it can read their training data and add new items, such as templates. It is outside Baros; any assistant built into Baros is a different thing.
+_Avoid_: AI assistant, connector, connected app, MCP client
+
+**Assistant Connection**:
+One person's approved link between their Baros account and one Connected Assistant. It always acts as exactly one Current Owner, fixed when the person approves it, and ends when they disconnect it or delete their account.
+_Avoid_: Connector, integration, grant, OAuth token
