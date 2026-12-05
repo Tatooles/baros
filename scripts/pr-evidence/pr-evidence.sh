@@ -8,7 +8,7 @@
 #
 # Gists are flat, so files with the same name in different folders collide: name them
 # before-<step>.png / after-<step>.png first. Images and GIFs render inline from a gist; an MP4
-# shows as a link, so pair it with a GIF from prepare-video.sh.
+# shows as a link, so pair it with a GIF from video-to-gif.swift.
 set -euo pipefail
 cmd="${1:-}"; shift || true
 case "$cmd" in
@@ -17,7 +17,6 @@ upload)
   [ $# -gt 0 ] || { echo "no files to upload" >&2; exit 2; }
   for f in "$@"; do
     [ -f "$f" ] || { echo "missing $f" >&2; exit 2; }
-    [ "$(stat -f %z "$f")" -lt 10000000 ] || { echo "$f is over 10 MB; run prepare-video.sh or crop it" >&2; exit 2; }
   done
   work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
   printf '# %s\n\nBaros PR evidence. See .github/pull_request_evidence.md in the repo.\n' "$title" >"$work/README.md"

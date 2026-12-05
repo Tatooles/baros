@@ -1,7 +1,5 @@
 # Appearance, text size, and the minimum-OS device
 
-Read this only when the change needs checking in light mode, at a different text size, or on iOS 26. The baseline launch in [../SKILL.md](../SKILL.md) covers everything else.
-
 ## Appearance and text size
 
 Pool simulators are shared, so change the app before the simulator. Use these in order:
@@ -20,9 +18,9 @@ The pool's normal values are text size `large` and appearance `light`. If the do
 
 ## The iOS 26 device
 
-Baros's deployment target is iOS 26, and the pool's iPhone 17 Pro (iOS 26 minimum), `51E510C9-BCF0-4DF4-B137-C6C492802064`, covers it. This isn't part of every check. Do it only when the change has code that behaves differently on iOS 26, such as an `if #available` branch or an API that's new in iOS 27, or when the user asks.
+Baros's deployment target is iOS 26, and the pool's iPhone 17 Pro (iOS 26 minimum), `51E510C9-BCF0-4DF4-B137-C6C492802064`, runs it. Check iOS 26 only when the change has code that behaves differently there, such as an `if #available` branch or an API that's new in iOS 27, or when the user asks.
 
-The same build runs on both runtimes, so there's no second build:
+Use the same build on both runtimes:
 
 1. Release your iOS 27 slot first, following Cleanup, because a session gets one device at a time. Then run `doctor.sh 51E510C9-BCF0-4DF4-B137-C6C492802064` and `device_open` it.
 2. Install the same `$APP`, and run the doctor with the app.

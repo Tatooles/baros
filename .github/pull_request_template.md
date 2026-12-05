@@ -30,5 +30,5 @@ Keep these `##` headings in order, delete each comment once filled, and drop emp
 Commands run (starting with `scripts/check-changed.sh`) and their results.
 - Bug fixes: how it reproduces on main, and the test that fails without the fix.
 - High-risk areas (stored data/sync, account/reset/recovery, Convex): include the proof listed in AGENTS.md → "High-risk changes".
-- UI, visual, or interaction changes: add the screenshots or recording that `.github/pull_request_evidence.md` asks for. If presentation files changed with nothing visible, explain why here.
+- UI, visual, or interaction changes: add the screenshots or recording that `.github/pull_request_evidence.md` asks for.
 -->

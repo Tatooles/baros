@@ -1,6 +1,6 @@
 #!/usr/bin/env swift
-// Turn a screen recording into a looping GIF with AVFoundation and ImageIO, which ship with
-// macOS. This Mac has no ffmpeg, so prepare-video.sh calls this instead.
+// Turn a screen recording into a looping GIF, so it plays inline in a PR. Uses only
+// AVFoundation and ImageIO, which ship with macOS.
 // Usage: video-to-gif.swift <in.mp4> <out.gif> [fps=5] [width=360]
 import AVFoundation
 import Foundation

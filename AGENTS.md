@@ -52,7 +52,7 @@ A full `BarosUITests` run takes about two hours in CI, so the suite covers only 
 - Flag logic tested through `BarosUITests` or hosted `BarosTests` that `BarosCore` could test, and new UI tests outside the list in "UI tests".
 - Flag new tests that repeat a case an existing test covers, or check what the types already guarantee.
 - Flag each new `allow-sleep:` or `allow-skip:` whose reason doesn't hold up.
-- Flag a visible UI change without before/after screenshots, and a no-visual-impact claim in `## Verification` that the diff contradicts.
+- Flag a visible UI change without the evidence `.github/pull_request_evidence.md` asks for, and a no-visual-impact claim in `## Verification` that the diff contradicts.
 
 ## Simulator storage
 

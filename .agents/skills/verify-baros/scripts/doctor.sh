@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Read-only: is this simulator + build worth driving? Changes nothing, including lease state.
 # Usage: doctor.sh <simulator-udid> [<path-to-Baros.app>]
-#   Without an app path it checks only whether the device is free: pool membership, the Claude
-#   or Codex lease, and the agent-device claim. Run it that way before device_open to pick a slot.
+#   Without an app path it checks only whether the device is free. Run it that way before device_open.
 #   With an app path, run it after installing the build (SKILL.md -> Launch step 3).
 # Exit 0 when every check passes; each failing check prints FAIL with what to do.
 set -uo pipefail
@@ -15,7 +14,10 @@ fails=0
 ok()   { echo "ok    $*"; }
 info() { echo "info  $*"; }
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
-count_fails() { echo "$1"; fails=$((fails + $(grep -c '^FAIL' <<<"$1"))); }
+done_checks() {
+  [ "$fails" -eq 0 ] && echo "doctor: ready" || echo "doctor: $fails check(s) failed"
+  exit "$fails"
+}
 
 pool="$HOME/.claude/simulator-pool.json"
 if [ -f "$pool" ]; then
@@ -38,7 +40,7 @@ elif [[ "$sim_runtime" != iOS-* ]]; then
   fail "$sim_name runs $sim_runtime; Baros needs an iOS pool device"
 elif [ "$sim_state" = Booted ]; then
   ok "simulator booted: $sim_name ($sim_runtime)"
-  # Shared, device-wide settings. The pool's normal values are light and large; restore any you change.
+  # Shared, device-wide settings. The pool's normal values are light and large.
   info "simulator appearance $(xcrun simctl ui "$udid" appearance 2>/dev/null || echo unknown), text size $(xcrun simctl ui "$udid" content_size 2>/dev/null || echo unknown)"
 elif [ -n "$app" ]; then
   fail "$sim_name is $sim_state; open it with device_open"
@@ -48,11 +50,12 @@ fi
 
 # Raw guard state, read without running the guard (its `status` command reaps idle leases).
 # The lease is ours when its pid is one of this script's ancestors: the agent that ran it.
+# Each Python check prints its lines and exits with its failure count.
 lease_file="$HOME/.claude/simulator-pool-state.json"
 if [ -f "$lease_file" ]; then
   ancestors=""; p=$$
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do ancestors="$ancestors $p"; p="$(ps -o ppid= -p "$p" | tr -d ' ')"; done
-  count_fails "$(python3 -c '
+  python3 -c '
 import json, os, sys
 lease = json.load(open(sys.argv[1])).get("leases", {}).get(sys.argv[2])
 ancestors = sys.argv[3].split()
@@ -72,7 +75,9 @@ elif not alive:
     print("info  lease by %s, whose process %s is gone; the guard reaps it on the next simulator call" % (session, pid))
 else:
     print("FAIL  leased by session %s (pid %s); pick a free pool slot or wait. Never install over its app." % (session, pid))
-' "$lease_file" "$udid" "$ancestors")"
+    sys.exit(1)
+' "$lease_file" "$udid" "$ancestors"
+  fails=$((fails + $?))
 fi
 
 # agent-device keeps its own claim per device, separate from the lease above. T3's long-lived
@@ -82,7 +87,8 @@ fi
 # agent-device's entry point directly.
 agd="${AGENT_DEVICE_JS:-$(ls -d "$HOME"/.t3/tools/agent-device/*/node_modules/agent-device/bin/agent-device.mjs 2>/dev/null | sort -V | tail -1)}"
 if [ -n "$agd" ] && [ -f "$agd" ] && command -v node >/dev/null; then
-  count_fails "$(node "$agd" device status --platform ios --udid "$udid" --json 2>/dev/null | python3 -c '
+  claims_json="$(node "$agd" device status --platform ios --udid "$udid" --json 2>/dev/null)"
+  python3 -c '
 import json, os, sys, time
 udid, repo = sys.argv[1], os.path.realpath(sys.argv[2])
 try:
@@ -93,6 +99,7 @@ except Exception:
 claims = [c for c in claims if c.get("deviceKey", "").upper().endswith(udid)]
 if not claims:
     print("ok    no agent-device session claims this device")
+failed = 0
 for c in claims:
     o = c.get("owner", {})
     session, ws, kind = o.get("session", "?"), o.get("workspace") or "", c.get("classification", "?")
@@ -102,63 +109,66 @@ for c in claims:
         idle = ", last command %d min ago" % ((time.time() - os.path.getmtime(events)) // 60)
     gone = "" if not ws or os.path.isdir(ws) else " (that worktree no longer exists)"
     who = "agent-device session %s from %s%s%s" % (session, ws or "an unknown workspace", gone, idle)
-    if ws and os.path.realpath(ws) == repo:
-        print("ok    claimed by this checkout: " + who)
-    elif kind == "stale":
+    if kind == "stale":
         print("info  stale claim (its owner process is gone) by " + who + "; agent-device reclaims it on the next open")
+    elif ws and os.path.realpath(ws) == repo:
+        # Another thread in this worktree has its own session, so a matching worktree does not prove the claim is yours.
+        print("info  claimed (%s) by session %s from this checkout%s. If device_open gave you another session, open fails with DEVICE_IN_USE." % (kind, session, idle))
     else:
         print("FAIL  claimed (%s) by %s; open fails with DEVICE_IN_USE. Pick another pool slot or wait with open --wait <ms>. Never close or release it." % (kind, who))
-' "$udid" "$repo")"
+        failed += 1
+sys.exit(failed)
+' "$udid" "$repo" <<<"$claims_json"
+  fails=$((fails + $?))
 else
   info "agent-device not found; can't check its device claims"
 fi
 
-if [ -n "$app" ]; then
-  if [ -d "$app" ]; then
-    case "$app" in
-      */Debug-iphonesimulator/*) ok "build is Debug for the simulator: $app";;
-      *) fail "$app is not a Debug-iphonesimulator build; the --uitest-* flags only exist in Debug";;
-    esac
-    built_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" 2>/dev/null)"
-    [ "$built_id" = "$bundle" ] && ok "bundle id $bundle" || fail "bundle id is '$built_id', expected $bundle"
-    dd="$(cd "$app/../../../.." && pwd)"  # <dd>/Build/Products/<cfg>/Baros.app
-    stamp_file="$dd/baros-verify-source.txt"
-    # build.sh records which checkout it built; a "before" build comes from scripts/pr-evidence/base-worktree.sh's.
-    src="$(cat "$dd/baros-verify-checkout.txt" 2>/dev/null || echo "$repo")"
-    [ "$src" = "$repo" ] && side="the checkout" || side="its source checkout $src"
-    if [ -f "$stamp_file" ]; then
-      built="$(cat "$stamp_file")"
-      if ! now="$("$here/source-stamp.sh" "$src")"; then
-        fail "source-stamp.sh failed; can't tell whether the build is current"
-      elif [ "$built" = "$now" ]; then
-        ok "build matches $side ($now)"
-      else
-        fail "build is stale (built from '$built', $side is '$now'); rerun build.sh"
-      fi
+[ -n "$app" ] || done_checks
+
+if [ -d "$app" ]; then
+  case "$app" in
+    */Debug-iphonesimulator/*) ok "build is Debug for the simulator: $app";;
+    *) fail "$app is not a Debug-iphonesimulator build; the --uitest-* flags only exist in Debug";;
+  esac
+  built_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" 2>/dev/null)"
+  [ "$built_id" = "$bundle" ] && ok "bundle id $bundle" || fail "bundle id is '$built_id', expected $bundle"
+  dd="$(cd "$app/../../../.." && pwd)"  # <dd>/Build/Products/<cfg>/Baros.app
+  stamp_file="$dd/baros-verify-source.txt"
+  # build.sh records which checkout it built from, which can be another worktree.
+  src="$(cat "$dd/baros-verify-checkout.txt" 2>/dev/null || echo "$repo")"
+  [ "$src" = "$repo" ] && side="the checkout" || side="its source checkout $src"
+  if [ -f "$stamp_file" ]; then
+    built="$(cat "$stamp_file")"
+    if ! now="$("$here/source-stamp.sh" "$src")"; then
+      fail "source-stamp.sh failed; can't tell whether the build is current"
+    elif [ "$built" = "$now" ]; then
+      ok "build matches $side ($now)"
     else
-      fail "no source stamp beside the build; build with build.sh so staleness can be checked"
+      fail "build is stale (built from '$built', $side is '$now'); rerun build.sh"
     fi
   else
-    fail "no app at $app; run build.sh first"
+    fail "no source stamp beside the build; build with build.sh so staleness can be checked"
   fi
+else
+  fail "no app at $app; run build.sh first"
+fi
 
-  container="$(xcrun simctl get_app_container "$udid" "$bundle" app 2>/dev/null)"
-  if [ -z "$container" ]; then
-    fail "$bundle is not installed on $udid; install it with agent-device install"
-  elif [ -d "$app" ]; then
-    # Every file in the bundle: Debug code lives in Baros.debug.dylib, and assets and the
-    # Live Activity extension can change on their own.
-    manifest() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum); }
-    if ! built_manifest="$(manifest "$app")" || ! installed_manifest="$(manifest "$container")"; then
-      fail "couldn't read the built or installed bundle to compare them"
-    elif [ "$built_manifest" = "$installed_manifest" ]; then
-      ok "installed app is this build ($(printf '%s\n' "$built_manifest" | wc -l | tr -d ' ') files match)"
-    else
-      differ="$(diff <(printf '%s\n' "$built_manifest") <(printf '%s\n' "$installed_manifest") | sed -n 's/^[<>] [0-9a-f]*  //p' | sort -u | head -5 | tr '\n' ' ')"
-      fail "installed app differs from this build (e.g. $differ); reinstall with agent-device install"
-    fi
+container="$(xcrun simctl get_app_container "$udid" "$bundle" app 2>/dev/null)"
+if [ -z "$container" ]; then
+  fail "$bundle is not installed on $udid; install it with agent-device install"
+elif [ -d "$app" ]; then
+  # Every file in the bundle: Debug code lives in Baros.debug.dylib, and assets and the
+  # Live Activity extension can change on their own.
+  manifest() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum); }
+  if ! built_manifest="$(manifest "$app")" || ! installed_manifest="$(manifest "$container")"; then
+    fail "couldn't read the built or installed bundle to compare them"
+  elif [ "$built_manifest" = "$installed_manifest" ]; then
+    ok "installed app is this build ($(printf '%s\n' "$built_manifest" | wc -l | tr -d ' ') files match)"
+  else
+    differ="$(diff <(printf '%s\n' "$built_manifest") <(printf '%s\n' "$installed_manifest") | sed -n 's/^[<>] [0-9a-f]*  //p' | sort -u | head -5 | tr '\n' ' ')"
+    fail "installed app differs from this build (e.g. $differ); reinstall with agent-device install"
   fi
 fi
 
-[ "$fails" -eq 0 ] && echo "doctor: ready" || echo "doctor: $fails check(s) failed"
-exit "$fails"
+done_checks
