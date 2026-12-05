@@ -34,7 +34,7 @@ public final class WorkoutTemplate: Identifiable {
         self.deletedAt = deletedAt
     }
 
-    var isDeleted: Bool {
+    public var isDeleted: Bool {
         deletedAt != nil
     }
 
