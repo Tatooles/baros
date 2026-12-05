@@ -177,7 +177,7 @@ Then confirm the evidence renders:
 .agents/skills/verify-baros/scripts/pr-evidence.sh check <n>
 ```
 
-This reads the PR body as GitHub renders it and fetches every image through GitHub's image proxy. Any image that isn't a `200` image response fails.
+This reads the PR body as GitHub's Markdown renderer outputs it, so a broken tag or table drops its images. It then fetches every image the rendered body references. Any image that isn't a `200` image response fails.
 
 ### Appearance and text size
 

@@ -43,7 +43,7 @@ upload)
   ;;
 check)
   pr="${1:?usage: pr-evidence.sh check <pr-number>}"
-  # body_html is the body after GitHub's renderer: external images become camo proxy URLs.
+  # body_html is the body after GitHub's Markdown renderer, so a broken tag or table drops its images.
   html="$(gh api "repos/{owner}/{repo}/pulls/$pr" -H 'Accept: application/vnd.github.html+json' -q .body_html)"
   srcs="$(grep -oE '<img [^>]*src="[^"]+"' <<<"$html" | sed -E 's/.*src="([^"]+)"/\1/' || true)"
   [ -n "$srcs" ] || { echo "FAIL  PR #$pr has no rendered images"; exit 1; }
