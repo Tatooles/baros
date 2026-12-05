@@ -5,38 +5,17 @@ import Observation
 import WatchConnectivity
 
 /// The Watch writer (ADR 0005). It owns the primary workout session that the iPhone launches, mirrors
-/// it to the iPhone, and saves only on a `finish` that names the token from the iPhone's claim. Every
-/// other ending discards, so a lost or late message can never produce a Health copy.
+/// it to the iPhone, and saves only on a `finish` that names the token from the iPhone's claim.
+/// `WatchWorkoutState` makes every decision; this class feeds it HealthKit and WatchConnectivity
+/// callbacks and carries out the effects it returns.
 @MainActor
 @Observable
 final class WatchWorkoutManager: NSObject {
     static let shared = WatchWorkoutManager()
 
-    enum Phase: Equatable {
-        case idle
-        case waitingForClaim
-        case recording
-        case ending
-    }
-
-    private struct Claim: Codable {
-        let workoutID: UUID
-        let token: UUID
-    }
-
-    /// Without a claim by then, the session ends and discards (the iPhone has given up on the Watch).
-    private static let claimDeadline: TimeInterval = 45
-    private static let maximumSessionAge: TimeInterval = 6 * 60 * 60
-    /// After End, how long to wait for the iPhone's answer before discarding.
-    private static let endReplyTimeout: Duration = .seconds(10)
-    /// How long commands for a stored claim wait for crash recovery before being answered.
-    private static let recoveryWait: Duration = .seconds(15)
     private static let stopTimeout: Duration = .seconds(10)
     /// How long a new launch waits for the previous session to finish saving or closing.
     private static let previousSessionTimeout: Duration = .seconds(5)
-    /// Allows for clock differences between iPhone and Watch.
-    private static let clockTolerance: TimeInterval = 5
-    private static let claimKey = "Baros.Watch.claim"
     /// When this Watch build was made, to tell from the diagnostics whether the Watch app updated.
     private static let buildStamp: String = {
         guard let url = Bundle.main.executableURL,
@@ -44,39 +23,28 @@ final class WatchWorkoutManager: NSObject {
         else { return "unknown" }
         return date.formatted(.iso8601)
     }()
-    private static let outcomesKey = "Baros.Watch.recentOutcomes"
 
-    private(set) var phase: Phase = .idle
-    private(set) var startDate: Date?
-    private(set) var heartRate: Int?
+    private var state: WatchWorkoutState
+    /// Debug builds' `--uitest-watch-recording` screen, shown until something happens.
+    private var uiTestRecording: (startDate: Date, heartRate: Int)?
 
+    var phase: WatchWorkoutState.ScreenPhase { uiTestRecording == nil ? state.screenPhase : .recording }
+    var startDate: Date? { uiTestRecording?.startDate ?? state.startDate }
+    var heartRate: Int? { uiTestRecording?.heartRate ?? state.heartRate }
+
+    @ObservationIgnored private let store = WatchWorkoutStore()
     @ObservationIgnored private let healthStore = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
     /// The last session this app ended. HealthKit closes it asynchronously, and a new session started
     /// before it reaches `.ended` can fail to start or to mirror.
     @ObservationIgnored private var closingSession: HKWorkoutSession?
     @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
-    /// Identifies this session in the readiness handshake, so a claim can't land on another session.
-    @ObservationIgnored private var sessionID: UUID?
-    @ObservationIgnored private var sessionStartedAt: Date?
-    @ObservationIgnored private var readinessTask: Task<Void, Never>?
-    @ObservationIgnored private var claim: Claim?
-    /// The claim is bound, but `beginCollection` and the metadata aren't done yet.
-    @ObservationIgnored private var isSettingUp = false
-    /// A stored claim exists and recovery hasn't said whether its session survived.
-    @ObservationIgnored private var isAwaitingRecovery = false
-    /// Commands that arrived before the session could act on them.
-    @ObservationIgnored private var heldCommands: [AppleHealthWatchCommand] = []
     @ObservationIgnored private var isStopped = false
-    @ObservationIgnored private var deadlineTask: Task<Void, Never>?
-    @ObservationIgnored private var ageTask: Task<Void, Never>?
-    @ObservationIgnored private var endReplyTask: Task<Void, Never>?
-    @ObservationIgnored private var recoveryWaitTask: Task<Void, Never>?
-    @ObservationIgnored private var lastHeartRateSent = Date.distantPast
+    @ObservationIgnored private var timers: [WatchWorkoutTimer: Task<Void, Never>] = [:]
 
     override private init() {
+        state = store.loadState()
         super.init()
-        isAwaitingRecovery = storedClaim() != nil
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -85,9 +53,7 @@ final class WatchWorkoutManager: NSObject {
         // `--uitest-watch-recording` shows the recording screen with fixed values for screenshots,
         // since simulators can't run the paired iPhone and Watch together here.
         if ProcessInfo.processInfo.arguments.contains("--uitest-watch-recording") {
-            phase = .recording
-            startDate = .now.addingTimeInterval(-754)
-            heartRate = 132
+            uiTestRecording = (startDate: .now.addingTimeInterval(-754), heartRate: 132)
         }
         #endif
     }
@@ -99,85 +65,37 @@ final class WatchWorkoutManager: NSObject {
     func start(configuration: HKWorkoutConfiguration) async {
         let attemptedAt = Date.now
         WatchDiagnostics.log("launch: start, phase \(phase), build \(Self.buildStamp), reachable \(WCSession.default.isReachable)")
-        guard await makeRoomForNewSession() else {
-            WatchDiagnostics.log("launch: no room (claimed session running)")
-            // Still saving the previous workout: the iPhone records this one itself.
-            sendLaunchFailed(attemptedAt)
-            return
+        uiTestRecording = nil
+        // A session that's saving or setting up gets a moment to finish first.
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: Self.previousSessionTimeout)
+        while state.isSavingOrSettingUp, clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
         }
+        dispatch(.launchRequested(at: attemptedAt))
+        guard state.phase == .idle else { return } // A claimed session is still running.
+        while let closing = closingSession, closing.state != .ended, clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        closingSession = nil
         let session: HKWorkoutSession
         do {
             session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
         } catch {
             WatchDiagnostics.log("launch: session init failed: \(error)")
-            sendLaunchFailed(attemptedAt)
+            dispatch(.sessionStartFailed(attemptedAt: attemptedAt))
             return
         }
         let builder = session.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: configuration)
         let sessionID = UUID()
-        let sessionStartedAt = Date.now
-        adopt(session, builder, sessionID: sessionID)
-        self.sessionStartedAt = sessionStartedAt
+        let startedAt = Date.now
+        adopt(session, builder)
         session.prepare()
-        session.startActivity(with: sessionStartedAt)
-        // The workout screen shows now; the claim corrects the start to the iPhone workout's.
-        startDate = sessionStartedAt
-        phase = .waitingForClaim
-        // Deadlines are armed before any wait, so a slow mirror can't extend an unclaimed session.
-        deadlineTask = sessionTask(for: session, after: Self.claimDeadline) { manager in
-            guard manager.claim == nil else { return }
-            WatchDiagnostics.log("claim deadline passed: ending")
-            manager.discardSession(acknowledging: false)
-        }
-        armAgeLimit(for: session, startedAt: .now)
-        WatchDiagnostics.log("launch: session started \(sessionID.uuidString.prefix(8)), mirroring")
-        guard await startMirroring(session) else {
-            WatchDiagnostics.log("launch: mirroring failed twice")
-            if self.session === session {
-                discardSession(acknowledging: false)
-                sendLaunchFailed(attemptedAt)
-            }
-            return
-        }
-        guard self.session === session else { return }
-        WatchDiagnostics.log("launch: mirrored, announcing readiness")
-        announceReadiness(for: session, sessionID: sessionID, startedAt: sessionStartedAt)
-    }
-
-    /// Repeats readiness every second until a claim or a decline arrives. Data sent before the iPhone has
-    /// adopted the mirrored session is dropped without an error, so a single send can be lost.
-    private func announceReadiness(for session: HKWorkoutSession, sessionID: UUID, startedAt: Date) {
-        readinessTask?.cancel()
-        let message = WatchWorkoutMessage.readyForClaim(sessionID: sessionID, sessionStartedAt: startedAt)
-        readinessTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self, self.session === session, self.claim == nil, self.phase == .waitingForClaim else { return }
-                self.send(message)
-                self.sendNow(message)
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
-    }
-
-    /// Clears the way for a new launch: waits for a finishing session to save, replaces an unclaimed one
-    /// (it can never be saved), and lets HealthKit close the last session. False if a claimed session is
-    /// still running, which only a finish or discard from the iPhone may end.
-    private func makeRoomForNewSession() async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: Self.previousSessionTimeout)
-        while phase == .ending || isSettingUp, clock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        if session != nil {
-            guard claim == nil, !isSettingUp else { return false }
-            discardSession(acknowledging: false)
-        }
-        while let closing = closingSession, closing.state != .ended, clock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        closingSession = nil
-        return true
+        session.startActivity(with: startedAt)
+        dispatch(.sessionStarted(sessionID: sessionID, at: startedAt))
+        let isMirrored = await startMirroring(session)
+        dispatch(.mirroringFinished(sessionID: sessionID, succeeded: isMirrored, attemptedAt: attemptedAt))
     }
 
     /// Mirroring can fail briefly while the previous mirrored session tears down; one retry covers it.
@@ -195,192 +113,107 @@ final class WatchWorkoutManager: NSObject {
         return false
     }
 
-    /// Tells a waiting iPhone right away that this launch has no session, so it records the workout
-    /// itself instead of waiting out its timeout. Only useful immediately, so it isn't queued.
-    private func sendLaunchFailed(_ attemptedAt: Date) {
-        sendNow(.launchFailed(attemptedAt: attemptedAt))
-    }
-
-    /// WatchConnectivity `sendMessage`, for messages that matter only while the iPhone is reachable.
-    private func sendNow(_ message: WatchWorkoutMessage) {
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable,
-              let data = message.encoded() else { return }
-        WCSession.default.sendMessage([WatchWorkoutMessage.userInfoKey: data], replyHandler: nil, errorHandler: nil)
-    }
-
     /// After a crash or relaunch (`handleActiveWorkoutRecovery`): reattach, re-mirror, and ask the iPhone.
     func recover() async {
-        defer { finishAwaitingRecovery() }
-        guard session == nil else { return }
+        uiTestRecording = nil
+        guard state.phase == .idle else {
+            dispatch(.recoverySkipped)
+            return
+        }
         guard let session = try? await healthStore.recoverActiveWorkoutSession() else {
-            UserDefaults.standard.removeObject(forKey: Self.claimKey)
+            dispatch(.nothingRecovered)
             return
         }
         let builder = session.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: session.workoutConfiguration)
-        adopt(session, builder, sessionID: UUID())
+        adopt(session, builder)
         isStopped = session.state == .stopped
-        guard let claim = storedClaim() else {
-            // Never claimed, so it can never be saved.
-            discardSession(acknowledging: false)
-            return
-        }
-        self.claim = claim
-        let startedAt = builder.startDate ?? .now
-        startDate = startedAt
-        phase = .recording
-        armAgeLimit(for: session, startedAt: startedAt)
+        let sessionID = UUID()
+        dispatch(.sessionRecovered(sessionID: sessionID, startedAt: builder.startDate, at: .now))
+        guard state.phase.session?.id == sessionID else { return } // Never claimed, so it was discarded.
         try? await session.startMirroringToCompanionDevice()
-        guard self.session === session else { return }
-        send(.statusRequest(workoutID: claim.workoutID, token: claim.token, isEndRequest: false))
+        dispatch(.recoveredSessionMirrored(sessionID: sessionID))
     }
 
-    /// The End button. The iPhone decides finish or discard; without an answer, nothing is saved.
+    /// The End button.
     func endFromWatch() {
-        // Setting up or already saving: End has nothing to do (a confirmation may still be on screen).
-        guard !isSettingUp, phase != .ending else { return }
-        guard let claim, phase == .recording, let session else {
-            let wasWaitingForClaim = phase == .waitingForClaim
-            discardSession(acknowledging: false)
-            // Ended before the iPhone claimed it: the iPhone records the workout itself.
-            if wasWaitingForClaim { sendLaunchFailed(.now) }
-            return
-        }
-        send(.statusRequest(workoutID: claim.workoutID, token: claim.token, isEndRequest: true))
-        endReplyTask?.cancel()
-        endReplyTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.endReplyTimeout)
-            guard !Task.isCancelled, let self, self.session === session, phase == .recording else { return }
-            discardSession(acknowledging: true)
+        uiTestRecording = nil
+        dispatch(.endTapped(at: .now))
+    }
+
+    // MARK: Effects
+
+    private func dispatch(_ event: WatchWorkoutEvent) {
+        for effect in state.handle(event) {
+            perform(effect)
         }
     }
 
-    // MARK: Messages
-
-    private func receive(_ data: Data) {
-        do {
-            receive(try WatchWorkoutMessage(data: data))
-        } catch .unsupportedVersion(let version) {
-            WatchDiagnostics.log("message ignored: unsupported version \(version)")
-        } catch {}
-    }
-
-    func receive(_ message: WatchWorkoutMessage) {
-        switch message {
-        case let .claim(workoutID, startedAt, token, syncVersion, claimSessionID):
-            // Bind synchronously, so a finish in the same batch sees the claim.
-            // A claim for a workout this Watch already answered (a discard or finish that arrived first, over
-            // another channel) is never bound: nothing would ever end that recording.
-            guard
-                phase == .waitingForClaim, claim == nil, claimSessionID == sessionID, let session, let builder,
-                recentOutcome(workoutID, token) == nil
-            else {
-                WatchDiagnostics.log("claim ignored: phase \(phase), claimed \(claim != nil), session match \(claimSessionID == sessionID)")
-                return
+    private func perform(_ effect: WatchWorkoutEffect) {
+        switch effect {
+        case let .setUp(sessionID, startedAt, workoutID, syncVersion):
+            guard let builder else { return }
+            Task {
+                let succeeded = await Self.setUp(builder, startedAt: startedAt, workoutID: workoutID, syncVersion: syncVersion)
+                dispatch(.setUpFinished(sessionID: sessionID, succeeded: succeeded))
             }
-            WatchDiagnostics.log("claim received")
-            deadlineTask?.cancel()
-            let claim = Claim(workoutID: workoutID, token: token)
-            self.claim = claim
-            storeClaim(claim)
-            isSettingUp = true
-            phase = .recording
-            startDate = startedAt
-            Task { await setUp(session, builder, startedAt: startedAt, workoutID: workoutID, syncVersion: syncVersion) }
-        case let .command(command):
-            let isFinish = if case .finish = command { true } else { false }
-            WatchDiagnostics.log("\(isFinish ? "finish" : "discard") received")
-            handleTerminal(command)
-        case let .declineClaim(declinedSessionID):
-            // The iPhone isn't waiting for this session (for example, its launch timed out).
-            guard declinedSessionID == sessionID, claim == nil else { return }
-            WatchDiagnostics.log("declined by iPhone: ending")
-            discardSession(acknowledging: false)
-        case let .abandonLaunch(requestedAt, abandonedAt):
-            // The iPhone gave up on this launch before hearing from this session, and records it itself.
-            guard
-                claim == nil, phase == .waitingForClaim, let sessionStartedAt,
-                sessionStartedAt >= requestedAt.addingTimeInterval(-Self.clockTolerance),
-                sessionStartedAt <= abandonedAt
-            else {
-                WatchDiagnostics.log("abandonLaunch ignored: phase \(phase), claimed \(claim != nil)")
-                return
+        case let .finish(claim, endedAt):
+            Task {
+                guard let outcome = await finish(at: endedAt) else { return }
+                dispatch(.sessionFinished(claim, outcome))
             }
-            WatchDiagnostics.log("abandonLaunch: ending")
-            discardSession(acknowledging: false)
-        case let .continueRecording(workoutID):
-            guard claim?.workoutID == workoutID else { return }
-            endReplyTask?.cancel()
-        case .acknowledged, .statusRequest, .heartRate, .readyForClaim, .launchFailed:
-            break // Watch → iPhone only.
+        case .discardSession:
+            discardSession()
+        case let .send(message):
+            send(message)
+        case let .sendNow(message):
+            sendNow(message)
+        case let .storeClaim(claim):
+            store.store(claim)
+        case .clearStoredClaim:
+            store.store(nil as WatchClaim?)
+        case .rememberOutcome:
+            store.store(state.outcomes)
+        case let .armTimer(timer, delay):
+            timers[timer]?.cancel()
+            timers[timer] = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self else { return }
+                timers[timer] = nil
+                dispatch(.timerFired(timer))
+            }
+        case let .cancelTimers(cancelled):
+            for timer in cancelled {
+                timers.removeValue(forKey: timer)?.cancel()
+            }
+        case let .log(line):
+            WatchDiagnostics.log(line)
         }
     }
 
-    private func handleTerminal(_ command: AppleHealthWatchCommand) {
-        let (workoutID, token) = switch command {
-        case let .finish(workoutID, token, _), let .discard(workoutID, token): (workoutID, token)
-        }
-        if isSettingUp, claim?.workoutID == workoutID {
-            heldCommands.append(command)
-            if case .finish = command { endReplyTask?.cancel() }
-            return
-        }
-        if isAwaitingRecovery, storedClaim()?.workoutID == workoutID {
-            heldCommands.append(command)
-            armRecoveryWait()
-            return
-        }
-        guard let claim, claim.workoutID == workoutID, claim.token == token, session != nil else {
-            // Not this session's claim: repeat an earlier answer, or report there's nothing to save.
-            let fallback: AppleHealthWatchOutcome = if case .discard = command { .discarded } else { .failed }
-            let outcome = recentOutcome(workoutID, token) ?? fallback
-            // Remembered, so a claim for this workout that arrives later is refused.
-            rememberOutcome(outcome, for: workoutID, token: token)
-            send(.acknowledged(workoutID: workoutID, token: token, outcome: outcome))
-            return
-        }
-        guard phase != .ending else { return } // Already finishing or discarding; the outcome follows.
-        switch command {
-        case let .finish(_, _, endedAt):
-            phase = .ending
-            // Nothing else may end this session while it saves.
-            deadlineTask?.cancel()
-            ageTask?.cancel()
-            endReplyTask?.cancel()
-            Task { await finish(at: endedAt) }
-        case .discard:
-            discardSession(acknowledging: true)
-        }
-    }
+    // MARK: HealthKit
 
-    private func setUp(
-        _ session: HKWorkoutSession,
+    private static func setUp(
         _ builder: HKLiveWorkoutBuilder,
         startedAt: Date,
         workoutID: UUID,
         syncVersion: Int64
-    ) async {
+    ) async -> Bool {
         do {
             try await builder.beginCollection(at: startedAt)
             try await builder.addMetadata([
                 HKMetadataKeySyncIdentifier: workoutID.uuidString.lowercased(),
                 HKMetadataKeySyncVersion: NSNumber(value: syncVersion),
             ])
+            return true
         } catch {
-            guard self.session === session else { return }
-            isSettingUp = false
-            heldCommands = []
-            discardSession(acknowledging: true, outcome: .failed)
-            return
+            return false
         }
-        guard self.session === session else { return }
-        isSettingUp = false
-        flushHeldCommands()
     }
 
-    private func finish(at endedAt: Date) async {
-        guard let session, let builder, let claim else { return }
-        endReplyTask?.cancel()
+    /// Stops the session at `endedAt`, saves it, and ends it. `nil` if there's no session.
+    private func finish(at endedAt: Date) async -> AppleHealthWatchOutcome? {
+        guard let session, let builder else { return nil }
         session.stopActivity(with: endedAt)
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: Self.stopTimeout)
@@ -399,96 +232,55 @@ final class WatchWorkoutManager: NSObject {
         session.end()
         closingSession = session
         if outcome == .failed { builder.discardWorkout() }
-        // Only clean up the session this finish started with.
-        if self.session === session { clear() }
-        acknowledge(claim.workoutID, claim.token, outcome)
+        // Only let go of the session this finish started with.
+        if self.session === session {
+            self.session = nil
+            self.builder = nil
+        }
+        return outcome
     }
 
-    private func discardSession(acknowledging: Bool, outcome: AppleHealthWatchOutcome = .discarded) {
-        let claim = claim
+    private func discardSession() {
         session?.end()
         closingSession = session
         builder?.discardWorkout()
-        clear()
-        if acknowledging, let claim { acknowledge(claim.workoutID, claim.token, outcome) }
+        session = nil
+        builder = nil
     }
 
-    private func adopt(_ session: HKWorkoutSession, _ builder: HKLiveWorkoutBuilder, sessionID: UUID) {
+    private func adopt(_ session: HKWorkoutSession, _ builder: HKLiveWorkoutBuilder) {
         self.session = session
         self.builder = builder
-        self.sessionID = sessionID
         session.delegate = self
         builder.delegate = self
         isStopped = false
     }
 
-    private func clear() {
-        readinessTask?.cancel()
-        readinessTask = nil
-        sessionStartedAt = nil
-        deadlineTask?.cancel()
-        ageTask?.cancel()
-        endReplyTask?.cancel()
-        session = nil
-        builder = nil
-        sessionID = nil
-        claim = nil
-        isSettingUp = false
-        startDate = nil
-        heartRate = nil
-        phase = .idle
-        UserDefaults.standard.removeObject(forKey: Self.claimKey)
+    private func sessionChanged(_ session: HKWorkoutSession, to state: HKWorkoutSessionState) {
+        guard session === self.session else { return }
+        if state == .stopped { isStopped = true }
     }
 
-    private func flushHeldCommands() {
-        let held = heldCommands
-        heldCommands = []
-        held.forEach(handleTerminal)
+    private func sessionFailed(_ session: HKWorkoutSession) {
+        guard session === self.session else { return }
+        dispatch(.sessionFailed(at: .now))
     }
 
-    private func finishAwaitingRecovery() {
-        guard isAwaitingRecovery else { return }
-        isAwaitingRecovery = false
-        recoveryWaitTask?.cancel()
-        flushHeldCommands()
+    private func collectedHeartRate(from builder: HKLiveWorkoutBuilder) {
+        guard
+            builder === self.builder,
+            let statistics = builder.statistics(for: HKQuantityType(.heartRate)),
+            let quantity = statistics.mostRecentQuantity()
+        else { return }
+        let beatsPerMinute = Int(quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute())).rounded())
+        dispatch(.heartRateCollected(
+            beatsPerMinute: beatsPerMinute, measuredAt: statistics.mostRecentQuantityDateInterval()?.end, at: .now
+        ))
     }
 
-    private func armRecoveryWait() {
-        guard recoveryWaitTask == nil else { return }
-        recoveryWaitTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.recoveryWait)
-            guard !Task.isCancelled, let self else { return }
-            // No session came back: answer the held commands (nothing to save).
-            recoveryWaitTask = nil
-            if session == nil { UserDefaults.standard.removeObject(forKey: Self.claimKey) }
-            finishAwaitingRecovery()
-        }
-    }
+    // MARK: Messages
 
-    /// A task that runs once after `delay`, and only if `session` is still the current one.
-    private func sessionTask(
-        for session: HKWorkoutSession,
-        after delay: TimeInterval,
-        _ action: @escaping @MainActor (WatchWorkoutManager) -> Void
-    ) -> Task<Void, Never> {
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, delay)))
-            guard !Task.isCancelled, let self, self.session === session else { return }
-            action(self)
-        }
-    }
-
-    /// The age limit counts from the session's original start, including across a recovery.
-    private func armAgeLimit(for session: HKWorkoutSession, startedAt: Date) {
-        ageTask?.cancel()
-        let remaining = Self.maximumSessionAge - Date.now.timeIntervalSince(startedAt)
-        ageTask = sessionTask(for: session, after: remaining) { manager in
-            manager.discardSession(acknowledging: true)
-        }
-    }
-
-    // MARK: Delivery
-
+    /// Over the mirrored session when there is one, and durable messages also queued with WatchConnectivity.
     private func send(_ message: WatchWorkoutMessage) {
         guard let data = message.encoded() else { return }
         if let session {
@@ -499,65 +291,19 @@ final class WatchWorkoutManager: NSObject {
         }
     }
 
-    /// Reports what this Watch actually did with its own claim, and remembers it for repeated commands.
-    private func acknowledge(_ workoutID: UUID, _ token: UUID, _ outcome: AppleHealthWatchOutcome) {
-        rememberOutcome(outcome, for: workoutID, token: token)
-        send(.acknowledged(workoutID: workoutID, token: token, outcome: outcome))
+    /// WatchConnectivity `sendMessage`, for messages that matter only while the iPhone is reachable.
+    private func sendNow(_ message: WatchWorkoutMessage) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable,
+              let data = message.encoded() else { return }
+        WCSession.default.sendMessage([WatchWorkoutMessage.userInfoKey: data], replyHandler: nil, errorHandler: nil)
     }
 
-    private func storeClaim(_ claim: Claim) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(claim), forKey: Self.claimKey)
-    }
-
-    private func storedClaim() -> Claim? {
-        guard let data = UserDefaults.standard.data(forKey: Self.claimKey) else { return nil }
-        return try? JSONDecoder().decode(Claim.self, from: data)
-    }
-
-    private static func outcomeKey(_ workoutID: UUID, _ token: UUID) -> String {
-        "\(workoutID.uuidString)|\(token.uuidString)"
-    }
-
-    private func rememberOutcome(_ outcome: AppleHealthWatchOutcome, for workoutID: UUID, token: UUID) {
-        var outcomes = UserDefaults.standard.dictionary(forKey: Self.outcomesKey) as? [String: String] ?? [:]
-        outcomes[Self.outcomeKey(workoutID, token)] = outcome.rawValue
-        if outcomes.count > 20, let oldest = outcomes.keys.sorted().first { outcomes.removeValue(forKey: oldest) }
-        UserDefaults.standard.set(outcomes, forKey: Self.outcomesKey)
-    }
-
-    private func recentOutcome(_ workoutID: UUID, _ token: UUID) -> AppleHealthWatchOutcome? {
-        let outcomes = UserDefaults.standard.dictionary(forKey: Self.outcomesKey) as? [String: String]
-        return outcomes?[Self.outcomeKey(workoutID, token)].flatMap(AppleHealthWatchOutcome.init(rawValue:))
-    }
-
-    // MARK: Delegate hops
-
-    private func sessionChanged(_ session: HKWorkoutSession, to state: HKWorkoutSessionState) {
-        guard session === self.session else { return }
-        if state == .stopped { isStopped = true }
-    }
-
-    private func sessionFailed(_ session: HKWorkoutSession) {
-        // For example, another workout app took over the Watch: nothing from this session is saved.
-        guard session === self.session, phase != .ending else { return }
-        let wasWaitingForClaim = claim == nil && phase == .waitingForClaim
-        discardSession(acknowledging: true, outcome: .failed)
-        if wasWaitingForClaim { sendLaunchFailed(.now) }
-    }
-
-    private func collectedHeartRate(from builder: HKLiveWorkoutBuilder) {
-        guard
-            builder === self.builder,
-            let statistics = builder.statistics(for: HKQuantityType(.heartRate)),
-            let quantity = statistics.mostRecentQuantity()
-        else { return }
-        let beatsPerMinute = Int(quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute())).rounded())
-        heartRate = beatsPerMinute
-        let now = Date.now
-        guard let claim, now.timeIntervalSince(lastHeartRateSent) >= 5 else { return }
-        lastHeartRateSent = now
-        send(.heartRate(workoutID: claim.workoutID, beatsPerMinute: beatsPerMinute,
-                        measuredAt: statistics.mostRecentQuantityDateInterval()?.end ?? now))
+    private func receive(_ data: Data) {
+        do {
+            dispatch(.received(try WatchWorkoutMessage(data: data)))
+        } catch .unsupportedVersion(let version) {
+            WatchDiagnostics.log("message ignored: unsupported version \(version)")
+        } catch {}
     }
 }
 
