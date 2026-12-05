@@ -30,5 +30,10 @@ Keep these `##` headings in order, delete each comment once filled, and drop emp
 Commands run (starting with `scripts/check-changed.sh`) and their results.
 - Bug fixes: how it reproduces on main, and the test that fails without the fix.
 - High-risk areas (stored data/sync, account/reset/recovery, Convex): include the proof listed in AGENTS.md → "High-risk changes".
-- UI or visual changes: before/after screenshots (or a short recording for motion/gestures/navigation) with device/simulator, iOS version, and commit. Upload to GitHub; never commit evidence. If presentation files changed with no visible change, note why here.
+- Visual / interaction evidence (build and test success do not substitute for visual evidence):
+  - UI or visual changes: before/after screenshots (or screenshots of the new screen/state for new UI).
+  - Motion, timing, gestures, navigation, or other interactions: a short screen recording showing the changed behavior.
+  - Capture from the running app after the final relevant changes, and state the device/simulator, iOS version, and commit.
+  - Upload directly to GitHub and verify it renders in the PR. Never commit PR-only screenshots or recordings (including `.github/pr-assets/`).
+  - Presentation files changed with no visible UI or interaction change: explain why here.
 -->

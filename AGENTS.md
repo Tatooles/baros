@@ -1,19 +1,12 @@
 # AGENTS.md
 
 - If using XcodeBuildMCP, use the installed XcodeBuildMCP skill before calling XcodeBuildMCP tools.
-- Never open a draft pull request unless the user explicitly asks for one; otherwise, open a regular, ready-for-review pull request.
 - Merging `convex/` changes to `main` deploys them to production. Before changing a public Convex function or the schema, read README → "Production deploys" for the compatibility rule with installed app builds.
 
 ## Pull requests
 
-- Follow PStack's PR overview format in `.github/pull_request_template.md`:
-  - **Title:** `type(scope): subject`, naming a real symbol when one carries the change.
-  - **Body:** a one-minute briefing under 40 lines (excluding screenshot tables and media) with these `##` headings in order, dropping empty ones: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs`, `## Blast Radius`, `## Verification`. (`gh pr create --body-file` skips the template, so follow that layout.)
-- UI or visual changes need before/after screenshots in `## Verification`. For new UI, include screenshots of the new screen or state.
-- Changes to motion, timing, gestures, navigation, or other interactions need a short screen recording showing the changed behavior.
-- Capture evidence from the running app after the final relevant changes. State the device or simulator and iOS version. Build and test success do not substitute for visual evidence.
-- Upload PR evidence directly to GitHub and verify that it renders in the PR. Never commit PR-only screenshots or recordings, including directories such as `.github/pr-assets/`.
-- If presentation-related files change without affecting visible UI or interactions, explain why in `## Verification`.
+- Before opening a PR, read `.github/pull_request_template.md` and follow its format and visual-evidence rules (`gh pr create --body-file` and PR tools skip the template automatically).
+- Never open a draft pull request unless the user explicitly asks for one; otherwise, open a regular, ready-for-review pull request.
 - The merged PR is the record. Plans, QA notes, and evidence go in the PR or its issue; only durable decisions go in the repo, in `docs/adr/`.
 
 ## High-risk changes
