@@ -123,7 +123,7 @@ Proof standards:
 - **Capture the action and the resulting state.** Save a screenshot and accessibility tree before the key action and after it, not only the final screen.
 - **Check side effects in a second view.** A saved workout must appear in History with the right set labels. A settings change must show on the screen that uses it. A deletion must leave History empty.
 - **Name what was faked.** `--uitest-force-signed-out-auth` and `--uitest-sync-owner` replace Clerk and Convex. Evidence gathered with them doesn't prove sign-in or real sync. Say so, and use a real account flow when that is the claim.
-- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result. Screenshots and recordings never go into the repo. To attach them to a PR, including before/after captures, follow `.github/pull_request_evidence.md`.
+- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result. To use them in a PR, follow `.github/pull_request_evidence.md`.
 
 ### Light mode, text size, and iOS 26
 

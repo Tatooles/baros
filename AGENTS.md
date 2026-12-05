@@ -4,10 +4,10 @@
 
 ## Pull requests
 
-- Before opening a PR, read `.github/pull_request_template.md` and follow its format and visual-evidence rules (`gh pr create --body-file` and PR tools skip the template automatically).
+- Before opening a PR, read `.github/pull_request_template.md` and follow its format (`gh pr create --body-file` and PR tools skip the template automatically).
 - Never open a draft pull request unless the user explicitly asks for one; otherwise, open a regular, ready-for-review pull request.
 - Check any behavior change in the running app before calling it done, with the `verify-baros` skill (`.agents/skills/verify-baros/`). Its `features/` map has a recipe per user flow. If you change a flow it covers, update that recipe in the same PR.
-- Capture and attach the template's screenshots and recordings by following `.github/pull_request_evidence.md`.
+- `.github/pull_request_evidence.md` says which screenshots and recordings a PR needs, and how to capture and attach them.
 - The merged PR is the record. Plans, QA notes, and evidence go in the PR or its issue; only durable decisions go in the repo, in `docs/adr/`.
 
 ## High-risk changes

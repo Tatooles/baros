@@ -1,6 +1,16 @@
 # Pull request evidence
 
-How to capture, shrink, attach, and check the screenshots and recordings that [pull_request_template.md](pull_request_template.md) asks for. The template says which ones a change needs. Driving the app on a simulator — getting a free device, launching, tapping, and taking a screenshot or recording — is the `verify-baros` skill ([`.agents/skills/verify-baros/SKILL.md`](../.agents/skills/verify-baros/SKILL.md)). Verify the change there first, then come here.
+Which screenshots and recordings a PR needs, and how to capture, attach, and check them. They go in the PR template's `## Verification` section.
+
+## What a PR needs
+
+- **UI or visual changes:** before/after screenshots. For a new screen or state, screenshots of it.
+- **Motion, timing, gestures, navigation, or other interactions:** a short screen recording of the changed behavior.
+- **Presentation files changed with nothing visible:** no media. Say why in `## Verification`.
+
+Build and test success don't replace these. Capture from the running app after the last relevant change. Label every capture with the device, iOS version, and commit, such as "iPhone 17 (iOS 27 slot 1), iOS 27.2, `a11ffb30`". Never commit PR-only screenshots or recordings to the repo, including `.github/pr-assets/`.
+
+Driving the app on a simulator (getting a free device, launching, tapping, taking a screenshot or recording) is the `verify-baros` skill ([`.agents/skills/verify-baros/SKILL.md`](../.agents/skills/verify-baros/SKILL.md)). Verify the change there first, then come back here.
 
 `S` below is `scripts/pr-evidence`, and `B` is `.agents/skills/verify-baros/scripts`.
 
@@ -18,7 +28,7 @@ RUN=<scratchpad>/verify-baros/$(date +%Y%m%d-%H%M%S)-<feature>-before-after
 1. Put the steps in a scratch script that takes `$AD` (the `agent-device` command from `device_open`) and an output folder, so both sides run identical commands.
 2. **Before:** `"$AD" install com.kevintatooles.LiftingLog.dev "$BEFORE_APP"`, then `"$B/doctor.sh" <udid> "$BEFORE_APP"`, which checks the build against the checkout it came from. Run the script into `"$RUN/before-$(cut -d' ' -f1 <scratchpad>/dd-before/baros-verify-source.txt)"`.
 3. **After:** install `"$AFTER_APP"`, run the doctor, and run the same script into `"$RUN/after-<its commit>"` from `dd-after`.
-4. Label each side in the PR with its commit and the device and iOS version. The second field of `baros-verify-source.txt` hashes uncommitted app changes. `da39a3ee5e6b` means there were none; any other value means the build includes uncommitted work, so say that.
+4. Take each side's commit from `baros-verify-source.txt`. Its second field hashes uncommitted app changes: `da39a3ee5e6b` means there were none, and any other value means the build includes uncommitted work, so say that next to the label.
 5. Remove the worktree when you're done: `git worktree remove --force "$BASE"`. If the scratchpad was already cleared, run `git worktree prune` instead.
 
 If the base build lacks a launch argument or ID that the steps use, the "before" run stops at that step. Report that in the comparison rather than dropping the step from the "after" run.
@@ -49,8 +59,6 @@ GitHub hosts files itself (`user-attachments`) only when you drag them into the 
 ```
 
 It prints an `<img>` tag or link for each file, pinned to the gist commit, to paste into the PR body. Gists are flat, so give files unique names first, such as `before-02-set-filled.png` and `after-02-set-filled.png`. Images and GIFs from a gist show inline. An MP4 shows only as a link, because GitHub plays only videos it hosts, so pair each MP4 with its GIF.
-
-Never commit PR-only screenshots or recordings to the repo, including `.github/pr-assets/`.
 
 ## Checking it renders
 
