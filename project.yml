@@ -13,7 +13,7 @@ packages:
     path: BarosCore
   Clerk:
     url: https://github.com/clerk/clerk-ios
-    from: 1.7.3
+    from: 1.7.4
   ClerkConvex:
     url: https://github.com/clerk/clerk-convex-swift
     from: 0.1.0
@@ -33,6 +33,18 @@ schemes:
       targets:
         - BarosTests
     run:
+      config: Debug
+  # Xcode Cloud archives this scheme for pull requests and uploads it to the
+  # separate "Baros Dev" TestFlight app. It archives Debug on purpose, so a PR
+  # build matches the dev app Xcode installs: dev bundle ID, dev backend, and
+  # developer diagnostics.
+  Baros Dev:
+    build:
+      targets:
+        Baros: all
+    run:
+      config: Debug
+    archive:
       config: Debug
 targets:
   Baros:
@@ -93,6 +105,17 @@ targets:
             if [ -n "$(/usr/bin/git -C "${SRCROOT}" ls-files --others --exclude-standard 2>/dev/null)" ]; then
               has_local_changes="YES"
             fi
+          fi
+
+          # Xcode Cloud checks out a detached merge commit. Name the pull
+          # request and its commit instead when Xcode Cloud provides them.
+          if [ -n "${CI_PULL_REQUEST_NUMBER:-}" ]; then
+            branch="${CI_PULL_REQUEST_SOURCE_BRANCH:-Unknown} (PR #${CI_PULL_REQUEST_NUMBER})"
+          elif [ -n "${CI_BRANCH:-}" ]; then
+            branch="${CI_BRANCH}"
+          fi
+          if [ -n "${CI_COMMIT:-}" ]; then
+            short_commit="$(printf '%s' "${CI_COMMIT}" | cut -c1-7)"
           fi
 
           rm -f "${metadata_path}"
