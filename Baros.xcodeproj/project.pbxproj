@@ -1476,7 +1476,7 @@
 			repositoryURL = "https://github.com/clerk/clerk-ios";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.7.4;
+				minimumVersion = 1.8.0;
 			};
 		};
 		C127582637811537C1AEAC2E /* XCRemoteSwiftPackageReference "convex-swift" */ = {
