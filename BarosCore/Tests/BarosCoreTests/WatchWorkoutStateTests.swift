@@ -285,12 +285,10 @@ final class WatchWorkoutStateTests: XCTestCase {
 
     func testRecovery() {
         let recovered = State.Session(id: sessionID, startDate: workoutStart)
-        let recoveredRecording = State(phase: .recording(recovered, claim), storedClaim: claim, recovery: .pending(isWaitArmed: false))
         let otherWorkout = WatchClaim(workoutID: otherWorkoutID, token: claim.token)
         var waitArmed = kept
         waitArmed.recovery = .pending(isWaitArmed: true)
-        var settledAfterRecovery = recoveredRecording
-        settledAfterRecovery.recovery = .settled
+        let settledAfterRecovery = State(phase: .recording(recovered, claim), storedClaim: claim)
 
         XCTAssertTrue(kept.isAwaitingRecovery, "a kept claim waits for recovery, and a launch asks first")
         XCTAssertFalse(State(storedClaim: nil, outcomes: WatchOutcomeMemory()).isAwaitingRecovery)
@@ -349,18 +347,15 @@ final class WatchWorkoutStateTests: XCTestCase {
                 remembering((claim, .failed)), [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.failed, claim)
             ),
             row(
-                "a session already running ends the wait, and held commands run against it",
-                heldCommands([discard], in: recoveredRecording), .recoverySkipped,
-                remembering((claim, .discarded)), [.cancelTimers([.recoveryWait])] + discarded + acknowledged(.discarded, claim)
+                "a held discard ends the recovered session",
+                heldCommands([discard], in: waitArmed), .sessionRecovered(sessionID: sessionID, startedAt: workoutStart, at: now),
+                remembering((claim, .discarded)),
+                [.armTimer(.ageLimit, after: 21597), .cancelTimers([.recoveryWait])] + discarded + acknowledged(.discarded, claim)
             ),
             row(
                 "the recovery wait passes with no session: held commands are answered",
                 heldCommands([discard], in: waitArmed), .timerFired(.recoveryWait),
                 remembering((claim, .discarded)), [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.discarded, claim)
-            ),
-            row(
-                "the recovery wait passes with a session: its claim is kept",
-                recoveredRecording, .timerFired(.recoveryWait), settledAfterRecovery, [.cancelTimers([.recoveryWait])]
             ),
         ])
     }
