@@ -361,6 +361,8 @@ public final class AppleHealthWorkoutReconciler {
             entry.state = .abandoned(.pairedDevice(token: token))
         }
         ledger.save(entry)
+        // An edit or delete made while the Watch was saving waited for this: apply it to the copy now.
+        requestReconciliation()
     }
 
     /// What the Watch should do with its session, when it asks (after a relaunch, or from its End button).
