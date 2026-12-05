@@ -275,7 +275,7 @@ struct WorkoutSessionView: View {
     }
 
     private var showsBottomActionBar: Bool {
-        focusedField == nil && timeEntrySet == nil && !isChildPresentationActive
+        focusedField == nil && timeEntrySet == nil
     }
 
     private var workoutActionsBottomPadding: CGFloat {
