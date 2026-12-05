@@ -120,13 +120,7 @@ final class AppleHealthController {
         switch message {
         case let .acknowledged(workoutID, token, outcome):
             heartRates[workoutID] = nil
-            let mapped: AppleHealthWatchOutcome = switch outcome {
-            case .saved: .saved
-            case .savedWhileLocked: .savedWhileLocked
-            case .discarded: .discarded
-            case .failed: .failed
-            }
-            reconciler.handleWatchAcknowledgement(workoutID: workoutID, token: token, outcome: mapped)
+            reconciler.handleWatchAcknowledgement(workoutID: workoutID, token: token, outcome: outcome)
         case let .statusRequest(workoutID, token, isEndRequest):
             if let command = reconciler.watchCommand(forStatusOf: workoutID, token: token, isEndRequest: isEndRequest) {
                 watchLink.send(command)
@@ -135,7 +129,7 @@ final class AppleHealthController {
             }
         case let .heartRate(workoutID, beatsPerMinute, measuredAt):
             heartRates[workoutID] = LiveHeartRate(beatsPerMinute: beatsPerMinute, measuredAt: measuredAt)
-        case .readyForClaim, .launchFailed, .declineClaim, .abandonLaunch, .claim, .finish, .discard, .continueRecording:
+        case .readyForClaim, .launchFailed, .declineClaim, .abandonLaunch, .claim, .command, .continueRecording:
             break // iPhone → Watch only.
         }
     }

@@ -78,6 +78,13 @@ const signals = {
     /^Baros\/Core\/Persistence\/|^Baros\/(Core\/)?Models?\/|^BarosCore\/Sources\/BarosCore\/(Persistence|Models)\/|^BarosCore\/Sources\/BarosCore\/Sync\/Sync(OutboxEntry|CursorState)\.swift$/,
   ).filter((p) => !p.includes("UITestFixture")),
   "Dependencies (Swift packages)": touched(/Package\.resolved$/),
+  // What the app or baros.fit collects, who receives it, and which permissions it asks for: PRIVACY.md checks the disclosures against each hit.
+  "Privacy policy (collected data, providers, permissions, diagnostics)": [
+    ...touched(
+      /\.entitlements$|Info\.plist$|PrivacyInfo\.xcprivacy$|Package\.resolved$|^convex\/schema\.ts$|^Baros\/Core\/Observability\/|Sentry|^BarosCore\/Sources\/BarosCore\/Privacy\/|^SupportSite\/(package\.json|astro\.config\.ts|vercel\.json|src\/layouts\/)/,
+    ).filter((p) => !/Tests\//.test(p)),
+    ...(projectYmlChanges.length ? [`project.yml (${projectYmlChanges.length} non-version lines)`] : []),
+  ],
   "Backend contract (Convex schema/functions)": touched(/^convex\/(?!_generated\/).*\.ts$/).filter((p) => !p.includes(".test.")),
 };
 
@@ -95,6 +102,8 @@ for (const [key, v] of [...areas].sort((a, b) => b[1].churn - a[1].churn)) {
 console.log("\nSignals:");
 for (const [label, hits] of Object.entries(signals)) {
   console.log(`  ${hits.length ? "YES" : "no "}  ${label}`);
-  for (const h of hits.slice(0, 12)) console.log(`         ${h}`);
-  if (hits.length > 12) console.log(`         ... ${hits.length - 12} more`);
+  // PRIVACY.md reviews every privacy hit, so that signal prints in full.
+  const shown = label.startsWith("Privacy policy") ? hits.length : 12;
+  for (const h of hits.slice(0, shown)) console.log(`         ${h}`);
+  if (hits.length > shown) console.log(`         ... ${hits.length - shown} more`);
 }
