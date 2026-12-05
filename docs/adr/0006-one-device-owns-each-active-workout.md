@@ -17,7 +17,9 @@ device is a device, not the Current Owner account.
   device never moves ownership to the other device. The old owning device records
   durably that it gave up the workout before the new one changes it, so a restart
   midway can't leave both devices writing. A Health claim outstanding at handoff
-  stays with the device that holds it.
+  stays with the device that holds it. The workout's Health ledger entry moves
+  with ownership, because a new owning device without it would record a second
+  Health copy.
 - **The owning device is the Apple Health writer.** It records the workout's
   Health copy under ADR 0005, unless it hands that one write to the other device
   by claim, as 1.6 does. The Health ledger names writers by role,
@@ -51,6 +53,10 @@ that changes the workout, as ADR 0005 already requires.
 - ADR 0005's "started here" rule infers that a workout active in the local store
   was started on this device. After a handoff, the workout is active on a device
   that didn't start it. The rule then reads "owned here".
+- An owning device that is lost for good, such as a Watch that breaks
+  mid-workout, strands its Active Workout: the other device can't finish or
+  edit it. Recovering it needs a deliberate takeover the user confirms, which
+  this ADR leaves open.
 
 ## Constraints
 
@@ -72,6 +78,8 @@ decisions.
 - **Watch sign-in.** How the Watch gets a Clerk session.
 - **Handoff.** How a handoff runs, and what happens to a Health session that is
   recording when ownership moves.
+- **Takeover.** How the user claims a workout whose owning device is gone, and
+  how the old device learns it lost ownership if it comes back.
 
 ## Not chosen
 
