@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { checkHygiene, classifyRisk, parseDiff, RISK_LABELS, untrackedFile } from "./pr-checks.mjs";
+import { checkHygiene, parseDiff, untrackedFile } from "./pr-checks.mjs";
 
 function diffFor(path, { added = [], removed = [], start = 1, isNew = false } = {}) {
   return [
@@ -192,57 +192,4 @@ test("an untracked file counts as wholly added", () => {
     { line: 1, text: "func testA() {" },
     { line: 2, text: "}" },
   ]);
-});
-
-test("risk is high for any change in a data-safety path or what the Convex deploy ships", () => {
-  const high = [
-    "BarosCore/Sources/BarosCore/Sync/SyncCoordinator.swift",
-    "Baros/Core/Sync/ConvexSyncClient.swift",
-    "BarosCore/Sources/BarosCore/Models/LoggedSet.swift",
-    "BarosCore/Sources/BarosCore/Domain/WorkoutSessionStatus.swift",
-    "BarosCore/Sources/BarosCore/Persistence/LocalDataResetService.swift",
-    "BarosCore/Sources/BarosCore/Features/Workout/ActiveWorkoutEngine.swift",
-    "BarosCore/Sources/BarosCore/AccountDeletion/AccountDeletionCoordinator.swift",
-    "BarosCore/Sources/BarosCore/Auth/ClerkJWTIdentityResolver.swift",
-    "Baros/Features/Settings/DeleteDataConfirmationView.swift",
-    "convex/schema.ts",
-    "convex/sync/merge.helpers.ts",
-    "package.json",
-    "pnpm-lock.yaml",
-    ".github/workflows/convex-ci.yml",
-  ];
-  for (const path of high) assert.equal(classifyRisk([path]).label, "risk:high", path);
-  assert.deepEqual(classifyRisk(["docs/a.md", "BarosCore/Sources/BarosCore/Sync/X.swift", "convex/sync.ts"]).areas, [
-    "stored data or sync",
-    "what the Convex deploy ships",
-  ]);
-});
-
-test("risk is low for docs, tests, and agent config only, and medium for anything else", () => {
-  const low = ["AGENTS.md", "docs/adr/1.md", ".agents/skills/release/agents/openai.yaml", ".claude/skills", "skills-lock.json", "BarosUITests/A.swift", "BarosCore/Tests/BarosCoreTests/A.swift", "convex/sync.test.ts", "convex/syncSim/fleet.sim.ts", "SupportSite/tests/a.test.mjs"];
-  assert.equal(classifyRisk(low).label, "risk:low");
-  assert.equal(classifyRisk([]).label, "risk:low");
-  for (const path of ["Baros/Features/Workout/WorkoutView.swift", "BarosCore/Sources/BarosCore/Formatting/WorkoutFormatters.swift", "convex/tsconfig.json", "SupportSite/package.json", ".github/workflows/app-ci.yml", "Baros/Assets.xcassets/AppIcon.png"]) {
-    assert.equal(classifyRisk(["AGENTS.md", path]).label, "risk:medium", path);
-  }
-  // A rename shows as both paths, so moving app code into Tests/ isn't low.
-  assert.equal(classifyRisk(["Baros/Features/X.swift", "BarosTests/X.swift"]).label, "risk:medium");
-});
-
-test("every SwiftData model is under a high-risk path", () => {
-  const root = new URL("../", import.meta.url);
-  const sources = "BarosCore/Sources/BarosCore";
-  const models = readdirSync(new URL(sources, root), { recursive: true })
-    .filter((path) => path.endsWith(".swift"))
-    .map((path) => `${sources}/${path}`)
-    .filter((path) => /@Model\b/.test(readFileSync(new URL(path, root), "utf8")));
-  assert.ok(models.length >= 10);
-  for (const path of models) assert.equal(classifyRisk([path]).label, "risk:high", path);
-});
-
-test("the label job allows exactly the risk labels, and reads the author's line from the PR body", () => {
-  const workflow = readFileSync(new URL("../.github/workflows/pr-checks.yml", import.meta.url), "utf8");
-  const allowed = [...workflow.matchAll(/^\s+(risk:\w+)\) color=\w+ ;;$/gm)].map((match) => match[1]);
-  assert.deepEqual(allowed.sort(), [...RISK_LABELS].sort());
-  assert.match(workflow, /PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/);
 });

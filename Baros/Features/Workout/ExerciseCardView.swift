@@ -11,6 +11,7 @@ struct ExerciseCardView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let loggedExercise: LoggedExercise
     let exerciseIndex: Int
     @Bindable var engine: ActiveWorkoutEngine
@@ -26,6 +27,7 @@ struct ExerciseCardView: View {
     let onEditRPE: (LoggedSet) -> Void
     let timeEntry: SetTimeEntry?
     let onEditTime: (LoggedSet, SetTimeEdit) -> Void
+    let onExerciseInteraction: () -> Void
     @State private var showsRemoveConfirmation = false
     @State private var failedStructuralAction: StructuralAction?
     @State private var showsStructuralError = false
@@ -49,7 +51,8 @@ struct ExerciseCardView: View {
         onSwapExercise: @escaping () -> Void,
         onEditRPE: @escaping (LoggedSet) -> Void,
         timeEntry: SetTimeEntry?,
-        onEditTime: @escaping (LoggedSet, SetTimeEdit) -> Void
+        onEditTime: @escaping (LoggedSet, SetTimeEdit) -> Void,
+        onExerciseInteraction: @escaping () -> Void
     ) {
         self.loggedExercise = loggedExercise
         self.exerciseIndex = exerciseIndex
@@ -66,6 +69,7 @@ struct ExerciseCardView: View {
         self.onEditRPE = onEditRPE
         self.timeEntry = timeEntry
         self.onEditTime = onEditTime
+        self.onExerciseInteraction = onExerciseInteraction
     }
 
     private static let menuButtonSize: CGFloat = 44
@@ -84,7 +88,7 @@ struct ExerciseCardView: View {
         SurfaceCard(role: .focus, padding: 0) {
             VStack(spacing: 0) {
                 Button {
-                    withAnimation(.snappy(duration: 0.3, extraBounce: 0)) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0)) {
                         isCollapsed.toggle()
                     }
                 } label: {
@@ -218,7 +222,8 @@ struct ExerciseCardView: View {
                                             setPreviews[set.id] = values
                                         },
                                         onEditRPE: onEditRPE,
-                                        onEditTime: onEditTime
+                                        onEditTime: onEditTime,
+                                        onExerciseInteraction: onExerciseInteraction
                                     )
                                         .equatable()
                                         .padding(.horizontal, 16)
@@ -319,8 +324,11 @@ struct ExerciseCardView: View {
         guard !engine.hasPendingSetSave else { return }
         do {
             switch action {
-            case .addSet: _ = try engine.addSet(to: loggedExercise, context: modelContext)
-            case .removeExercise: try engine.removeLoggedExercise(loggedExercise, context: modelContext)
+            case .addSet:
+                _ = try engine.addSet(to: loggedExercise, context: modelContext)
+                onExerciseInteraction()
+            case .removeExercise:
+                try engine.removeLoggedExercise(loggedExercise, context: modelContext)
             }
             failedStructuralAction = nil
         } catch {
