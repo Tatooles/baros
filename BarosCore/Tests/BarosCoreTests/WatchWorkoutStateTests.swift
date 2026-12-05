@@ -340,6 +340,11 @@ final class WatchWorkoutStateTests: XCTestCase {
                 settledAfterRecovery, [.send(.statusRequest(workoutID: claim.workoutID, token: claim.token, isEndRequest: false))]
             ),
             row("a recovered session that ended meanwhile asks nothing", idle, .recoveredSessionMirrored(sessionID: sessionID), idle, []),
+            row(
+                "a recovered session saving a held finish asks nothing",
+                State(phase: .ending(recovered, claim), storedClaim: claim), .recoveredSessionMirrored(sessionID: sessionID),
+                State(phase: .ending(recovered, claim), storedClaim: claim), []
+            ),
             row("a recovered session that was never claimed discards", idle, .sessionRecovered(sessionID: sessionID, startedAt: nil, at: now), idle, discarded),
             row(
                 "no session came back: held commands are answered",

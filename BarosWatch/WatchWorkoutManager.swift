@@ -111,8 +111,9 @@ final class WatchWorkoutManager {
         }
         let sessionID = UUID()
         dispatch(.sessionRecovered(sessionID: sessionID, startedAt: recovered.startDate, at: .now))
-        guard state.phase.session?.id == sessionID else { return } // Never claimed, so it was discarded.
-        // Held commands already ran; a launch waits for the mirror, so a late mirror can't displace its own.
+        // Not recording any more: never claimed, or a held command already ended it.
+        guard case let .recording(session, _) = state.phase, session.id == sessionID else { return }
+        // A launch waits for the mirror, so a late mirror can't displace its own.
         await health.mirrorRecoveredSession()
         dispatch(.recoveredSessionMirrored(sessionID: sessionID))
     }
