@@ -11,7 +11,7 @@ Start with [features/README.md](features/README.md): it indexes the feature reci
 
 ## Rules that protect other sessions
 
-- Use only devices in `~/.claude/simulator-pool.json`, by UUID. Never create, clone, or erase a simulator, and never install a runtime. Use an iOS 27 slot for normal QA; the iOS 26 device is the minimum-OS check. Skip the watchOS device.
+- Use only devices in `~/.claude/simulator-pool.json`, by UUID. Never create, clone, or erase a simulator, and never install a runtime. Use an iOS 27 slot for normal QA. The iOS 26 device is only for changes that should behave differently there (see [references/variants.md](references/variants.md)). Skip the watchOS device.
 - One device per session. A device is busy if either of two separate systems holds it: a storage-guard lease (`python3 ~/.claude/hooks/simulator-storage-guard.py status`) or an agent-device claim, which T3 threads of any provider take on `open`. `doctor.sh <udid>` checks both. If another session holds it, pick a free slot or wait, as described in [Busy devices](#busy-devices). Don't install over another session's app.
 - Put build output at an absolute path in your scratchpad, or at `<worktree>/DerivedData/baros-verify`, which git ignores. Never put it anywhere else in the checkout.
 - Always launch with `--uitest-in-memory-store`, and never add `--uitest-reset-persistent-store`. Leaving out the in-memory flag puts the app on the simulator's saved store. The reset flag deletes that store's files even when the in-memory flag is also set. The in-memory store starts empty on every launch, so two runs can't corrupt each other or saved data. Two agents can't share one simulator, though: the device lease is the isolation boundary.
@@ -122,97 +122,20 @@ Proof standards:
 - **Name what was faked.** `--uitest-force-signed-out-auth` and `--uitest-sync-owner` replace Clerk and Convex. Evidence gathered with them doesn't prove sign-in or real sync. Say so, and use a real account flow when that is the claim.
 - **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result. PR evidence needs the device and version, and the screenshots go to GitHub, never into the repo.
 
-### Before and after
+### PR evidence and variants
 
-A UI change needs the same steps captured on the code before the branch and on the branch itself, on one device with the same launch arguments. Build the "before" side in its own worktree and derived-data folder, so this checkout and its build stay untouched:
-
-```sh
-S=.agents/skills/verify-baros/scripts
-BASE="$("$S/base-worktree.sh" <scratchpad>/baros-base)"   # merge base of HEAD and origin/main
-BEFORE_APP="$("$S/build.sh" <scratchpad>/dd-before "$BASE")"
-AFTER_APP="$("$S/build.sh" <scratchpad>/dd-after)"
-RUN=<scratchpad>/verify-baros/$(date +%Y%m%d-%H%M%S)-<feature>-before-after
-```
-
-`build.sh` from this checkout builds either side, even when the base predates the skill.
-
-1. Put the recipe's commands in a scratch script that takes `$AD` and an output folder, so both sides run identical steps.
-2. **Before:** `"$AD" install com.kevintatooles.LiftingLog.dev "$BEFORE_APP"`, then `"$S/doctor.sh" <udid> "$BEFORE_APP"`. The doctor compares the build with the checkout it came from. Run the script into `"$RUN/before-$(cut -d' ' -f1 <scratchpad>/dd-before/baros-verify-source.txt)"`.
-3. **After:** install `"$AFTER_APP"`, run the doctor, and run the same script into `"$RUN/after-<its commit>"` from `dd-after`.
-4. In the run's `README.txt`, give each side's full source stamp. The second field is a hash of uncommitted app changes. `da39a3ee5e6b` means there were none; any other value means the build includes uncommitted work, so say that.
-5. Remove the worktree when you're done: `git worktree remove --force "$BASE"`. If the scratchpad was already cleared, run `git worktree prune` instead.
-
-If the base build lacks a launch argument or ID that the recipe uses, the "before" run stops at that step. Report the failure as part of the comparison rather than dropping the step from the "after" run.
-
-### Recordings
-
-Motion, timing, gestures, and navigation need a short screen recording:
-
-```sh
-"$AD" record start --scope device "$EVIDENCE/run.mp4" --hide-touches
-# drive the flow
-"$AD" record stop
-.agents/skills/verify-baros/scripts/prepare-video.sh "$EVIDENCE/run.mp4"
-"$AD" record contact-sheet "$EVIDENCE/run.mp4" --out "$EVIDENCE/run-sheet.png"
-```
-
-- **Always run `prepare-video.sh`.** Raw simulator recordings are full resolution, so length alone doesn't keep them small. On an iPhone 18 Pro, a 26-second log-workout run made a 14.6 MB MP4, and a 92-second run made 14.9 MB. Both were over GitHub's 10 MB limit. Keep clips short anyway, to show only the behavior in question.
-- **`--hide-touches`** skips the touch-dot overlay. Without it, `record stop` on the 92-second run spent 70 seconds on the overlay, then printed `Overlay warning` and returned the raw video. Leave the flag off only when the taps themselves are the point. Per `help record`, a lower `--fps` speeds up the overlay.
-- **`prepare-video.sh`** writes `run-pr.mp4` and `run.gif` beside the input, each under 9 MB. This Mac has no ffmpeg, so it uses `avconvert`, which ships with macOS, and `video-to-gif.swift` (AVFoundation and ImageIO). It stepped the 26-second clip down to a 6.2 MB MP4 and a 1.0 MB, 360-pixel GIF at 5 fps.
-- **`record contact-sheet`** decodes the frames where the screen changed into one PNG labeled with timestamps. Read it to confirm the recording shows what you claim before you upload it. To make a screenshot smaller, run `sips -Z 500 in.png --out small.png`.
-
-### Uploading to the PR
-
-GitHub hosts files as `user-attachments` only when you drag them into the PR description or a comment in the web editor. Use that when you're driving a browser signed in to github.com. Otherwise, or when that upload fails, put them in a secret gist, as past Baros PRs have done:
-
-```sh
-.agents/skills/verify-baros/scripts/pr-evidence.sh upload "PR #<n> evidence" <files>...
-```
-
-It prints an `<img>` tag or link for each file, pinned to the gist commit. Paste them into the PR's Evidence section with `gh pr edit <n> --body-file <file>`. Gists are flat, so give files unique names first, such as `before-02-set-filled.png` and `after-02-set-filled.png`. Images and GIFs from a gist render inline. An MP4 shows only as a link, because GitHub plays inline only the videos it hosts, so pair each MP4 with its GIF.
-
-Then confirm the evidence renders:
-
-```sh
-.agents/skills/verify-baros/scripts/pr-evidence.sh check <n>
-```
-
-This reads the PR body as GitHub's Markdown renderer outputs it, so a broken tag or table drops its images. It then fetches every image the rendered body references. Any image that isn't a `200` image response fails.
-
-### Appearance and text size
-
-Pool simulators are shared, so change the app before the simulator. Use these in order:
-
-1. **The app's own appearance setting.** Go to Settings, run `"$AD" scroll down` until `id=AppAppearancePicker` exists, press it, then press `label=Light`, `label=Dark`, or `label=System`. `get attrs id=AppAppearancePicker` reads the choice from `"value"`. After the baseline's `--uitest-reset-app-appearance`, Baros is Dark, so Light is the variant to capture. The choice survives relaunch. Restore it with a baseline relaunch, which resets it, and confirm the value reads `Dark` again.
-2. **Per-launch overrides**, which last only for that launch:
-   - `--uitest-accessibility-dynamic-type` forces accessibility size 3 on the app shell.
-   - `--uitest-reduce-motion` makes the rest timer behave as if Reduce Motion were on.
-   - `--uitest-inspect-app-appearance` adds a `UITestAppAppearance` element whose value reads `<choice>, <icon>, <effective scheme>`.
-3. **Simulator-wide settings,** only when the claim is about following the system, such as the `System` appearance or a text size other than accessibility 3. These persist for every later session on the device, so:
-   - Read the current values first. `"$AD" settings text-size` prints something like `Text size is large`. agent-device can't read appearance, so use the read-only `xcrun simctl ui <udid> appearance`. The doctor prints both values.
-   - Change them with `"$AD" settings text-size accessibility-large` or `"$AD" settings appearance dark`. Then relaunch with `open --relaunch`, because a running app adopts a new text size only at its next configuration change.
-   - Before Cleanup, set each value back with `"$AD" settings text-size <original>` and `"$AD" settings appearance <original>`. Read them again, and write the original and restored values in `README.txt`.
-
-The pool's normal values are text size `large` and appearance `light`. If the doctor shows something else, another session left it. Mention it, but don't change it. Never run `settings reset-keychain`, which wipes every app's keychain on the device, and never change another app's permissions.
-
-### Minimum-OS pass
-
-Baros's deployment target is iOS 26, and the pool's iPhone 17 Pro (iOS 26 minimum), `51E510C9-BCF0-4DF4-B137-C6C492802064`, covers it. When a change touches layout, navigation, or a system API, do a short pass there after the iOS 27 pass:
-
-1. Release your iOS 27 slot first, following Cleanup, because a session gets one device at a time. Then run `doctor.sh 51E510C9-BCF0-4DF4-B137-C6C492802064` and `device_open` it.
-2. Install the same `$APP`. The arm64 simulator build runs on both runtimes. Run the doctor with the app.
-3. Run the changed flow's recipe at baseline, then capture one Home screenshot launched with `--uitest-accessibility-dynamic-type`.
-4. Report it separately, such as "iPhone 17 Pro (iOS 26 minimum), iOS 26.4". Then release the device.
+- **Packaging proof for a PR** (before/after screenshots, a screen recording, uploading them): read [references/pr-evidence.md](references/pr-evidence.md) after the change is verified.
+- **Light mode, other text sizes, or iOS 26:** read [references/variants.md](references/variants.md). Prefer the app's own appearance setting and one-launch flags, and put back any simulator-wide setting you change. Check iOS 26 only when the change has code that should behave differently there, or when the user asks.
 
 ## Cleanup
 
 Kill only what you started. Leave the evidence folder alone. Do this as soon as each device's pass is done, not at the end of the task.
 
-1. Restore any simulator-wide setting you changed (see [Appearance and text size](#appearance-and-text-size)), and read it back.
+1. Restore any simulator-wide setting you changed (see [references/variants.md](references/variants.md)), and read it back.
 2. `"$AD" close`: terminates the Baros session app and ends the agent-device session, which clears its claim on the device.
 3. `device_close` with your `deviceId`, `hostId: "local"`, and `shutdown: true`. This removes the device from the Device panel and shuts it down.
 4. In Claude Code or Codex, release your lease with `python3 ~/.claude/hooks/simulator-storage-guard.py release <your-session-id>` (in Claude Code, `$CLAUDE_CODE_SESSION_ID`). Release also shuts down only your own device.
-5. Delete the derived-data folders if you don't need the builds again, and remove any `base-worktree.sh` worktree. Never delete `$EVIDENCE`.
+5. Delete the derived-data folders if you don't need the builds again, and remove any worktree you added for a "before" build. Never delete `$EVIDENCE`.
 
 Don't erase the simulator or uninstall other apps, and don't kill `Simulator` or `xcodebuild` by process name. Leaving the Baros dev app installed is fine.
 
@@ -223,12 +146,8 @@ Don't erase the simulator or uninstall other apps, and don't kill `Simulator` or
 | `scripts/build.sh <derived-data-dir> [<checkout>]` | Builds the Debug simulator app from this checkout or another one, saves a source stamp beside it (and refuses if the source changed mid-build), and prints only the `.app` path. |
 | `scripts/doctor.sh <udid> [<app-path>]` | Read-only readiness check. Without an app, it checks only whether the device is free. With one, run it after install. The exit code is the number of failures. |
 | `scripts/source-stamp.sh [<checkout>]` | Prints `<HEAD> <hash of uncommitted app changes>`. `build.sh` and `doctor.sh` use it to detect a stale build. |
-| `scripts/base-worktree.sh <dir> [<ref>]` | Checks out the merge base of HEAD and `<ref>` (default `origin/main`) as a detached worktree for a "before" build, and prints its path last. |
-| `scripts/prepare-video.sh <recording.mp4>` | Writes a PR-sized `-pr.mp4` and `.gif` under 9 MB each, with no ffmpeg. |
-| `scripts/video-to-gif.swift <in.mp4> <out.gif> [fps] [width]` | The GIF encoder `prepare-video.sh` calls. Run it with `swift` to choose a frame rate or width. |
-| `scripts/pr-evidence.sh upload <title> <files>...` / `check <pr>` | Hosts evidence in a secret gist and prints Markdown, or confirms a PR's images render. |
 
-Run them from the repo root or by absolute path. They locate the repo through git.
+The PR-evidence scripts are listed in [references/pr-evidence.md](references/pr-evidence.md). Run any of them from the repo root or by absolute path. They locate the repo through git.
 
 ## Keeping the map honest
 
