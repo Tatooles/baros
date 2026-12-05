@@ -359,7 +359,14 @@ public final class AppleHealthWorkoutReconciler {
                 isSaveConfirmed: false
             ))
         case .discarded, .failed:
-            entry.state = .abandoned(.pairedDevice(token: token))
+            // Only while the claim is live. A late duplicate answered after the Watch forgot this claim must
+            // not abandon a copy that's already saved, or later edits and deletes would stop reaching it.
+            switch entry.state {
+            case .pairedDeviceRecording, .awaitingPairedDevice:
+                entry.state = .abandoned(.pairedDevice(token: token))
+            default:
+                return
+            }
         }
         ledger.save(entry)
     }

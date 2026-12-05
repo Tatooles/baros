@@ -232,6 +232,20 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(watch.commands.count, 1, "Only the original finish; the iPhone edits the copy itself")
     }
 
+    func testALateFailureForASavedWorkoutStillLetsEditsReachItsHealthCopy() async {
+        let reconciler = makeReconciler()
+        await saveOnWatch(reconciler)
+        // A duplicate finish reached the Watch after it forgot this claim's outcome, so it answered `.failed`.
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .failed)
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
+        source.snapshots = [snapshot(.completed, endedAfter: 65)]
+
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.saveAttempts, 1)
+        XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt, start.addingTimeInterval(65 * 60))
+    }
+
     func testDeletingAWatchSavedWorkoutDeletesItsHealthCopy() async {
         let reconciler = makeReconciler()
         await saveOnWatch(reconciler)
