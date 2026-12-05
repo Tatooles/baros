@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
 # Read-only: is this simulator + build worth driving? Changes nothing, including lease state.
-# Run it after installing the build (SKILL.md -> Launch step 3) and before driving.
-# Usage: doctor.sh <simulator-udid> <path-to-Baros.app>
+# Usage: doctor.sh <simulator-udid> [<path-to-Baros.app>]
+#   Without an app path it checks only whether the device is free. Run it that way before device_open.
+#   With an app path, run it after installing the build (SKILL.md -> Launch step 3).
 # Exit 0 when every check passes; each failing check prints FAIL with what to do.
 set -uo pipefail
-udid="$(printf '%s' "${1:?usage: doctor.sh <simulator-udid> <path-to-Baros.app>}" | tr a-f A-F)"
-app="${2:?usage: doctor.sh <simulator-udid> <path-to-Baros.app>}"
+udid="$(printf '%s' "${1:?usage: doctor.sh <simulator-udid> [<path-to-Baros.app>]}" | tr a-f A-F)"
+app="${2:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(git -C "$here" rev-parse --show-toplevel)"
 bundle=com.kevintatooles.LiftingLog.dev
 fails=0
 ok()   { echo "ok    $*"; }
+info() { echo "info  $*"; }
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
+done_checks() {
+  [ "$fails" -eq 0 ] && echo "doctor: ready" || echo "doctor: $fails check(s) failed"
+  exit "$fails"
+}
 
 pool="$HOME/.claude/simulator-pool.json"
 if [ -f "$pool" ]; then
@@ -33,19 +40,91 @@ elif [[ "$sim_runtime" != iOS-* ]]; then
   fail "$sim_name runs $sim_runtime; Baros needs an iOS pool device"
 elif [ "$sim_state" = Booted ]; then
   ok "simulator booted: $sim_name ($sim_runtime)"
-else
+  # Shared, device-wide settings. The pool's normal values are light and large.
+  info "simulator appearance $(xcrun simctl ui "$udid" appearance 2>/dev/null || echo unknown), text size $(xcrun simctl ui "$udid" content_size 2>/dev/null || echo unknown)"
+elif [ -n "$app" ]; then
   fail "$sim_name is $sim_state; open it with device_open"
+else
+  info "$sim_name is $sim_state; device_open boots it"
 fi
 
 # Raw guard state, read without running the guard (its `status` command reaps idle leases).
+# The lease is ours when its pid is one of this script's ancestors: the agent that ran it.
+# Each Python check prints its lines and exits with its failure count.
 lease_file="$HOME/.claude/simulator-pool-state.json"
 if [ -f "$lease_file" ]; then
+  ancestors=""; p=$$
+  while [ -n "$p" ] && [ "$p" -gt 1 ]; do ancestors="$ancestors $p"; p="$(ps -o ppid= -p "$p" | tr -d ' ')"; done
   python3 -c '
-import json, sys
+import json, os, sys
 lease = json.load(open(sys.argv[1])).get("leases", {}).get(sys.argv[2])
-print("info  lease " + (json.dumps(lease) if lease else "none recorded; the storage hook reserves it on your first simulator call"))
-' "$lease_file" "$udid"
+ancestors = sys.argv[3].split()
+if not lease:
+    print("ok    no lease recorded; the storage hook reserves it on your first simulator call")
+    sys.exit(0)
+session, pid = lease.get("session", "?"), str(lease.get("pid"))
+try:
+    os.kill(int(pid), 0); alive = True
+except (ValueError, ProcessLookupError):
+    alive = False
+except PermissionError:
+    alive = True
+if pid in ancestors or session == os.environ.get("CLAUDE_CODE_SESSION_ID"):
+    print("ok    leased by this session (%s)" % session)
+elif not alive:
+    print("info  lease by %s, whose process %s is gone; the guard reaps it on the next simulator call" % (session, pid))
+else:
+    print("FAIL  leased by session %s (pid %s); pick a free pool slot or wait. Never install over its app." % (session, pid))
+    sys.exit(1)
+' "$lease_file" "$udid" "$ancestors"
+  fails=$((fails + $?))
 fi
+
+# agent-device keeps its own claim per device, separate from the lease above. T3's long-lived
+# daemon owns every T3 session's claim, so a thread that ended without `close` leaves a claim
+# agent-device still calls live, and `open` refuses with DEVICE_IN_USE. `device status` reads
+# the claim files without contacting the daemon. The $AD launcher refuses `device`, so call
+# agent-device's entry point directly.
+agd="${AGENT_DEVICE_JS:-$(ls -d "$HOME"/.t3/tools/agent-device/*/node_modules/agent-device/bin/agent-device.mjs 2>/dev/null | sort -V | tail -1)}"
+if [ -n "$agd" ] && [ -f "$agd" ] && command -v node >/dev/null; then
+  claims_json="$(node "$agd" device status --platform ios --udid "$udid" --json 2>/dev/null)"
+  python3 -c '
+import json, os, sys, time
+udid, repo = sys.argv[1], os.path.realpath(sys.argv[2])
+try:
+    claims = json.load(sys.stdin)["data"]["claims"]
+except Exception:
+    print("info  agent-device claim: could not read `device status`; quote any DEVICE_IN_USE error instead")
+    sys.exit(0)
+claims = [c for c in claims if c.get("deviceKey", "").upper().endswith(udid)]
+if not claims:
+    print("ok    no agent-device session claims this device")
+failed = 0
+for c in claims:
+    o = c.get("owner", {})
+    session, ws, kind = o.get("session", "?"), o.get("workspace") or "", c.get("classification", "?")
+    events = os.path.join(o.get("stateDir") or "", "sessions", session, "events.ndjson")
+    idle = ""
+    if os.path.exists(events):
+        idle = ", last command %d min ago" % ((time.time() - os.path.getmtime(events)) // 60)
+    gone = "" if not ws or os.path.isdir(ws) else " (that worktree no longer exists)"
+    who = "agent-device session %s from %s%s%s" % (session, ws or "an unknown workspace", gone, idle)
+    if kind == "stale":
+        print("info  stale claim (its owner process is gone) by " + who + "; agent-device reclaims it on the next open")
+    elif ws and os.path.realpath(ws) == repo:
+        # Another thread in this worktree has its own session, so a matching worktree does not prove the claim is yours.
+        print("info  claimed (%s) by session %s from this checkout%s. If device_open gave you another session, open fails with DEVICE_IN_USE." % (kind, session, idle))
+    else:
+        print("FAIL  claimed (%s) by %s; open fails with DEVICE_IN_USE. Pick another pool slot or wait with open --wait <ms>. Never close or release it." % (kind, who))
+        failed += 1
+sys.exit(failed)
+' "$udid" "$repo" <<<"$claims_json"
+  fails=$((fails + $?))
+else
+  info "agent-device not found; can't check its device claims"
+fi
+
+[ -n "$app" ] || done_checks
 
 if [ -d "$app" ]; then
   case "$app" in
@@ -54,15 +133,19 @@ if [ -d "$app" ]; then
   esac
   built_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" 2>/dev/null)"
   [ "$built_id" = "$bundle" ] && ok "bundle id $bundle" || fail "bundle id is '$built_id', expected $bundle"
-  stamp_file="$(cd "$app/../../../.." && pwd)/baros-verify-source.txt"  # <dd>/Build/Products/<cfg>/Baros.app
+  dd="$(cd "$app/../../../.." && pwd)"  # <dd>/Build/Products/<cfg>/Baros.app
+  stamp_file="$dd/baros-verify-source.txt"
+  # build.sh records which checkout it built from, which can be another worktree.
+  src="$(cat "$dd/baros-verify-checkout.txt" 2>/dev/null || echo "$repo")"
+  [ "$src" = "$repo" ] && side="the checkout" || side="its source checkout $src"
   if [ -f "$stamp_file" ]; then
     built="$(cat "$stamp_file")"
-    if ! now="$("$here/source-stamp.sh")"; then
+    if ! now="$("$here/source-stamp.sh" "$src")"; then
       fail "source-stamp.sh failed; can't tell whether the build is current"
     elif [ "$built" = "$now" ]; then
-      ok "build matches the checkout ($now)"
+      ok "build matches $side ($now)"
     else
-      fail "build is stale (built from '$built', checkout is '$now'); rerun build.sh"
+      fail "build is stale (built from '$built', $side is '$now'); rerun build.sh"
     fi
   else
     fail "no source stamp beside the build; build with build.sh so staleness can be checked"
@@ -88,5 +171,4 @@ elif [ -d "$app" ]; then
   fi
 fi
 
-[ "$fails" -eq 0 ] && echo "doctor: ready" || echo "doctor: $fails check(s) failed"
-exit "$fails"
+done_checks

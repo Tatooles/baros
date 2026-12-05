@@ -1,6 +1,6 @@
 ---
 name: verify-baros
-description: Drive the real Baros iPhone app on a pool iOS Simulator to prove a change works the way a user meets it, and capture screenshot and accessibility-tree evidence. Use when verifying a UI or behavior change in the running app, collecting PR before/after evidence, or reproducing a bug by hand, rather than writing or running XCTest.
+description: Drive the real Baros iPhone app on a pool iOS Simulator to prove a change works the way a user meets it, and capture screenshot and accessibility-tree evidence. Use when verifying a UI or behavior change in the running app, capturing screenshots or recordings from it, or reproducing a bug by hand, rather than writing or running XCTest.
 ---
 
 # Verify Baros
@@ -11,8 +11,8 @@ Start with [features/README.md](features/README.md): it indexes the feature reci
 
 ## Rules that protect other sessions
 
-- Use only devices in `~/.claude/simulator-pool.json`, by UUID. Never create, clone, or erase a simulator, and never install a runtime. Use an iOS 27 slot for normal QA; the iOS 26 device is the minimum-OS check. Skip the watchOS device.
-- One device per session. If `python3 ~/.claude/hooks/simulator-storage-guard.py status` shows a lease on a device by another session, pick a free slot or wait. Don't install over another session's app.
+- Use only devices in `~/.claude/simulator-pool.json`, by UUID. Never create, clone, or erase a simulator, and never install a runtime. Use an iOS 27 slot. Use the iOS 26 device only as [references/variants.md](references/variants.md) describes. Skip the watchOS device.
+- One device per session. Check that a device is free before you open it (Launch step 2). If another session holds it, follow [Busy devices](#busy-devices).
 - Put build output at an absolute path in your scratchpad, or at `<worktree>/DerivedData/baros-verify`, which git ignores. Never put it anywhere else in the checkout.
 - Always launch with `--uitest-in-memory-store`, and never add `--uitest-reset-persistent-store`. Leaving out the in-memory flag puts the app on the simulator's saved store. The reset flag deletes that store's files even when the in-memory flag is also set. The in-memory store starts empty on every launch, so two runs can't corrupt each other or saved data. Two agents can't share one simulator, though: the device lease is the isolation boundary.
 - The baseline flags write the dev app's `UserDefaults` on that simulator, including first-run seen, RPE, and appearance. That's what `BarosUITests` does on these pool devices, so no restore is needed. Never point these flags at a person's own install.
@@ -29,7 +29,7 @@ Start with [features/README.md](features/README.md): it indexes the feature reci
 
    Debug matters: the `--uitest-*` flags are compiled out of Release. Use the script, not the README's generic simulator build. That command builds x86_64 too and fails to link, because the ConvexMobile xcframework has no x86_64 simulator slice. The script builds only the host architecture.
 
-2. **Open a pool device** in T3 Code: `device_list`, then `device_open` with `hostId: "local"` and the pool UUID. It boots the simulator, shows it in the user's Device panel, and returns `agentDevice.command`. Call that path `AD` below; it is pinned to the device and session, so it takes no `--udid` or `--session`. In Claude Code and Codex, the storage hook reserves the device on your first simulator call. Other agents check `python3 ~/.claude/hooks/simulator-storage-guard.py status` first.
+2. **Open a pool device** in T3 Code. First check that it's free with `.agents/skills/verify-baros/scripts/doctor.sh <pool-udid>`. With no app path, the doctor checks only who holds the device, and prints `doctor: ready` when it's free. Then call `device_list`, and `device_open` with `hostId: "local"` and the pool UUID. It boots the simulator, shows it in the user's Device panel, and returns `agentDevice.command`. Call that path `AD` below; it is pinned to the device and session, so it takes no `--udid` or `--session`. In Claude Code and Codex, the storage hook reserves the device on your first simulator call.
 
 3. **Install** the build:
 
@@ -72,7 +72,21 @@ Run this after Launch step 3 (install) and before driving, and again whenever an
 .agents/skills/verify-baros/scripts/doctor.sh <pool-udid> "$APP"
 ```
 
-It checks that the device is a booted iOS pool device, prints its recorded lease, and confirms the build is a Debug simulator build of `com.kevintatooles.LiftingLog.dev`. It also checks that the build matches the current checkout (`build.sh` saves a source stamp) and that every file in the installed bundle matches the build, including `Baros.debug.dylib`, where Debug code lives. Any `FAIL` line names the fix. Don't drive an app the doctor fails on: a stale install proves the old code.
+It checks that the device is a booted iOS pool device that no other session holds, through either a storage-guard lease or an agent-device claim. It confirms the build is a Debug simulator build of `com.kevintatooles.LiftingLog.dev`, and that the build matches the checkout it came from (`build.sh` saves a source stamp). Finally, it checks that every file in the installed bundle matches the build, including `Baros.debug.dylib`, where Debug code lives. Any `FAIL` line names the fix. Don't drive an app the doctor fails on: a stale install proves the old code.
+
+### Busy devices
+
+A device is busy when another session holds a storage-guard lease or an agent-device claim on it. The guard's `status` doesn't show claims, so `open` can fail with `DEVICE_IN_USE` on a device the guard calls free. `doctor.sh <udid>` checks both. It names the owning session, its worktree, and when it last ran a command.
+
+A claim that reads `live` may be abandoned. T3 Code keeps a thread's claim until that thread runs `close`, even after the thread has finished, and the doctor can't tell the difference.
+
+When the doctor fails on a lease or claim:
+
+1. Run `doctor.sh` on the other iOS 27 slot, and use that slot if it's free. If both iOS 27 slots are busy, you may use the iOS 26 device for normal QA. Say so in the evidence.
+2. Or wait. `"$AD" open com.kevintatooles.LiftingLog.dev --wait 600000 ...` waits up to 10 minutes for the claim to clear. The guard releases a lease after 10 idle minutes.
+3. If the device stays busy, tell the user which session and worktree hold it.
+
+Never run `close`, `device release`, or `device_close` for a session you didn't open. Never shut down, erase, or install over another session's device.
 
 ## Drive
 
@@ -97,8 +111,10 @@ EVIDENCE=<scratchpad>/verify-baros/$(date +%Y%m%d-%H%M%S)-<feature>
 mkdir -p "$EVIDENCE"
 "$AD" screenshot "$EVIDENCE/01-<step>.png" --pixel-density 3
 "$AD" snapshot -i > "$EVIDENCE/01-<step>.ax.txt"
-"$AD" record start --scope device "$EVIDENCE/run.mp4"   # and later: "$AD" record stop
+"$AD" record start --scope device "$EVIDENCE/run.mp4" --hide-touches   # later: "$AD" record stop
 ```
+
+`--hide-touches` skips the tap markers, which can take `record stop` over a minute to draw.
 
 Proof standards:
 
@@ -106,16 +122,21 @@ Proof standards:
 - **Capture the action and the resulting state.** Save a screenshot and accessibility tree before the key action and after it, not only the final screen.
 - **Check side effects in a second view.** A saved workout must appear in History with the right set labels. A settings change must show on the screen that uses it. A deletion must leave History empty.
 - **Name what was faked.** `--uitest-force-signed-out-auth` and `--uitest-sync-owner` replace Clerk and Convex. Evidence gathered with them doesn't prove sign-in or real sync. Say so, and use a real account flow when that is the claim.
-- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result. PR evidence needs the device and version, and the screenshots go to GitHub, never into the repo.
+- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result.
+
+### Light mode, text size, and iOS 26
+
+Read [references/variants.md](references/variants.md) before checking a change in light mode, at another text size, or on iOS 26.
 
 ## Cleanup
 
-Kill only what you started. Leave the evidence folder alone.
+Kill only what you started. Leave the evidence folder alone. Do this as soon as each device's pass is done, not at the end of the task.
 
-1. `"$AD" close`: terminates the Baros session app and ends the agent-device session.
-2. `device_close` with your `deviceId`, `hostId: "local"`, and `shutdown: true`. This removes the device from the Device panel and shuts it down.
-3. In Claude Code or Codex, release your lease with `python3 ~/.claude/hooks/simulator-storage-guard.py release <your-session-id>`. Release also shuts down only your own device.
-4. Delete the derived-data folder if you don't need the build again. Never delete `$EVIDENCE`.
+1. Restore any simulator-wide setting you changed (see [references/variants.md](references/variants.md)), and read it back.
+2. `"$AD" close`: terminates the Baros session app and ends the agent-device session, which clears its claim on the device.
+3. `device_close` with your `deviceId`, `hostId: "local"`, and `shutdown: true`. This removes the device from the Device panel and shuts it down.
+4. In Claude Code or Codex, release your lease with `python3 ~/.claude/hooks/simulator-storage-guard.py release <your-session-id>` (in Claude Code, `$CLAUDE_CODE_SESSION_ID`). Release also shuts down only your own device.
+5. Delete the derived-data folder if you don't need the build again. Never delete `$EVIDENCE`.
 
 Don't erase the simulator or uninstall other apps, and don't kill `Simulator` or `xcodebuild` by process name. Leaving the Baros dev app installed is fine.
 
@@ -123,9 +144,9 @@ Don't erase the simulator or uninstall other apps, and don't kill `Simulator` or
 
 | Script | Use |
 | --- | --- |
-| `scripts/build.sh <derived-data-dir>` | Builds the Debug simulator app, saves a source stamp beside it (and refuses if the source changed mid-build), and prints only the `.app` path. |
-| `scripts/doctor.sh <udid> <app-path>` | Read-only readiness check, run after install; the exit code is the number of failures. |
-| `scripts/source-stamp.sh` | Prints `<HEAD> <hash of uncommitted app changes>`. `build.sh` and `doctor.sh` use it to detect a stale build. |
+| `scripts/build.sh <derived-data-dir> [<checkout>]` | Builds the Debug simulator app from this checkout or another one, saves a source stamp beside it (and refuses if the source changed mid-build), and prints only the `.app` path. |
+| `scripts/doctor.sh <udid> [<app-path>]` | Read-only check of the device and, given an app, the build. The exit code is the number of failures. |
+| `scripts/source-stamp.sh [<checkout>]` | Prints `<HEAD> <hash of uncommitted app changes>`. `build.sh` and `doctor.sh` use it to detect a stale build. |
 
 Run them from the repo root or by absolute path. They locate the repo through git.
 
