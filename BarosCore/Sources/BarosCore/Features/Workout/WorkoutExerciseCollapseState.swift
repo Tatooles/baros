@@ -30,16 +30,11 @@ public struct WorkoutExerciseCollapseItem: Identifiable, Equatable, Sendable {
 }
 
 public struct WorkoutExerciseCollapseState: Equatable, Sendable {
-    private(set) var collapsedExerciseIDs: Set<UUID>
+    private var collapsedExerciseIDs: Set<UUID>
     private var manuallyExpandedCompleteExerciseIDs: Set<UUID>
 
     public init() {
         self.collapsedExerciseIDs = []
-        self.manuallyExpandedCompleteExerciseIDs = []
-    }
-
-    init(collapsedExerciseIDs: Set<UUID>) {
-        self.collapsedExerciseIDs = collapsedExerciseIDs
         self.manuallyExpandedCompleteExerciseIDs = []
     }
 
@@ -54,19 +49,17 @@ public struct WorkoutExerciseCollapseState: Equatable, Sendable {
         manuallyExpandedCompleteExerciseIDs.formIntersection(completeIDs)
     }
 
+    public mutating func collapse(_ exerciseID: UUID) {
+        collapsedExerciseIDs.insert(exerciseID)
+        manuallyExpandedCompleteExerciseIDs.remove(exerciseID)
+    }
+
     @discardableResult
-    public mutating func setManualCollapsed(
-        _ isCollapsed: Bool,
-        for exerciseID: UUID,
+    public mutating func expand(
+        _ exerciseID: UUID,
         exercises: [WorkoutExerciseCollapseItem]
     ) -> Set<UUID> {
         reconcile(with: exercises)
-        if isCollapsed {
-            collapsedExerciseIDs.insert(exerciseID)
-            manuallyExpandedCompleteExerciseIDs.remove(exerciseID)
-            return []
-        }
-
         collapsedExerciseIDs.remove(exerciseID)
         if exercises.first(where: { $0.id == exerciseID })?.isComplete == true {
             manuallyExpandedCompleteExerciseIDs.insert(exerciseID)

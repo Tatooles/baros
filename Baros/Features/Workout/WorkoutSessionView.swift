@@ -253,9 +253,6 @@ struct WorkoutSessionView: View {
                 resignFocus()
             }
         }
-        .onChange(of: session.id) { _, _ in
-            exerciseCollapseState = WorkoutExerciseCollapseState()
-        }
         .onChange(of: loggedExerciseStructureKey, initial: true) { _, _ in
             cachedSortedLoggedExercises = session.sortedLoggedExercises
             reconcileExerciseCollapseState()
@@ -446,7 +443,6 @@ struct WorkoutSessionView: View {
             assign: { self.focusedField = $0 }
         )
         guard let scrollTarget else { return }
-        cachedSortedLoggedExercises = session.sortedLoggedExercises
         recordExerciseInteraction(scrollTarget, keepInViewIfCollapsedAbove: false)
         focusTransitionCoordinator.scheduleReveal(after: .milliseconds(350)) {
             withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) {
@@ -549,7 +545,7 @@ struct WorkoutSessionView: View {
     }
 
     private var currentCollapseItems: [WorkoutExerciseCollapseItem] {
-        (cachedSortedLoggedExercises ?? session.sortedLoggedExercises).map(WorkoutExerciseCollapseItem.init)
+        session.sortedLoggedExercises.map(WorkoutExerciseCollapseItem.init)
     }
 
     private func reconcileExerciseCollapseState() {
@@ -565,26 +561,33 @@ struct WorkoutSessionView: View {
         keepInViewIfCollapsedAbove: Bool = true
     ) {
         guard let exerciseID, !engine.hasPendingSetSave else { return }
+        applyCollapseChange(keeping: exerciseID, inView: keepInViewIfCollapsedAbove) { state, items in
+            state.handleInteraction(with: exerciseID, exercises: items)
+        }
+    }
+
+    private func applyCollapseChange(
+        keeping exerciseID: UUID,
+        inView keepInView: Bool = true,
+        _ change: (inout WorkoutExerciseCollapseState, [WorkoutExerciseCollapseItem]) -> Set<UUID>
+    ) {
         let items = currentCollapseItems
         var nextState = exerciseCollapseState
-        let newlyCollapsed = nextState.handleInteraction(with: exerciseID, exercises: items)
-        guard prepareForAutoCollapse(newlyCollapsed) else { return }
-        guard nextState != exerciseCollapseState else { return }
-        if newlyCollapsed.isEmpty {
+        let newlyCollapsed = change(&nextState, items)
+        guard nextState != exerciseCollapseState, prepareForAutoCollapse(newlyCollapsed) else { return }
+        guard !newlyCollapsed.isEmpty else {
             exerciseCollapseState = nextState
-        } else {
-            let shouldScrollToExercise = keepInViewIfCollapsedAbove
-                && WorkoutExerciseCollapseState.containsCollapsedExerciseAbove(
-                    exerciseID,
-                    in: newlyCollapsed,
-                    exercises: items
-                )
-            withAnimation(exerciseCollapseAnimation) {
-                revealedExerciseNoteIDs.subtract(newlyCollapsed)
-                exerciseCollapseState = nextState
-                if shouldScrollToExercise {
-                    autoCollapseScrollTarget = AutoCollapseScrollTarget(exerciseID: exerciseID)
-                }
+            return
+        }
+        withAnimation(exerciseCollapseAnimation) {
+            revealedExerciseNoteIDs.subtract(newlyCollapsed)
+            exerciseCollapseState = nextState
+            if keepInView, WorkoutExerciseCollapseState.containsCollapsedExerciseAbove(
+                exerciseID,
+                in: newlyCollapsed,
+                exercises: items
+            ) {
+                autoCollapseScrollTarget = AutoCollapseScrollTarget(exerciseID: exerciseID)
             }
         }
     }
@@ -602,15 +605,13 @@ struct WorkoutSessionView: View {
             )
             guard !engine.hasPendingSetSave else { return false }
         }
-        if let timeSetID = timeEntry?.setID,
-           let timeExerciseID = exerciseID(forSetID: timeSetID),
+        if let timeExerciseID = timeEntrySet?.loggedExercise?.id,
            newlyCollapsed.contains(timeExerciseID) {
             keepShownTime()
             guard !engine.hasPendingSetSave else { return false }
             withAnimation(.workoutFocusDismissal) { timeEntry = nil }
         }
-        if let rpeSetID = rpeEditingSetID,
-           let rpeExerciseID = exerciseID(forSetID: rpeSetID),
+        if let rpeExerciseID = editingSet?.loggedExercise?.id,
            newlyCollapsed.contains(rpeExerciseID) {
             rpeEditingSetID = nil
         }
@@ -622,19 +623,10 @@ struct WorkoutSessionView: View {
         case .exerciseNotes(let id):
             return id
         case .setWeight(let setID), .setReps(let setID):
-            return exerciseID(forSetID: setID)
+            return activeSet(setID)?.loggedExercise?.id
         case .workoutTitle, .workoutNotes, nil:
             return nil
         }
-    }
-
-    private func exerciseID(forSetID setID: UUID) -> UUID? {
-        for loggedExercise in cachedSortedLoggedExercises ?? session.sortedLoggedExercises {
-            if loggedExercise.sets.contains(where: { $0.id == setID && $0.deletedAt == nil }) {
-                return loggedExercise.id
-            }
-        }
-        return nil
     }
 
     private func isCollapsedBinding(for loggedExercise: LoggedExercise) -> Binding<Bool> {
@@ -644,28 +636,10 @@ struct WorkoutSessionView: View {
                 if isCollapsed {
                     guard prepareForPresentation() else { return }
                     revealedExerciseNoteIDs.remove(loggedExercise.id)
-                    exerciseCollapseState.setManualCollapsed(
-                        true,
-                        for: loggedExercise.id,
-                        exercises: currentCollapseItems
-                    )
+                    exerciseCollapseState.collapse(loggedExercise.id)
                 } else {
-                    let items = currentCollapseItems
-                    var nextState = exerciseCollapseState
-                    let newlyCollapsed = nextState.setManualCollapsed(
-                        false,
-                        for: loggedExercise.id,
-                        exercises: items
-                    )
-                    guard prepareForAutoCollapse(newlyCollapsed) else { return }
-                    revealedExerciseNoteIDs.subtract(newlyCollapsed)
-                    exerciseCollapseState = nextState
-                    if WorkoutExerciseCollapseState.containsCollapsedExerciseAbove(
-                        loggedExercise.id,
-                        in: newlyCollapsed,
-                        exercises: items
-                    ) {
-                        autoCollapseScrollTarget = AutoCollapseScrollTarget(exerciseID: loggedExercise.id)
+                    applyCollapseChange(keeping: loggedExercise.id) { state, items in
+                        state.expand(loggedExercise.id, exercises: items)
                     }
                 }
             }

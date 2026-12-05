@@ -79,7 +79,7 @@ final class WorkoutExerciseCollapseStateTests: XCTestCase {
         state.handleInteraction(with: second, exercises: completeFirst)
         XCTAssertTrue(state.isCollapsed(first))
 
-        XCTAssertTrue(state.setManualCollapsed(false, for: first, exercises: completeFirst).isEmpty)
+        XCTAssertTrue(state.expand(first, exercises: completeFirst).isEmpty)
         XCTAssertFalse(state.isCollapsed(first))
 
         // Moving back to second respects the user's manual re-expand.
@@ -107,8 +107,8 @@ final class WorkoutExerciseCollapseStateTests: XCTestCase {
             WorkoutExerciseCollapseItem(id: second, isComplete: false),
         ]
 
-        state.setManualCollapsed(true, for: first, exercises: incomplete)
-        state.setManualCollapsed(false, for: first, exercises: incomplete)
+        state.collapse(first)
+        state.expand(first, exercises: incomplete)
         XCTAssertFalse(state.isCollapsed(first))
 
         let completeFirst = [
@@ -128,11 +128,11 @@ final class WorkoutExerciseCollapseStateTests: XCTestCase {
             WorkoutExerciseCollapseItem(id: second, isComplete: false),
         ]
 
-        XCTAssertTrue(state.setManualCollapsed(true, for: second, exercises: items).isEmpty)
+        state.collapse(second)
         XCTAssertFalse(state.isCollapsed(first))
         XCTAssertTrue(state.isCollapsed(second))
 
-        XCTAssertEqual(state.setManualCollapsed(false, for: second, exercises: items), [first])
+        XCTAssertEqual(state.expand(second, exercises: items), [first])
         XCTAssertTrue(state.isCollapsed(first))
         XCTAssertFalse(state.isCollapsed(second))
     }
@@ -153,7 +153,7 @@ final class WorkoutExerciseCollapseStateTests: XCTestCase {
         XCTAssertTrue(state.isCollapsed(first))
         XCTAssertTrue(state.isCollapsed(second))
 
-        state.setManualCollapsed(false, for: first, exercises: items)
+        state.expand(first, exercises: items)
         XCTAssertFalse(state.isCollapsed(first))
         XCTAssertTrue(state.isCollapsed(second))
 
@@ -176,7 +176,6 @@ final class WorkoutExerciseCollapseStateTests: XCTestCase {
 
         state.reconcile(with: [WorkoutExerciseCollapseItem(id: remaining, isComplete: false)])
         XCTAssertFalse(state.isCollapsed(removed))
-        XCTAssertTrue(state.collapsedExerciseIDs.isEmpty)
     }
 
     func testLoggedExerciseItemRequiresAtLeastOneActiveCompletedSet() {
