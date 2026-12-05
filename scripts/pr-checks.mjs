@@ -16,6 +16,8 @@ const SWIFT_TEST_DIR = /^(BarosTests|BarosUITests|BarosCore\/Tests)\//;
 const TEST_PATH =
   /^(BarosTests|BarosUITests|BarosCore\/Tests|SupportSite\/tests|convex\/syncSim)\/|\.test\.[cm]?[jt]s$/;
 const DOC_PATH = /\.md$|^docs\//;
+// Agent skills and their lock file: nothing the app, sync, or the Convex deploy reads.
+const AGENT_CONFIG_PATH = /^(?:\.agents|\.claude)\/|^skills-lock\.json$/;
 
 export const RISK_LABELS = ["risk:low", "risk:medium", "risk:high"];
 
@@ -48,7 +50,9 @@ export function classifyRisk(paths) {
     (area) => area.name,
   );
   if (areas.length) return { label: "risk:high", areas };
-  const low = paths.every((path) => DOC_PATH.test(path) || TEST_PATH.test(path));
+  const low = paths.every(
+    (path) => DOC_PATH.test(path) || TEST_PATH.test(path) || AGENT_CONFIG_PATH.test(path),
+  );
   return { label: low ? "risk:low" : "risk:medium", areas };
 }
 

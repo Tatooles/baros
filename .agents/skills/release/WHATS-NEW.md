@@ -1,6 +1,6 @@
 # What's New
 
-One set of copy, two outputs: the in-app sheet (`Baros/App/WhatsNewVersion<major>_<minor>View.swift`) and the App Store "What's New in This Version" text in `docs/release/app-store-submission-pack.md`. The sheet's highlights are the App Store text's bullets, same words.
+One set of copy, two outputs: the in-app sheet (`Baros/Features/LaunchExperience/WhatsNew/WhatsNewVersion<major>_<minor>View.swift`) and the App Store "What's New in This Version" text in `docs/release/app-store-submission-pack.md`. The sheet's highlights are the App Store text's bullets, same words.
 
 ## 1. ⛔ Copy
 
