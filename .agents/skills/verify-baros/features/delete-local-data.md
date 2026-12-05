@@ -29,5 +29,5 @@ Preconditions:
 ## Gotchas
 
 - Keep the in-memory store for this flow. On the disk store (`--uitest-reset-persistent-store`), the reset erases the dev app's real saved data on the shared simulator.
-- A PR that changes this flow is `risk:high`. AGENTS.md also requires running its `BarosUITests` with `-only-testing:` (`testDeleteLocalDataReturnsToSettingsAfterReset`, `testFailedLocalResetPreservesHistoryAndAllowsRetry`). Driving it by hand adds evidence but doesn't replace those tests.
+- AGENTS.md → "High-risk changes" requires a PR that changes this flow to run its `BarosUITests` with `-only-testing:` (`testDeleteLocalDataReturnsToSettingsAfterReset`, `testFailedLocalResetPreservesHistoryAndAllowsRetry`). Driving it by hand adds evidence but doesn't replace those tests.
 - The signed-in variant (account deletion) needs a real or simulated Clerk session (`--uitest-force-signed-in-auth --uitest-sync-owner issuer|ui_owner`) and is a separate flow.
