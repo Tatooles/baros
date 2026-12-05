@@ -260,6 +260,47 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(recorder.deletedIDs, [id])
         XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
     }
+
+    func testAnEditMadeWhileWaitingOnTheWatchReachesTheHealthCopyWhenItSaves() async {
+        let reconciler = makeReconciler()
+        await finishOnWatchThenChange(reconciler, to: snapshot(.completed, endedAfter: 65))
+        let replaced = expectation(description: "The edit replaces the Watch's copy")
+        recorder.onWrite = { replaced.fulfill() }
+
+        // Nothing else changes after the acknowledgement: it must start the pass itself.
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .saved)
+        await fulfillment(of: [replaced], timeout: 1)
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.saveAttempts, 1)
+        XCTAssertEqual(ledger.entry(for: id)?.lastWrittenEnd, start.addingTimeInterval(65 * 60))
+    }
+
+    func testADeleteMadeWhileWaitingOnTheWatchReachesTheHealthCopyWhenItSaves() async {
+        let reconciler = makeReconciler()
+        await finishOnWatchThenChange(reconciler, to: snapshot(.completed, endedAfter: 50, isDeleted: true))
+        let deleted = expectation(description: "The delete removes the Watch's copy")
+        recorder.onWrite = { deleted.fulfill() }
+
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .saved)
+        await fulfillment(of: [deleted], timeout: 1)
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.deletedIDs, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
+    }
+
+    /// Finishes a 50-minute Watch workout, then applies `change` while the finish waits on the Watch.
+    /// The Watch's copy has already reached this iPhone's Health store when it acknowledges.
+    private func finishOnWatchThenChange(_ reconciler: AppleHealthWorkoutReconciler, to change: AppleHealthWorkoutSnapshot) async {
+        await startOnWatch(reconciler)
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        await reconciler.requestReconciliation().value
+        source.snapshots = [change]
+        await reconciler.requestReconciliation().value
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
+        XCTAssertEqual(recorder.saveAttempts + recorder.deletedIDs.count, 0, "Nothing reaches Health before the acknowledgement")
+    }
 }
 
 @MainActor
@@ -314,6 +355,8 @@ private final class WatchTestRecorder: AppleHealthWorkoutRecording {
     var saveAttempts = 0
     var savedCopy: AppleHealthSavedCopy?
     var deletedIDs: [UUID] = []
+    /// Called after each save or delete reaches Health.
+    var onWrite: (() -> Void)?
 
     func authorization() -> AppleHealthAuthorization { .authorized }
     func liveSessionWorkoutIDs() -> Set<UUID> { liveIDs }
@@ -330,12 +373,14 @@ private final class WatchTestRecorder: AppleHealthWorkoutRecording {
         workoutID: UUID, startedAt: Date, endedAt: Date, syncVersion: Int64
     ) async throws(AppleHealthRecordingFailure) -> AppleHealthSaveConfirmation {
         saveAttempts += 1
+        onWrite?()
         return .visible
     }
     func deleteSavedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> Int {
         guard savedCopy != nil else { return 0 }
         savedCopy = nil
         deletedIDs.append(workoutID)
+        onWrite?()
         return 1
     }
 }
