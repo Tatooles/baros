@@ -153,21 +153,24 @@ save. The other device never saves that workout, even as a fallback.
   the copy is now gone, the person deleted it: it is marked removed and never
   restored. Otherwise the replacement stays pending and retries.
 - **Delete.** A tombstone deletes the Health copy with `deleteObjects(of:predicate:)`
-  on the sync identifier. Heart-rate samples from the workout stay in Health, and
-  the delete copy says so. If the delete is reverted (for example, by sync), the
-  workout is saved again with a higher version.
+  on the sync identifier. Heart-rate samples from the workout stay in Health. If
+  the delete is reverted (for example, by sync), the workout is saved again with a
+  higher version.
 - **iPhone-recorded workouts.** A replacement saves the new times only. It doesn't
   copy heart-rate samples, because copying would duplicate them in Health. The #462
   device check records whether HealthKit keeps the old samples attached to the
   replacement *(spike)*.
-- **Watch-recorded workouts.** Propagation happens only if the spike shows the
-  iPhone app can replace or delete the Watch app's workout. Otherwise edits and
-  deletes aren't propagated in 1.6, and the copy says so.
+- **Watch-recorded workouts.** Edited and deleted like iPhone-recorded ones, by the
+  iPhone. Health files the Watch app's workouts under the iPhone app's source, so
+  the iPhone's own-copy predicate finds them (the #464 device check deleted one).
+  The copy reaches the iPhone's Health store through Health's sync, so the
+  Watch's save isn't a confirmed save on the iPhone. Until the iPhone has read the
+  copy, a missing one means "not here yet", and the edit or delete retries.
 
 ### Boundaries
 
-- Only the device that recorded a workout writes it. Workouts that arrive by sync
-  from another device are never written.
+- Only the device that recorded a workout writes it, and its iPhone edits and
+  deletes it. Workouts that arrive by sync from another device are never written.
 - Nothing read from HealthKit is uploaded to Convex.
 - Baros never makes up values. Only the session's sensors write samples (heart rate,
   system-measured energy).

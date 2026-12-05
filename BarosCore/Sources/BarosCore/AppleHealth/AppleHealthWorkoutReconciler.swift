@@ -7,6 +7,7 @@ import Foundation
 @MainActor
 public final class AppleHealthWorkoutReconciler {
     private let recorder: any AppleHealthWorkoutRecording
+    private let watchLink: (any AppleHealthWatchLinking)?
     private let ledger: AppleHealthLedgerStore
     private let snapshotSource: any AppleHealthWorkoutSnapshotSource
     private let isSettingEnabled: () -> Bool
@@ -17,16 +18,20 @@ public final class AppleHealthWorkoutReconciler {
     private var generation = 0
     private var isReconciliationPending = false
     private var drainTask: Task<Void, Never>?
+    /// The workout whose Watch launch the current pass is waiting on.
+    private var launchingWorkoutID: UUID?
     private var expiryTasks: [UUID: Task<Void, Never>] = [:]
 
     public init(
         recorder: any AppleHealthWorkoutRecording,
         ledger: AppleHealthLedgerStore,
         snapshotSource: any AppleHealthWorkoutSnapshotSource,
+        watchLink: (any AppleHealthWatchLinking)? = nil,
         isSettingEnabled: @escaping () -> Bool,
         now: @escaping () -> Date = Date.init
     ) {
         self.recorder = recorder
+        self.watchLink = watchLink
         self.ledger = ledger
         self.snapshotSource = snapshotSource
         self.isSettingEnabled = isSettingEnabled
@@ -37,6 +42,7 @@ public final class AppleHealthWorkoutReconciler {
     @discardableResult
     public func requestReconciliation() -> Task<Void, Never> {
         isReconciliationPending = true
+        cancelLaunchIfWorkoutEnded()
         if let drainTask { return drainTask }
         let task = Task { [weak self] in
             guard let self else { return }
@@ -54,6 +60,11 @@ public final class AppleHealthWorkoutReconciler {
         for id in recorder.liveSessionWorkoutIDs() {
             recorder.discardSession(workoutID: id)
         }
+        // A Watch writer can't be ended from here: tell it to discard before its ledger entry goes.
+        // WatchConnectivity keeps the command queued until the Watch receives it.
+        for entry in ledger.entries.values where entry.writer == .watch && !entry.isTerminal && entry.phase != .saved {
+            watchLink?.send(.discard(workoutID: entry.workoutID, token: entry.watchToken ?? entry.workoutID))
+        }
         ledger.removeAll()
     }
 
@@ -61,6 +72,25 @@ public final class AppleHealthWorkoutReconciler {
     public func resumeAfterLocalDataReset() {
         isPaused = false
         requestReconciliation()
+    }
+
+    /// A pass waiting on a Watch launch can't see changes until the wait ends, so a workout finished or
+    /// discarded meanwhile would leave the Watch running for the whole launch timeout. Stop the wait now.
+    private func cancelLaunchIfWorkoutEnded() {
+        guard let launchingWorkoutID else { return }
+        guard let snapshot = try? snapshotSource.snapshots(includingWorkoutIDs: [launchingWorkoutID])
+            .first(where: { $0.workoutID == launchingWorkoutID }) else { return }
+        if snapshot.isDeleted || snapshot.status != .active {
+            watchLink?.cancelLaunch()
+        }
+    }
+
+    private func isStillActive(_ workoutID: UUID) -> Bool {
+        guard let snapshots = try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID]) else {
+            return true // Unknown isn't "ended": record it as before.
+        }
+        guard let snapshot = snapshots.first(where: { $0.workoutID == workoutID }) else { return false }
+        return !snapshot.isDeleted && snapshot.status == .active
     }
 
     private func drain() async {
@@ -88,7 +118,8 @@ public final class AppleHealthWorkoutReconciler {
         let environment = AppleHealthEnvironment(
             isSettingEnabled: isSettingEnabled(),
             authorization: recorder.authorization(),
-            now: now()
+            now: now(),
+            isWatchAvailable: watchLink?.isWatchAvailable ?? false
         )
 
         // A session recovered after a relaunch lost its age-limit timer: arm it for the time left.
@@ -121,6 +152,42 @@ public final class AppleHealthWorkoutReconciler {
         passGeneration: Int
     ) async {
         switch action {
+        case let .launchWatch(workoutID, startedAt, syncVersion):
+            launchingWorkoutID = workoutID
+            let isReady = await watchLink?.prepareWatchSession(workoutID: workoutID) ?? false
+            launchingWorkoutID = nil
+            guard isCurrent(passGeneration) else { return }
+            if !isReady, !isStillActive(workoutID) {
+                // Finished or discarded during the launch: start no session. The next pass saves a finished
+                // workout with the fallback and abandons a discarded one.
+                update(workoutID, passGeneration) { entry in
+                    entry.writer = .iPhone
+                    entry.phase = .sessionLost
+                }
+                return
+            }
+            guard isReady, let watchLink else {
+                // A definite or timed-out failure before any claim: the iPhone records it instead.
+                update(workoutID, passGeneration) { entry in
+                    entry.writer = .iPhone
+                    entry.phase = .recording
+                }
+                await perform(.startSession(workoutID: workoutID, startedAt: startedAt, syncVersion: syncVersion),
+                              snapshot: snapshot, passGeneration: passGeneration)
+                return
+            }
+            // Record the Watch as the writer before the claim leaves, so the iPhone can never also save it.
+            let token = UUID()
+            update(workoutID, passGeneration) { entry in
+                entry.writer = .watch
+                entry.phase = .recording
+                entry.watchToken = token
+            }
+            await watchLink.sendClaim(workoutID: workoutID, startedAt: startedAt, token: token, syncVersion: syncVersion)
+
+        case let .sendWatchCommand(command):
+            watchLink?.send(command)
+
         case let .startSession(workoutID, startedAt, syncVersion):
             do {
                 try await recorder.startSession(workoutID: workoutID, startedAt: startedAt, syncVersion: syncVersion)
@@ -287,6 +354,55 @@ public final class AppleHealthWorkoutReconciler {
                 }
             }
         }
+    }
+
+    /// The Watch carried out a command. Only an acknowledgement for the pending command counts.
+    public func handleWatchAcknowledgement(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome) {
+        // Only the current claim's acknowledgement counts; a delayed one for an old claim is ignored.
+        guard
+            !isPaused,
+            var entry = ledger.entry(for: workoutID),
+            entry.writer == .watch,
+            entry.watchToken == token
+        else { return }
+        switch outcome {
+        case .saved, .savedWhileLocked:
+            guard case .finish = entry.pendingWatchCommand else { return }
+            entry.phase = .saved
+            // Saved on the Watch, but the copy reaches this iPhone's Health store only through Health's own
+            // sync. Until the iPhone has read it, a missing copy means "not here yet", not "deleted in Health".
+            entry.isSaveConfirmed = false
+        case .discarded, .failed:
+            entry.phase = .abandoned
+        }
+        entry.pendingWatchCommand = nil
+        ledger.save(entry)
+        // An edit or delete made while the Watch was saving waited for this: apply it to the copy now.
+        requestReconciliation()
+    }
+
+    /// What the Watch should do with its session, when it asks (after a relaunch, or from its End button).
+    /// `nil` means keep recording. A workout the iPhone doesn't know is discarded.
+    public func watchCommand(forStatusOf workoutID: UUID, token: UUID, isEndRequest: Bool) -> AppleHealthWatchCommand? {
+        guard var entry = ledger.entry(for: workoutID), entry.writer == .watch, entry.watchToken == token else {
+            // A session for a workout or claim the iPhone doesn't know: it can never be saved.
+            return .discard(workoutID: workoutID, token: token)
+        }
+        if let pending = entry.pendingWatchCommand { return pending }
+        let isActive = (try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID]))?
+            .first { $0.workoutID == workoutID }?.status == .active
+        guard isEndRequest || !isActive else { return nil }
+        guard isActive else {
+            // Not active any more: the next pass decides finish or discard.
+            requestReconciliation()
+            return nil
+        }
+        // Ended on the Watch while the Baros workout continues: this workout gets no Health copy.
+        let command = AppleHealthWatchCommand.discard(workoutID: workoutID, token: token)
+        entry.pendingWatchCommand = command
+        entry.phase = .awaitingWatch
+        ledger.save(entry)
+        return command
     }
 
     /// One pass just after the new session reaches its age limit, even if nothing else changes.
