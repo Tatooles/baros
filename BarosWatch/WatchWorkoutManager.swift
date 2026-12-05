@@ -66,6 +66,9 @@ final class WatchWorkoutManager {
     }
 
     private func startNow(configuration: HKWorkoutConfiguration, attemptedAt: Date) async {
+        // A kept claim's session may still be running, and starting a session would end it. Recovering it
+        // first keeps that workout, and this launch then finds no room.
+        if state.isAwaitingRecovery { await recoverNow() }
         WatchDiagnostics.log("launch: start, phase \(phase), build \(Self.buildStamp), reachable \(messaging.isReachable)")
         uiTestRecording = nil
         // A session that's saving or setting up gets a moment to finish first.
@@ -109,8 +112,11 @@ final class WatchWorkoutManager {
         let sessionID = UUID()
         dispatch(.sessionRecovered(sessionID: sessionID, startedAt: recovered.startDate, at: .now))
         guard state.phase.session?.id == sessionID else { return } // Never claimed, so it was discarded.
-        await health.mirrorRecoveredSession()
-        dispatch(.recoveredSessionMirrored(sessionID: sessionID))
+        // Not awaited, so a launch queued behind this recovery isn't held up by the mirror.
+        Task {
+            await health.mirrorRecoveredSession()
+            dispatch(.recoveredSessionMirrored(sessionID: sessionID))
+        }
     }
 
     /// The End button.

@@ -292,8 +292,8 @@ final class WatchWorkoutStateTests: XCTestCase {
         var settledAfterRecovery = recoveredRecording
         settledAfterRecovery.recovery = .settled
 
-        XCTAssertEqual(kept.recovery, .pending(isWaitArmed: false), "a kept claim waits for recovery")
-        XCTAssertEqual(State(storedClaim: nil, outcomes: WatchOutcomeMemory()).recovery, .settled)
+        XCTAssertTrue(kept.isAwaitingRecovery, "a kept claim waits for recovery, and a launch asks first")
+        XCTAssertFalse(State(storedClaim: nil, outcomes: WatchOutcomeMemory()).isAwaitingRecovery)
 
         check([
             row(
@@ -310,36 +310,38 @@ final class WatchWorkoutStateTests: XCTestCase {
                 remembering((otherWorkout, .discarded), in: kept), acknowledged(.discarded, otherWorkout)
             ),
             row(
-                "a recovered session with a kept claim records, aged from its original start",
+                "a recovered session with a kept claim records, aged from its original start, and recovery is over",
                 kept, .sessionRecovered(sessionID: sessionID, startedAt: workoutStart, at: now),
-                recoveredRecording, [.armTimer(.ageLimit, after: 21597)]
+                settledAfterRecovery, [.armTimer(.ageLimit, after: 21597), .cancelTimers([.recoveryWait])]
             ),
             row(
                 "a recovered session with no start counts from now",
                 kept, .sessionRecovered(sessionID: sessionID, startedAt: nil, at: now),
-                State(phase: .recording(launched, claim), storedClaim: claim, recovery: .pending(isWaitArmed: false)),
-                [.armTimer(.ageLimit, after: 21600)]
+                State(phase: .recording(launched, claim), storedClaim: claim),
+                [.armTimer(.ageLimit, after: 21600), .cancelTimers([.recoveryWait])]
             ),
             row(
                 "a recovered session past the age limit ends at once",
                 kept, .sessionRecovered(sessionID: sessionID, startedAt: now.addingTimeInterval(-7 * 3600), at: now),
                 State(
                     phase: .recording(State.Session(id: sessionID, startDate: now.addingTimeInterval(-7 * 3600)), claim),
-                    storedClaim: claim, recovery: .pending(isWaitArmed: false)
+                    storedClaim: claim
                 ),
-                [.armTimer(.ageLimit, after: 0)]
+                [.armTimer(.ageLimit, after: 0), .cancelTimers([.recoveryWait])]
             ),
             row(
-                "mirrored: asks the iPhone, then runs the held commands",
-                heldCommands([finish], in: recoveredRecording), .recoveredSessionMirrored(sessionID: sessionID),
+                // End's reply times out in 10 s, sooner than a slow mirror can finish.
+                "held commands run once the session is back, without waiting for the mirror",
+                heldCommands([finish], in: waitArmed), .sessionRecovered(sessionID: sessionID, startedAt: workoutStart, at: now),
                 State(phase: .ending(recovered, claim), storedClaim: claim),
-                [.send(.statusRequest(workoutID: claim.workoutID, token: claim.token, isEndRequest: false)), .cancelTimers([.recoveryWait])]
-                    + saving
+                [.armTimer(.ageLimit, after: 21597), .cancelTimers([.recoveryWait])] + saving
             ),
             row(
-                "a recovered session that ended meanwhile asks nothing",
-                kept, .recoveredSessionMirrored(sessionID: sessionID), State(phase: .idle, storedClaim: claim), [.cancelTimers([.recoveryWait])]
+                "mirrored: asks the iPhone",
+                settledAfterRecovery, .recoveredSessionMirrored(sessionID: sessionID),
+                settledAfterRecovery, [.send(.statusRequest(workoutID: claim.workoutID, token: claim.token, isEndRequest: false))]
             ),
+            row("a recovered session that ended meanwhile asks nothing", idle, .recoveredSessionMirrored(sessionID: sessionID), idle, []),
             row("a recovered session that was never claimed discards", idle, .sessionRecovered(sessionID: sessionID, startedAt: nil, at: now), idle, discarded),
             row(
                 "no session came back: held commands are answered",
@@ -359,21 +361,6 @@ final class WatchWorkoutStateTests: XCTestCase {
             row(
                 "the recovery wait passes with a session: its claim is kept",
                 recoveredRecording, .timerFired(.recoveryWait), settledAfterRecovery, [.cancelTimers([.recoveryWait])]
-            ),
-            row(
-                // Recovery is never asked about a session that didn't survive. HealthKit runs one session at a time,
-                // so a new session means the kept claim's session is gone: recovery settles before the next claim.
-                "a new session settles a recovery that never reported",
-                kept, .sessionStarted(sessionID: sessionID, at: now),
-                waiting,
-                [.armTimer(.claimDeadline, after: 45), .armTimer(.ageLimit, after: 21600), .clearStoredClaim, .cancelTimers([.recoveryWait])]
-            ),
-            row(
-                "a new session answers commands held for the kept claim",
-                heldCommands([finish], in: waitArmed), .sessionStarted(sessionID: sessionID, at: now),
-                remembering((claim, .failed), in: waiting),
-                [.armTimer(.claimDeadline, after: 45), .armTimer(.ageLimit, after: 21600), .clearStoredClaim, .cancelTimers([.recoveryWait])]
-                    + acknowledged(.failed, claim)
             ),
         ])
     }
