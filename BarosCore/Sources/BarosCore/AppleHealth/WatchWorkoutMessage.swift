@@ -65,6 +65,7 @@ public enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     public init(data: Data) throws(DecodingError) {
         let decoder = JSONDecoder()
         guard let header = try? decoder.decode(Header.self, from: data) else { throw .malformed }
+        guard header.version >= 1 else { throw .malformed }
         guard header.version <= Self.currentVersion else { throw .unsupportedVersion(header.version) }
         guard let envelope = try? decoder.decode(Envelope.self, from: data) else { throw .malformed }
         self = envelope.message
