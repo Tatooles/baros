@@ -218,8 +218,8 @@ test("risk is high for any change in a data-safety path or what the Convex deplo
   ]);
 });
 
-test("risk is low for docs and tests only, and medium for anything else", () => {
-  const low = ["AGENTS.md", "docs/adr/1.md", "BarosUITests/A.swift", "BarosCore/Tests/BarosCoreTests/A.swift", "convex/sync.test.ts", "convex/syncSim/fleet.sim.ts", "SupportSite/tests/a.test.mjs"];
+test("risk is low for docs, tests, and agent config only, and medium for anything else", () => {
+  const low = ["AGENTS.md", "docs/adr/1.md", ".agents/skills/release/agents/openai.yaml", ".claude/skills", "skills-lock.json", "BarosUITests/A.swift", "BarosCore/Tests/BarosCoreTests/A.swift", "convex/sync.test.ts", "convex/syncSim/fleet.sim.ts", "SupportSite/tests/a.test.mjs"];
   assert.equal(classifyRisk(low).label, "risk:low");
   assert.equal(classifyRisk([]).label, "risk:low");
   for (const path of ["Baros/Features/Workout/WorkoutView.swift", "BarosCore/Sources/BarosCore/Formatting/WorkoutFormatters.swift", "convex/tsconfig.json", "SupportSite/package.json", ".github/workflows/app-ci.yml", "Baros/Assets.xcassets/AppIcon.png"]) {

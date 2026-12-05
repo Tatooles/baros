@@ -9,17 +9,22 @@ struct AddExerciseSheet: View {
     let session: WorkoutSession
     @Bindable var engine: ActiveWorkoutEngine
     var onAddExercise: (LoggedExercise) -> Void = { _ in }
-    @State private var showsAddError = false
+    @State private var addErrorMessage: String?
+
+    private var showsAddError: Binding<Bool> {
+        Binding(get: { addErrorMessage != nil }, set: { if !$0 { addErrorMessage = nil } })
+    }
 
     var body: some View {
         NavigationStack {
             ExercisePickerView(
                 mode: .add(existingExerciseIDs: Set(session.sortedLoggedExercises.compactMap { $0.exercise?.id }))
-            ) { exercises in
+            ) { exercises, asSuperset in
                 do {
                     let loggedExercises = try engine.addExercises(
                         exercises,
                         to: session,
+                        asSuperset: asSuperset,
                         ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
                         context: modelContext
                     )
@@ -27,14 +32,17 @@ struct AddExerciseSheet: View {
                         onAddExercise(firstExercise)
                     }
                     dismiss()
+                } catch let error as ActiveWorkoutEngineError {
+                    // A refused add, such as an archived exercise, won't succeed on retry.
+                    addErrorMessage = error.localizedDescription
                 } catch {
-                    showsAddError = true
+                    addErrorMessage = "The exercises weren't added. Your selection is still here. Try adding them again, or cancel to return to your workout."
                 }
             }
-            .alert("Couldn't Add Exercises", isPresented: $showsAddError) {
+            .alert("Couldn't Add Exercises", isPresented: showsAddError) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("The exercises weren't added. Your selection is still here. Try adding them again, or cancel to return to your workout.")
+                Text(addErrorMessage ?? "")
             }
         }
         .presentationDetents([.large])
@@ -71,7 +79,7 @@ struct SwapExerciseSheet: View {
 
     var body: some View {
         NavigationStack {
-            ExercisePickerView(mode: .swap(impactAtOpen)) { exercises in
+            ExercisePickerView(mode: .swap(impactAtOpen)) { exercises, _ in
                 if let replacement = exercises.first {
                     swap(with: replacement)
                 }
