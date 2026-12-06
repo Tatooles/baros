@@ -354,6 +354,29 @@ final class SyncStatusDisplayStateTests: XCTestCase {
         }
     }
 
+    // #458: a sync that can't reach the server never finishes, so the row
+    // would say "Syncing" forever without saying what's waiting.
+    func testLongRunningSyncShowsWaitingCount() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        func syncingState(startedSecondsAgo: TimeInterval) -> SyncStatusDisplayState {
+            SyncStatusDisplayState.make(
+                ownerTokenIdentifier: "issuer|owner_a", isSyncing: true,
+                syncStartedAt: now.addingTimeInterval(-startedSecondsAgo),
+                lastSyncedAt: Date(timeIntervalSince1970: 700), lastFailureMessage: nil,
+                pendingCount: 8, failedCount: 0, now: now
+            )
+        }
+
+        let quick = syncingState(startedSecondsAgo: SyncStatusDisplayState.longRunningSyncThreshold - 1)
+        let stuck = syncingState(startedSecondsAgo: SyncStatusDisplayState.longRunningSyncThreshold)
+
+        XCTAssertEqual(quick.kind, .syncing)
+        XCTAssertNil(quick.detailText)
+        XCTAssertEqual(stuck.kind, .syncing)
+        XCTAssertEqual(stuck.trailingText, "Syncing")
+        XCTAssertEqual(stuck.detailText, "8 waiting. Last synced 5 min ago.")
+    }
+
     func testLastSyncedUsesRelativeMinutes() {
         let state = SyncStatusDisplayState.make(
             ownerTokenIdentifier: "issuer|owner_a",

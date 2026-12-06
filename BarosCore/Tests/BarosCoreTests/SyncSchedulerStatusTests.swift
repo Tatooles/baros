@@ -250,6 +250,7 @@ final class SyncSchedulerStatusTests: XCTestCase {
         let syncStarted = expectation(description: "sync started")
         client.onFetchChanges = {
             XCTAssertTrue(scheduler.isSyncing)
+            XCTAssertNotNil(scheduler.syncStartedAt)
             syncStarted.fulfill()
         }
 
@@ -258,6 +259,7 @@ final class SyncSchedulerStatusTests: XCTestCase {
         try await waitUntil { !scheduler.isSyncing }
 
         XCTAssertFalse(scheduler.isSyncing)
+        XCTAssertNil(scheduler.syncStartedAt)
         XCTAssertFalse(scheduler.hasQueuedSyncRequest)
         XCTAssertNotNil(scheduler.lastSyncedAt)
         XCTAssertNil(scheduler.lastFailure)

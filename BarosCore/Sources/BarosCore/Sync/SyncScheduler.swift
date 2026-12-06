@@ -89,7 +89,9 @@ public final class SyncScheduler {
         }
     }
     public private(set) var requestCount = 0
-    public private(set) var isSyncing = false
+    /// When the running sync started, or nil when no sync is running.
+    public private(set) var syncStartedAt: Date?
+    public var isSyncing: Bool { syncStartedAt != nil }
     public private(set) var hasQueuedSyncRequest = false
     public private(set) var lastSyncedAt: Date?
     public private(set) var lastFailure: Failure?
@@ -426,7 +428,7 @@ public final class SyncScheduler {
     private func clearRuntimeStateForOwnerChange() {
         needsSync = false
         hasQueuedSyncRequest = false
-        isSyncing = false
+        syncStartedAt = nil
         lastSyncedAt = nil
         lastFailure = nil
         lastTransientCondition = nil
@@ -435,7 +437,7 @@ public final class SyncScheduler {
     private func startSyncTask(coordinator: SyncCoordinator, modelContext: ModelContext) {
         lastTransientCondition = nil
         syncTask = Task { @MainActor in
-            isSyncing = true
+            syncStartedAt = .now
             while true {
                 needsSync = false
                 hasQueuedSyncRequest = false
@@ -588,7 +590,7 @@ public final class SyncScheduler {
                 && currentOwnerTokenIdentifier != nil
                 && !isDeletionModeEnabled
             let shouldStartQueuedSync = hasValidQueuedSync && isCloudSyncAuthorized
-            isSyncing = false
+            syncStartedAt = nil
             syncTask = nil
             if shouldStartQueuedSync {
                 needsSync = false

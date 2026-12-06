@@ -31,9 +31,15 @@ public struct SyncStatusDisplayState {
     public let failureNoticeMessage: String?
     let userVisibleFailureMessage: String?
 
+    /// How long a sync runs before the row shows its waiting count. A quick
+    /// save-and-sync finishes well inside this, so the row keeps one line and
+    /// doesn't jump; a sync stuck on an unreachable server says what's waiting.
+    public static let longRunningSyncThreshold: TimeInterval = 5
+
     public static func make(
         ownerTokenIdentifier: String?,
         isSyncing: Bool,
+        syncStartedAt: Date? = nil,
         networkAvailability: NetworkAvailability = .unknown,
         transientCondition: SyncStableErrorCode? = nil,
         hasQueuedSyncRequest: Bool = false,
@@ -95,7 +101,14 @@ public struct SyncStatusDisplayState {
                 kind: .syncing,
                 title: "Sync Status",
                 subtitle: "Sending and receiving changes.",
-                detailText: nil,
+                detailText: isLongRunningSync(startedAt: syncStartedAt, now: now)
+                    ? countsText(
+                        pendingCount: pendingCount,
+                        failedCount: failedCount,
+                        lastSyncedAt: lastSyncedAt,
+                        now: now
+                    )
+                    : nil,
                 trailingText: "Syncing",
                 systemImage: "arrow.triangle.2.circlepath.icloud",
                 tint: .attention,
@@ -238,6 +251,11 @@ public struct SyncStatusDisplayState {
             failureNoticeMessage: nil,
             userVisibleFailureMessage: nil
         )
+    }
+
+    private static func isLongRunningSync(startedAt: Date?, now: Date) -> Bool {
+        guard let startedAt else { return false }
+        return now.timeIntervalSince(startedAt) >= longRunningSyncThreshold
     }
 
     private static func displayCopy(forFailureReason reason: SyncScheduler.FailureReason?) -> (
