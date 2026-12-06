@@ -168,6 +168,40 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertEqual(entries[ids[1]], .update)
         XCTAssertNil(entries[ids[2]])
         XCTAssertEqual(entries[session.id], .update)
+        // A reorder uploads only order and grouping, so it can't replace a newer
+        // note from another device (#480).
+        let scopes = try fieldScopes(context)
+        XCTAssertEqual(scopes[ids[0]], .layout)
+        XCTAssertEqual(scopes[ids[1]], .layout)
+    }
+
+    func testNoteEditUploadsOnlyContentAndANoteEditWithAReorderUploadsTheWholeRecord() throws {
+        let (context, session) = try makeWorkout(names: ["Bench", "Row", "Squat"])
+        let ids = session.sortedLoggedExercises.map(\.id)
+        var draft = CompletedWorkoutEditDraft(session: session)
+
+        draft.exercises[0].notes = "Moved and noted"
+        draft.exercises[2].notes = "Only noted"
+        draft.reorderExercises([ids[1], ids[0], ids[2]])
+        try save(draft, session, context)
+
+        let scopes = try fieldScopes(context)
+        XCTAssertNil(scopes[ids[0]] ?? nil, "Order and note changed: the whole record.")
+        XCTAssertEqual(scopes[ids[1]], .layout)
+        XCTAssertEqual(scopes[ids[2]], .content)
+    }
+
+    func testMenuSupersetChangeUploadsOnlyLayout() throws {
+        let (context, session) = try makeWorkout(names: ["Bench", "Row"])
+        let ids = session.sortedLoggedExercises.map(\.id)
+        var draft = CompletedWorkoutEditDraft(session: session)
+
+        draft.changeSuperset(.joinNext, forExerciseID: ids[0])
+        try save(draft, session, context)
+
+        let scopes = try fieldScopes(context)
+        XCTAssertEqual(scopes[ids[0]], .layout)
+        XCTAssertEqual(scopes[ids[1]], .layout)
     }
 
     func testReorderIgnoresAnIncompleteOrder() throws {
@@ -424,6 +458,13 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
             context.rollback()
             throw error
         }
+    }
+
+    /// Field scopes of active logged-exercise entries by entity id.
+    private func fieldScopes(_ context: ModelContext) throws -> [UUID: SyncFieldScope?] {
+        let entries = try context.fetch(FetchDescriptor<SyncOutboxEntry>())
+            .filter { $0.isActive && $0.entityKind == .loggedExercise }
+        return Dictionary(entries.map { ($0.entityID, $0.fieldScope) }, uniquingKeysWith: { $1 })
     }
 
     /// Active logged-exercise, set, and session entries by entity id.

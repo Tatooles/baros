@@ -357,6 +357,59 @@ final class SyncClientConvergenceTests: XCTestCase {
         XCTAssertEqual(exercise.syncBaseUpdatedAt, 1_812_345_678.5)
     }
 
+    // MARK: Field-scoped uploads (#480)
+
+    func testOfflineReorderSendsOnlyItsLayoutAndAdoptsTheOtherDevicesNewerNote() async throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        let graph = completedWorkout(context: context)
+        let loggedExercise = graph.loggedExercise
+        loggedExercise.notes = "Old note"
+        loggedExercise.syncBaseUpdatedAt = 210
+        try markBootstrapped(context, upgraded: true)
+
+        // Offline, this device moves Bench Press in the workout's editor.
+        loggedExercise.orderIndex = 1
+        loggedExercise.touch(now: Date(timeIntervalSince1970: 400))
+        try SyncOutboxRecorder().recordUpdate(entityKind: .loggedExercise, entityID: loggedExercise.id, ownerTokenIdentifier: owner,
+                                              fieldScope: .layout, context: context, now: start)
+
+        // Meanwhile another device changed the note. The server keeps that note
+        // under this device's order, so this upload isn't taken as sent.
+        func record(orderIndex: Int, updatedAt: Double, serverUpdatedAt: Double) -> SyncFetchChangesResponse {
+            SyncFetchChangesResponse(
+                userSettings: [], exercises: [], workoutSessions: [],
+                loggedExercises: [LoggedExerciseSyncRecord(
+                    clientId: loggedExercise.id.uuidString.lowercased(), createdAt: 110, updatedAt: updatedAt,
+                    deletedAt: nil, serverUpdatedAt: serverUpdatedAt,
+                    sessionClientId: graph.session.id.uuidString.lowercased(), exerciseClientId: nil,
+                    orderIndex: orderIndex, exerciseSnapshotName: "Bench Press", exerciseSnapshotEquipmentRaw: "other",
+                    exerciseSnapshotPrimaryMuscleGroupRaw: "other", hasSnapshotMetadata: true, notes: "Newer note",
+                    referenceNotes: nil, sourceLoggedExerciseID: nil
+                )],
+                loggedSets: [],
+                cursors: SyncChangeCursors(userSettings: 0, exercises: 0, loggedExercises: serverUpdatedAt),
+                hasMore: SyncHasMore(userSettings: false, exercises: false)
+            )
+        }
+        let client = FakeSyncClient()
+        client.fetchResponses = [
+            record(orderIndex: 0, updatedAt: 300, serverUpdatedAt: 30),
+            record(orderIndex: 1, updatedAt: 400.001, serverUpdatedAt: 31),
+        ]
+        client.loggedExerciseMutationResults = [SyncMutationResult(status: "ignored_stale", serverUpdatedAt: 31, updatedAt: 400.001)]
+        try await SyncCoordinator(client: client, clock: { self.start }).run(ownerTokenIdentifier: owner, context: context)
+
+        let upload = try XCTUnwrap(client.upsertedLoggedExercises.first)
+        XCTAssertEqual(upload.fieldScope, "layout")
+        XCTAssertEqual(upload.baseUpdatedAt, 210)
+        XCTAssertEqual(upload.orderIndex, 1)
+        XCTAssertEqual(loggedExercise.notes, "Newer note")
+        XCTAssertEqual(loggedExercise.orderIndex, 1)
+        XCTAssertEqual(loggedExercise.syncBaseUpdatedAt, 400.001)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<SyncOutboxEntry>()).isEmpty)
+    }
+
     // MARK: Rejections (#96)
 
     func testRejectionClassification() {

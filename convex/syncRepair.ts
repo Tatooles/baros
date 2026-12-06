@@ -568,7 +568,7 @@ export const restoreWorkoutAsCopy = internalMutation({
     });
     for (const loggedExercise of loggedExercises) {
       const newLoggedExerciseClientId = crypto.randomUUID().toLowerCase();
-      const { _id, _creationTime, ...fields } = loggedExercise;
+      const { _id, _creationTime, layoutSyncOrder: _layoutSyncOrder, ...fields } = loggedExercise;
       await ctx.db.insert("loggedExercises", {
         ...fields,
         ...live,

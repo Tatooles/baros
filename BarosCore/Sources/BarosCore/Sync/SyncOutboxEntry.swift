@@ -23,6 +23,9 @@ public final class SyncOutboxEntry: Identifiable {
     var nextAttemptAt: Date?
     /// The server's error code for the last rejection, or nil when uncoded.
     var lastRejectionCode: String?
+    /// For an update, the one field group it changed (`SyncFieldScope`), or nil
+    /// when it sends the whole record. Nil on entries saved before the field.
+    var fieldScopeRaw: String?
 
     init(
         id: UUID = UUID(),
@@ -78,6 +81,12 @@ public final class SyncOutboxEntry: Identifiable {
     var operation: SyncOperation? {
         get { SyncOperation(rawValue: operationRaw) }
         set { operationRaw = newValue?.rawValue ?? "" }
+    }
+
+    /// The field group the upload is scoped to. Only an update has one.
+    var fieldScope: SyncFieldScope? {
+        get { operation == .update ? fieldScopeRaw.flatMap(SyncFieldScope.init(rawValue:)) : nil }
+        set { fieldScopeRaw = newValue?.rawValue }
     }
 
     public var status: SyncOutboxStatus? {

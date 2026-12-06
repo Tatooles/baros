@@ -166,6 +166,10 @@ final class ConvexSyncArgumentMapperTests: XCTestCase {
         XCTAssertEqual(
             ConvexSyncArgumentMapper.loggedExerciseRecord(logged)["trackingMethodRaw"] as? String, "duration"
         )
+        // A whole-record upload leaves the scope out, as installed builds do.
+        XCTAssertNil(ConvexSyncArgumentMapper.loggedExerciseRecord(logged).index(forKey: "fieldScope"))
+        logged.fieldScope = "layout"
+        XCTAssertEqual(ConvexSyncArgumentMapper.loggedExerciseRecord(logged)["fieldScope"] as? String, "layout")
 
         var exercise = ExerciseSyncPayload(
             clientId: "exercise-1", createdAt: 1, updatedAt: 2, deletedAt: nil, seedIdentifier: nil,

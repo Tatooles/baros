@@ -22,10 +22,14 @@ import {
   workoutTemplatePayloadValidator,
 } from "./sync/validators";
 import {
+  acceptedSyncOrders,
   cascadedChildVersion,
+  decideScopedUpsert,
   decideTombstone,
-  decideUpsert,
+  effectiveFieldScope,
   syncedContentEquals,
+  type FieldScope,
+  type StoredVersion,
   type UpsertDecision,
 } from "./sync/merge";
 import { syncError, type SyncErrorCode } from "./sync/errors";
@@ -54,7 +58,10 @@ type NormalizedLoggedExercisePayload = LoggedExercisePayload & {
 };
 
 // updatedAt is the stored version after the call. Current builds use it as
-// the base of their next edit; installed builds ignore it.
+// the base of their next edit; installed builds ignore it. "ignored_stale"
+// means the stored record is not the one sent, so the device pulls it: none
+// of the upload applied, or a scoped upload applied over other fields another
+// device changed.
 type UpsertResult =
   | { status: "inserted"; serverUpdatedAt: number; updatedAt: number }
   | { status: "updated"; serverUpdatedAt: number; updatedAt: number }
@@ -589,7 +596,33 @@ type UpsertPlan<TRecord extends SyncPayload> = {
   updateFields: (record: TRecord, existing: SyncDoc) => Record<string, unknown>;
   // Only asked when the upload would keep the record live.
   parentState?: () => Promise<ParentState>;
+  // Set for a table whose uploads can be scoped to a field group: its layout
+  // fields. Every other synced field is content (sync/merge.ts, FieldScope).
+  layoutFields?: readonly string[];
 };
+
+// Sync bookkeeping, outside both field groups.
+const unscopedFields = new Set(["clientId", "createdAt", "updatedAt", "deletedAt"]);
+
+// The fields a scoped upload writes, and the rest of the record's synced fields.
+function splitFieldsByScope(
+  fields: Record<string, unknown>,
+  scope: FieldScope,
+  layoutFields: readonly string[],
+): { written: Record<string, unknown>; others: Record<string, unknown> } {
+  const written: Record<string, unknown> = {};
+  const others: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (unscopedFields.has(key)) continue;
+    const isLayout = layoutFields.includes(key);
+    if (isLayout === (scope === "layout")) {
+      written[key] = value;
+    } else {
+      others[key] = value;
+    }
+  }
+  return { written, others };
+}
 
 // Allocates the change-feed versions for one mutation. Each written row gets
 // its own value, because the per-table cursors page with a strict
@@ -640,8 +673,12 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
   plan: UpsertPlan<TRecord>,
 ): Promise<UpsertResult> {
   const { table } = plan;
-  // The base names the version an edit started from; it is not stored.
-  const { baseUpdatedAt, ...upload } = plan.record as TRecord & { baseUpdatedAt?: number | null };
+  // The base names the version an edit started from, and the scope the field
+  // group it changed; neither is stored.
+  const { baseUpdatedAt, fieldScope, ...upload } = plan.record as TRecord & {
+    baseUpdatedAt?: number | null;
+    fieldScope?: FieldScope;
+  };
   const record = upload as TRecord;
   const existing = await findSyncedRecord(ctx, table, ownerTokenIdentifier, record.clientId);
   const keepsRecordLive =
@@ -652,10 +689,19 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
       : { kind: "live" };
   const fields =
     existing === null ? plan.insertFields(record) : plan.updateFields(record, existing);
-  const decision = decideUpsert(existing, { ...record, baseUpdatedAt }, {
-    nowSeconds: Date.now() / 1000,
-    sameContent: existing !== null && sameSyncedFields(existing, fields),
+  const scope =
+    plan.layoutFields === undefined ? undefined : effectiveFieldScope(existing, { baseUpdatedAt, fieldScope });
+  const { written, others } =
+    scope === undefined
+      ? { written: fields, others: {} }
+      : splitFieldsByScope(fields, scope, plan.layoutFields!);
+  const nowSeconds = Date.now() / 1000;
+  const decision = decideScopedUpsert(existing, { ...record, baseUpdatedAt }, {
+    nowSeconds,
+    sameContent: existing !== null && sameSyncedFields(existing, written),
     parentDeletedAt: parent.kind === "deleted" ? parent.deletedAt : null,
+    scope,
+    otherFieldsMatch: existing !== null && sameSyncedFields(existing, others),
   });
   if (parent.kind === "missing" && keepsUploadLive(decision)) {
     throw syncError(parent.code, parent.message);
@@ -705,11 +751,13 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
     case "patch": {
       const serverUpdatedAt = await nextVersion();
       await ctx.db.patch(existing!._id, {
-        ...(decision.takeIncomingFields ? { ...fields, ownerTokenIdentifier } : {}),
+        ...(decision.takeIncomingFields ? { ...written, ownerTokenIdentifier } : {}),
         updatedAt: decision.updatedAt,
         deletedAt: decision.deletedAt,
         serverUpdatedAt,
-        ...(decision.syncOrder === undefined ? {} : { syncOrder: decision.syncOrder }),
+        ...(decision.syncOrder === undefined
+          ? {}
+          : acceptedSyncOrders(existing as StoredVersion, scope, decision.syncOrder, nowSeconds)),
       });
       if (decision.deletedAt !== null) {
         // Also on a row that was already deleted: children an older server
@@ -1098,6 +1146,9 @@ async function loggedSetParentState(
   );
 }
 
+// A reorder or regroup changes only these (sync/merge.ts, FieldScope).
+const loggedExerciseLayoutFields = ["orderIndex", "supersetGroupID"] as const;
+
 async function upsertLoggedExerciseByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
@@ -1110,6 +1161,7 @@ async function upsertLoggedExerciseByClientId(
     updateFields: (upload, existing) =>
       normalizeLoggedExerciseUpdatePayload(upload, existing as Doc<"loggedExercises">),
     parentState: () => loggedExerciseParentState(ctx, ownerTokenIdentifier, record),
+    layoutFields: loggedExerciseLayoutFields,
   });
 }
 

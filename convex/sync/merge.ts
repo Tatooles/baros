@@ -17,6 +17,13 @@
 //    ends up above the discarded one. Installed builds adopt a pulled record
 //    only when its `updatedAt` is greater than their own, so they then adopt
 //    the server's choice instead of keeping theirs forever.
+// 4. A current build can scope a logged exercise's upload to one field group
+//    (`FieldScope`): its layout (order and superset) or its content
+//    (everything else). A scoped upload is ordered against that group's own
+//    time and writes only that group, so a reorder from an offline device
+//    cannot replace another device's newer note, and a note edit cannot
+//    replace a newer reorder (#480). Uploads without a scope still carry the
+//    whole record, as installed builds send it.
 
 // Smallest step that keeps a stored version strictly above the one it beat.
 export const versionStepSeconds = 0.001;
@@ -30,8 +37,12 @@ export type StoredVersion = {
   // Milliseconds, assigned by the server when the version was written.
   serverUpdatedAt: number;
   // Conflict-ordering time, kept apart from the updatedAt installed builds
-  // compare. Absent on rows written before it existed.
+  // compare. Absent on rows written before it existed. On a logged exercise
+  // it orders the content fields.
   syncOrder?: number;
+  // A logged exercise's ordering time for its layout fields. Absent until a
+  // layout-scoped upload is accepted; until then it is `syncOrder`.
+  layoutSyncOrder?: number;
 };
 
 export type IncomingVersion = {
@@ -82,6 +93,90 @@ function isPlaceholder(stored: StoredVersion): boolean {
 // field existed fall back to their effective time.
 export function storedSyncOrder(stored: StoredVersion, nowSeconds: number): number {
   return stored.syncOrder ?? effectiveStoredTime(stored, nowSeconds);
+}
+
+// A logged exercise's field groups. An upload scoped to one leaves the other
+// as stored.
+export type FieldScope = "layout" | "content";
+
+// The scope a scoped upload is merged under. A record the device has never
+// synced, and a placeholder tombstone holding no fields yet, take the whole
+// upload.
+export function effectiveFieldScope(
+  stored: StoredVersion | null,
+  incoming: { baseUpdatedAt?: number | null; fieldScope?: FieldScope },
+): FieldScope | undefined {
+  if (stored === null || isPlaceholder(stored) || incoming.baseUpdatedAt == null) {
+    return undefined;
+  }
+  return incoming.fieldScope;
+}
+
+// The stored version as an upload of `scope` sees it: ordered by that field
+// group's time. A whole-record upload must beat the later of both groups.
+export function scopedStoredVersion(
+  stored: StoredVersion,
+  scope: FieldScope | undefined,
+  nowSeconds: number,
+): StoredVersion {
+  const content = storedSyncOrder(stored, nowSeconds);
+  const layout = stored.layoutSyncOrder ?? content;
+  const syncOrder =
+    scope === "layout" ? layout : scope === "content" ? content : Math.max(content, layout);
+  return { ...stored, syncOrder };
+}
+
+// The ordering times a row takes when an upload's fields win. A scoped upload
+// moves only its group's time and pins the other group's, which would
+// otherwise follow the row's. A whole record moves every group the row tracks.
+export function acceptedSyncOrders(
+  stored: StoredVersion,
+  scope: FieldScope | undefined,
+  syncOrder: number,
+  nowSeconds: number,
+): { syncOrder: number; layoutSyncOrder?: number } {
+  switch (scope) {
+    case "layout":
+      return { syncOrder: storedSyncOrder(stored, nowSeconds), layoutSyncOrder: syncOrder };
+    case "content":
+      return { syncOrder, layoutSyncOrder: stored.layoutSyncOrder ?? storedSyncOrder(stored, nowSeconds) };
+    case undefined:
+      return stored.layoutSyncOrder === undefined ? { syncOrder } : { syncOrder, layoutSyncOrder: syncOrder };
+  }
+}
+
+// Upsert decision for an upload that may be scoped to one field group.
+// `sameContent` compares only the fields the upload writes; `otherFieldsMatch`
+// says whether the stored fields outside its scope already equal the upload's.
+export function decideScopedUpsert(
+  stored: StoredVersion | null,
+  incoming: IncomingVersion,
+  context: {
+    nowSeconds: number;
+    sameContent: boolean;
+    parentDeletedAt: number | null;
+    scope: FieldScope | undefined;
+    otherFieldsMatch: boolean;
+  },
+): UpsertDecision {
+  const { scope, otherFieldsMatch, ...upsertContext } = context;
+  const decision = decideUpsert(
+    stored === null ? null : scopedStoredVersion(stored, scope, context.nowSeconds),
+    incoming,
+    upsertContext,
+  );
+  if (scope === undefined || otherFieldsMatch || decision.action !== "patch" || !decision.takeIncomingFields) {
+    return decision;
+  }
+  // The scope's fields win, but the record keeps another device's values for
+  // the rest, so it is not the record the device sent. The device pulls it
+  // as for any upload not taken as sent, and the stored version stays above
+  // the upload's.
+  return {
+    ...decision,
+    accepted: false,
+    updatedAt: Math.max(decision.updatedAt, incoming.updatedAt + versionStepSeconds),
+  };
 }
 
 // The ordering time an accepted upload gives the row: its own, and never

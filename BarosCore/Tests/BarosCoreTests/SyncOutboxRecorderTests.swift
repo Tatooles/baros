@@ -123,6 +123,47 @@ final class SyncOutboxRecorderTests: XCTestCase {
         XCTAssertEqual(entry.updatedAt, updatedAt)
     }
 
+    func testUpdateKeepsAFieldScopeOnlyWhileEveryEditSharesIt() throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        let recorder = SyncOutboxRecorder()
+        let now = Date(timeIntervalSince1970: 100)
+        func scope(after scopes: [SyncFieldScope?], createFirst: Bool = false) throws -> SyncFieldScope? {
+            let id = UUID()
+            if createFirst {
+                try recorder.recordCreate(entityKind: .loggedExercise, entityID: id, ownerTokenIdentifier: nil, context: context, now: now)
+            }
+            for fieldScope in scopes {
+                try recorder.recordUpdate(entityKind: .loggedExercise, entityID: id, ownerTokenIdentifier: nil,
+                                          fieldScope: fieldScope, context: context, now: now)
+            }
+            return try XCTUnwrap(fetchEntries(context).first { $0.entityID == id }).fieldScope
+        }
+
+        XCTAssertEqual(try scope(after: [.layout]), .layout)
+        XCTAssertEqual(try scope(after: [.layout, .layout]), .layout)
+        XCTAssertNil(try scope(after: [.layout, .content]), "Two groups send the whole record.")
+        XCTAssertNil(try scope(after: [.layout, nil]))
+        XCTAssertNil(try scope(after: [nil, .layout]))
+        XCTAssertNil(try scope(after: [.layout], createFirst: true), "A create sends the whole record.")
+    }
+
+    func testCreateOverAScopedUpdateSendsTheWholeRecord() throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        let recorder = SyncOutboxRecorder()
+        let id = UUID()
+        let now = Date(timeIntervalSince1970: 100)
+
+        try recorder.recordUpdate(entityKind: .loggedExercise, entityID: id, ownerTokenIdentifier: nil,
+                                  fieldScope: .layout, context: context, now: now)
+        try recorder.recordCreate(entityKind: .loggedExercise, entityID: id, ownerTokenIdentifier: nil, context: context, now: now)
+
+        let entry = try XCTUnwrap(fetchEntries(context).first)
+        XCTAssertEqual(entry.operation, .create)
+        XCTAssertNil(entry.fieldScopeRaw)
+    }
+
     func testUnattemptedCreateDeletedBeforeSyncRemovesEntry() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext

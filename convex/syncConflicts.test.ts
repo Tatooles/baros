@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import schema from "./schema";
-import { decideUpsert, effectiveStoredTime } from "./sync/merge";
+import { decideUpsert, effectiveFieldScope, effectiveStoredTime, scopedStoredVersion } from "./sync/merge";
 
 declare global {
   interface ImportMeta {
@@ -726,6 +726,202 @@ describe("#98 client clocks", () => {
   });
 });
 
+describe("#480 field-scoped logged exercise uploads", () => {
+  type Client = ReturnType<ReturnType<typeof convexTest>["withIdentity"]>;
+
+  // Seeds a workout and returns the logged exercise's stored version, the base
+  // both devices last pulled.
+  async function seedPulledWorkout(client: Client): Promise<number> {
+    await seedWorkout(client);
+    const changes = await client.mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors });
+    return changes.loggedExercises[0].updatedAt;
+  }
+
+  async function storedLoggedExercise(client: Client) {
+    const changes = await client.mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors });
+    return changes.loggedExercises[0];
+  }
+
+  test("a reorder from an offline device keeps another device's newer note", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+
+    // Device B edits the note and syncs.
+    const deviceB = await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { notes: "Pause reps", baseUpdatedAt: pulled, fieldScope: "content" }),
+    });
+    expect(deviceB.status).toBe("updated");
+
+    // Device A, offline with the old note, reorders later and reconnects.
+    const deviceAReorder = loggedExercise(now - 60, {
+      orderIndex: 1,
+      supersetGroupID: "group-1",
+      baseUpdatedAt: pulled,
+      fieldScope: "layout",
+    });
+    const result = await client.mutation(api.sync.upsertLoggedExercise, { record: deviceAReorder });
+    const stored = await storedLoggedExercise(client);
+
+    expect(stored.notes).toBe("Pause reps");
+    expect(stored.orderIndex).toBe(1);
+    expect(stored.supersetGroupID).toBe("group-1");
+    // A doesn't hold the merged record, so it pulls it, and the merge
+    // outranks A's copy for any build holding it.
+    expect(result.status).toBe("ignored_stale");
+    expect(stored.updatedAt).toBeGreaterThan(deviceAReorder.updatedAt);
+  });
+
+  test("a note edit from an offline device keeps another device's newer reorder", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { orderIndex: 2, baseUpdatedAt: pulled, fieldScope: "layout" }),
+    });
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 60, { notes: "Felt strong", baseUpdatedAt: pulled, fieldScope: "content" }),
+    });
+    const stored = await storedLoggedExercise(client);
+
+    expect(stored.notes).toBe("Felt strong");
+    expect(stored.orderIndex).toBe(2);
+  });
+
+  test("a reorder made offline before another device's note edit still applies", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+
+    // B's note edit is later than A's reorder, but touches other fields.
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 60, { notes: "Pause reps", baseUpdatedAt: pulled, fieldScope: "content" }),
+    });
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { orderIndex: 1, baseUpdatedAt: pulled, fieldScope: "layout" }),
+    });
+    const stored = await storedLoggedExercise(client);
+
+    expect(stored.notes).toBe("Pause reps");
+    expect(stored.orderIndex).toBe(1);
+  });
+
+  test("an older concurrent reorder still loses to a newer one", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 60, { orderIndex: 2, baseUpdatedAt: pulled, fieldScope: "layout" }),
+    });
+    const older = await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { orderIndex: 1, baseUpdatedAt: pulled, fieldScope: "layout" }),
+    });
+
+    expect(older.status).toBe("ignored_stale");
+    expect((await storedLoggedExercise(client)).orderIndex).toBe(2);
+  });
+
+  test("a retried reorder cannot undo the reorder that replaced it", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { notes: "Pause reps", baseUpdatedAt: pulled, fieldScope: "content" }),
+    });
+    // A's reorder applies over B's note; the response is lost.
+    const deviceAReorder = loggedExercise(now - 60, { orderIndex: 1, baseUpdatedAt: pulled, fieldScope: "layout" });
+    await client.mutation(api.sync.upsertLoggedExercise, { record: deviceAReorder });
+    // C pulls the merge and reorders again.
+    const merged = await storedLoggedExercise(client);
+    vi.setSystemTime((now + minute) * 1000);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(merged.updatedAt + 0.001, {
+        notes: "Pause reps",
+        orderIndex: 3,
+        baseUpdatedAt: merged.updatedAt,
+        fieldScope: "layout",
+      }),
+    });
+
+    const retry = await client.mutation(api.sync.upsertLoggedExercise, { record: deviceAReorder });
+    const stored = await storedLoggedExercise(client);
+    expect(retry.status).toBe("ignored_stale");
+    expect(stored.orderIndex).toBe(3);
+    expect(stored.notes).toBe("Pause reps");
+  });
+
+  test("a scoped upload whose other fields match the stored record is taken as sent", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+    const reorder = loggedExercise(now - 60, { orderIndex: 1, baseUpdatedAt: pulled, fieldScope: "layout" });
+
+    const result = await client.mutation(api.sync.upsertLoggedExercise, { record: reorder });
+    expect(result).toMatchObject({ status: "updated", updatedAt: now - 60 });
+    // Its retry is a duplicate.
+    expect((await client.mutation(api.sync.upsertLoggedExercise, { record: reorder })).status).toBe("ignored_stale");
+    expect((await storedLoggedExercise(client)).updatedAt).toBe(now - 60);
+  });
+
+  test("an installed build's whole-record upload still replaces every field", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { orderIndex: 1, baseUpdatedAt: pulled, fieldScope: "layout" }),
+    });
+
+    const installed = loggedExercise(now - 60, { notes: "Installed", orderIndex: 4 });
+    const result = await client.mutation(api.sync.upsertLoggedExercise, { record: installed });
+    const stored = await storedLoggedExercise(client);
+    expect(result.status).toBe("updated");
+    expect(stored.notes).toBe("Installed");
+    expect(stored.orderIndex).toBe(4);
+    expect(legacyClientAdopts({ updatedAt: now - 300 }, stored)).toBe(true);
+  });
+
+  test("a whole-record upload must still beat a newer reorder", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 60, { orderIndex: 1, baseUpdatedAt: pulled, fieldScope: "layout" }),
+    });
+
+    const concurrent = await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { notes: "Older", baseUpdatedAt: pulled }),
+    });
+    const stored = await storedLoggedExercise(client);
+    expect(concurrent.status).toBe("ignored_stale");
+    expect(stored.orderIndex).toBe(1);
+    expect(stored.notes).toBe("");
+  });
+
+  test("a scoped upload of a record the server lacks stores the whole record", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    await client.mutation(api.sync.upsertExercise, { record: exercise(now - 600) });
+    await client.mutation(api.sync.upsertWorkoutSession, { record: session(now - 600) });
+    // A placeholder tombstone holds no fields of its own yet.
+    await client.mutation(api.sync.tombstone, {
+      entityKind: "loggedExercises",
+      clientId: "logged-exercise-2",
+      deletedAt: now - 120,
+    });
+
+    for (const clientId of ["logged-exercise-1", "logged-exercise-2"]) {
+      await client.mutation(api.sync.upsertLoggedExercise, {
+        record: loggedExercise(now - 60, {
+          clientId,
+          notes: "Kept",
+          orderIndex: 1,
+          baseUpdatedAt: now - 600,
+          fieldScope: "layout",
+        }),
+      });
+    }
+    const changes = await client.mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors });
+    expect(changes.loggedExercises).toHaveLength(2);
+    for (const stored of changes.loggedExercises) {
+      expect(stored).toMatchObject({ notes: "Kept", orderIndex: 1 });
+      expect(stored).not.toHaveProperty("fieldScope");
+    }
+  });
+});
+
 describe("merge rule", () => {
   const stored = { updatedAt: now - 60, deletedAt: null, serverUpdatedAt: (now - 60) * 1000 };
 
@@ -741,6 +937,24 @@ describe("merge rule", () => {
         parentDeletedAt: null,
       }),
     ).toEqual({ action: "ignore" });
+  });
+
+  test("a scoped upload is ordered by its own field group's time", () => {
+    const row = { ...stored, syncOrder: now - 30, layoutSyncOrder: now - 10 };
+    expect(scopedStoredVersion(row, "content", now).syncOrder).toBe(now - 30);
+    expect(scopedStoredVersion(row, "layout", now).syncOrder).toBe(now - 10);
+    expect(scopedStoredVersion(row, undefined, now).syncOrder).toBe(now - 10);
+    // Before any layout-scoped upload, both groups share the row's time.
+    expect(scopedStoredVersion({ ...stored, syncOrder: now - 30 }, "layout", now).syncOrder).toBe(now - 30);
+  });
+
+  test("only a current build's edit of a synced record is merged by scope", () => {
+    const placeholder = { ...stored, createdAt: 0, deletedAt: now - 60 };
+    expect(effectiveFieldScope(stored, { baseUpdatedAt: now - 60, fieldScope: "layout" })).toBe("layout");
+    expect(effectiveFieldScope(stored, { baseUpdatedAt: null, fieldScope: "layout" })).toBeUndefined();
+    expect(effectiveFieldScope(stored, { fieldScope: "layout" })).toBeUndefined();
+    expect(effectiveFieldScope(null, { baseUpdatedAt: now - 60, fieldScope: "layout" })).toBeUndefined();
+    expect(effectiveFieldScope(placeholder, { baseUpdatedAt: now - 60, fieldScope: "layout" })).toBeUndefined();
   });
 
   test("a deletion is never undone, whatever the timestamps", () => {

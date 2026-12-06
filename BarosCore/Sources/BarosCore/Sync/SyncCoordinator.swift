@@ -1079,7 +1079,9 @@ public final class SyncCoordinator {
             guard session.syncOwnerTokenIdentifier == ownerTokenIdentifier else {
                 throw SyncCoordinatorError.ownerMismatch(entityKind: .loggedExercise, entityID: entry.entityID)
             }
-            return try await client.upsertLoggedExercise(SyncPayloadMapper.loggedExercisePayload(from: loggedExercise))
+            return try await client.upsertLoggedExercise(
+                SyncPayloadMapper.loggedExercisePayload(from: loggedExercise, fieldScope: entry.fieldScope)
+            )
         case (.loggedSet, .create), (.loggedSet, .update):
             guard let set = try findLoggedSet(id: entry.entityID, context: context) else {
                 return try await client.tombstone(entityKind: .loggedSet, clientId: entry.entityID, deletedAt: fallbackTimestamp)

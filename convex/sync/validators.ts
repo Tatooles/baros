@@ -83,6 +83,10 @@ export const loggedExercisePayloadValidator = v.object({
   supersetGroupID: v.optional(nullableString),
   // Omitted by builds from before timed exercises; the stored value is kept.
   trackingMethodRaw: v.optional(v.string()),
+  // Current builds only, and only with a base: the one field group this
+  // upload changes (sync/merge.ts, FieldScope). Omitted, the upload carries
+  // the whole record. Not stored.
+  fieldScope: v.optional(v.union(v.literal("layout"), v.literal("content"))),
 });
 
 export const loggedSetPayloadValidator = v.object({

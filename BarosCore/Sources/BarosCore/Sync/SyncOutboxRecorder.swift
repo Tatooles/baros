@@ -112,6 +112,7 @@ struct SyncOutboxRecorder {
             if entry.operation != .delete {
                 entry.operation = .create
             }
+            entry.fieldScope = nil
             entry.refreshPending(now: now)
             return entry
         }
@@ -134,10 +135,14 @@ struct SyncOutboxRecorder {
         return lhs.createdAt < rhs.createdAt
     }
 
+    /// Records an update. Pass `fieldScope` only when the edit changed that one
+    /// field group of a logged exercise and nothing else; the upload then
+    /// leaves the record's other fields to the server.
     func recordUpdate(
         entityKind: SyncEntityKind,
         entityID: UUID,
         ownerTokenIdentifier: String?,
+        fieldScope: SyncFieldScope? = nil,
         context: ModelContext,
         now: Date
     ) throws {
@@ -149,22 +154,26 @@ struct SyncOutboxRecorder {
             ownerTokenIdentifier: ownerTokenIdentifier,
             context: context
         ) {
-            if entry.operation != .delete {
-                entry.operation = entry.operation == .create ? .create : .update
+            if entry.operation == .update {
+                // An entry in flight still carries its earlier edit, so the
+                // scope only widens until the entry completes.
+                entry.fieldScope = SyncFieldScope.merging(entry.fieldScope, fieldScope)
+            } else if entry.operation != .delete {
+                entry.operation = .create
             }
             entry.refreshPending(now: now)
             return
         }
 
-        context.insert(
-            SyncOutboxEntry(
-                entityKind: entityKind,
-                entityID: entityID,
-                operation: .update,
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                now: now
-            )
+        let entry = SyncOutboxEntry(
+            entityKind: entityKind,
+            entityID: entityID,
+            operation: .update,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            now: now
         )
+        entry.fieldScope = fieldScope
+        context.insert(entry)
     }
 
     func recordDelete(

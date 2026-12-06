@@ -626,6 +626,7 @@ public struct WorkoutHistoryMutationService {
                     entityID: loggedExercise.id,
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     shouldRecordOwnerlessOutbox: shouldRecordOwnerlessOutbox,
+                    fieldScope: .content,
                     context: context,
                     now: now
                 )
@@ -923,11 +924,14 @@ public struct WorkoutHistoryMutationService {
             }
             guard didChange, !insertedIDs.contains(loggedExercise.id) else { continue }
             loggedExercise.stampEdit(now: now)
+            // Order and grouping only, so the upload leaves the note to the
+            // server, which may hold a newer one from another device (#480).
             try recordUpdateIfNeeded(
                 entityKind: .loggedExercise,
                 entityID: loggedExercise.id,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 shouldRecordOwnerlessOutbox: shouldRecordOwnerlessOutbox,
+                fieldScope: .layout,
                 context: context,
                 now: now
             )
@@ -1119,6 +1123,7 @@ public struct WorkoutHistoryMutationService {
         entityID: UUID,
         ownerTokenIdentifier: String?,
         shouldRecordOwnerlessOutbox: Bool,
+        fieldScope: SyncFieldScope? = nil,
         context: ModelContext,
         now: Date
     ) throws {
@@ -1127,6 +1132,7 @@ public struct WorkoutHistoryMutationService {
             entityKind: entityKind,
             entityID: entityID,
             ownerTokenIdentifier: ownerTokenIdentifier,
+            fieldScope: fieldScope,
             context: context,
             now: now
         )

@@ -4,7 +4,7 @@ import XCTest
 @testable import BarosCore
 
 /// The sync models as installed builds store them, before rejection counts,
-/// dead-lettering, sync bases and the one-time update step.
+/// dead-lettering, sync bases, the one-time update step and field scopes.
 private enum InstalledSyncSchema {
     /// One record model, to check `syncBaseUpdatedAt` migrates over existing rows.
     @Model
@@ -124,6 +124,7 @@ final class SyncSchemaMigrationTests: XCTestCase {
         XCTAssertEqual(entry.rejectionCount, 0, "Old stuck entries start with no rejections counted.")
         XCTAssertNil(entry.nextAttemptAt)
         XCTAssertNil(entry.firstRejectedAt)
+        XCTAssertNil(entry.fieldScope, "Waiting updates still send the whole record.")
 
         let state = try XCTUnwrap(context.fetch(FetchDescriptor<SyncCursorState>()).first)
         XCTAssertEqual(state.exercisesCursor, 34)
