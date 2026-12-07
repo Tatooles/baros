@@ -21,7 +21,7 @@ A user regroups and rearranges exercises in the active workout, and changes whic
 - Active workout → an exercise card's `•••` menu (`ExerciseMenuButton-N`).
 - Active workout → `Edit` at the bottom left (`ActiveWorkoutEditButton`) opens the Edit Workout sheet.
 - History → a workout → `Edit` (`EditWorkoutButton`) opens the completed workout's editor. Each exercise card has a `•••` menu (`HistoryExerciseMenuButton-N`), and `Add Exercise` (`AddHistoryExerciseButton`) is below the last card.
-- The completed editor's `ReorderHistoryExercisesButton` opens the same reorder list, titled `Exercises` and shown only with two or more exercises. It closes with `DoneReorderExercisesButton` instead of Save. Not yet driven with agent-device.
+- The completed editor's `ReorderHistoryExercisesButton`, shown only when the workout has two or more exercises, opens the same reorder list, titled `Exercises`. It closes with `DoneReorderExercisesButton` instead of Save. Not yet driven with agent-device.
 - Templates have their own superset editor. See [templates.md](./templates.md).
 
 ## Driving it with agent-device
@@ -59,7 +59,7 @@ Completed workout (fresh launch with the completed seed):
 
 - Unlike the active workout sheet, the Edit Workout list and the completed editor scroll with `scroll down --until`.
 - Edit Workout's row identifiers are `ReorderExerciseRow-<uuid>`. The cell's label, the exercise name, is easier to match.
-- A `gesture drag` that drops onto the destination's grip moves nothing. The dragged block's center has to pass above the destination block's midpoint (`ReorderExercisesList.updateSlot`). The UI test helper `dragSuperset` aims 24 pt above the destination's top. Dropping onto the cell above the destination works, and so do a hold and a slow move (`800 1500 800`). Check the new order in `snapshot -i` after every drag.
+- With the seeded trio and pair, a `gesture drag` that dropped onto the destination's grip moved nothing. The dragged block's center has to pass above the destination block's midpoint (`ReorderExercisesList.updateSlot`). The UI test helper `dragSuperset` puts the dragged block's center 24 pt above the destination's top. Dropping onto the cell above the destination works, and so do a hold and a slow move (`800 1500 800`). Check the new order in `snapshot -i` after every drag.
 - A member's menu always has `RemoveFromSupersetButton-N`. It also offers `JoinPreviousSupersetButton-N` or `SupersetWithNextButton-N` when the neighbor on that side isn't in its superset, so a group's first or last member can show both kinds. `JoinPreviousSupersetButton-0` never exists.
 - On iOS 27, Cancel's prompt is a popover with only `Discard Changes`. A tap outside it, on the element labeled `dismiss popup`, keeps editing. On iOS 26 the prompt also lists `Keep Editing`.
 - When the swap drops logged sets or a note, `ExercisePickerSwapImpactText` matches two elements, the warning icon and the text, so `get attrs` on it fails as ambiguous. The confirm button's `value` carries the same message.
