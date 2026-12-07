@@ -1,6 +1,6 @@
 ---
 name: verify-baros
-description: Drive the real Baros iPhone app on a pool iOS Simulator to prove a change works the way a user meets it, and capture screenshot and accessibility-tree evidence. Use when verifying a UI or behavior change in the running app, collecting PR before/after evidence, or reproducing a bug by hand, rather than writing or running XCTest.
+description: Drive the real Baros iPhone app on a pool iOS Simulator to prove a change works the way a user meets it, and capture screenshot and accessibility-tree evidence. Use when verifying a UI or behavior change in the running app, capturing screenshots or recordings from it, or reproducing a bug by hand, rather than writing or running XCTest.
 ---
 
 # Verify Baros
@@ -106,7 +106,7 @@ Proof standards:
 - **Capture the action and the resulting state.** Save a screenshot and accessibility tree before the key action and after it, not only the final screen.
 - **Check side effects in a second view.** A saved workout must appear in History with the right set labels. A settings change must show on the screen that uses it. A deletion must leave History empty.
 - **Name what was faked.** `--uitest-force-signed-out-auth` and `--uitest-sync-owner` replace Clerk and Convex. Evidence gathered with them doesn't prove sign-in or real sync. Say so, and use a real account flow when that is the claim.
-- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result. PR evidence needs the device and version, and the screenshots go to GitHub, never into the repo.
+- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result.
 
 ## Cleanup
 
