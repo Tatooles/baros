@@ -127,11 +127,11 @@ for d in devices:
         print("ok    no claim blocks this device" + ("; open reclaims a dead owner: " + who if o else ""))
     elif mine and session == mine:
         print("ok    claimed by your session %s" % session)
-    elif not mine and ws and os.path.realpath(ws) == repo:
-        # Another thread in this worktree has its own session, so a matching worktree does not prove the claim is yours.
-        print("info  claimed by session %s from this checkout%s. Set AD_SESSION to the session device_open returned to confirm it is yours." % (session, idle))
     else:
-        print("FAIL  claimed by %s (blocked by %s); open fails with DEVICE_IN_USE. Pick another pool slot. Never close or release it." % (who, d.get("blockedBy", "?")))
+        # Only AD_SESSION proves a claim is yours: other threads in this worktree have their own sessions,
+        # and before device_open you hold no claim at all.
+        mine_hint = "" if mine else " If it is the session device_open gave you, rerun with AD_SESSION=%s." % session
+        print("FAIL  claimed by %s (blocked by %s); open fails with DEVICE_IN_USE. Pick another pool slot. Never close or release it.%s" % (who, d.get("blockedBy", "?"), mine_hint))
         failed += 1
 sys.exit(failed)
 ' "$udid" "$repo" <<<"$status_json"

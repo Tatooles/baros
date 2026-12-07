@@ -78,7 +78,7 @@ It checks that the device is a booted iOS pool device that no other session hold
 
 A device is busy when another session holds a storage-guard lease or an agent-device claim on it. The guard's `status` doesn't show claims, so `open` can fail with `DEVICE_IN_USE` on a device the guard calls free. `doctor.sh <udid>` checks both. It names the owning session, its worktree, and when it last ran a command.
 
-A claim that blocks the device may be abandoned. T3 Code keeps a thread's claim until that thread runs `close`, even after the thread has finished, and the doctor can't tell the difference. A lease idle for 10 minutes doesn't block you. The doctor reports it as info, and the guard releases it on your next simulator call.
+A claim that blocks the device may be abandoned. T3 Code keeps a thread's claim until that thread runs `close`, even after the thread has finished, and the doctor can't tell the difference. A lease idle past the guard's limit, 10 minutes by default, doesn't block you unless a process such as `xcodebuild test` still drives the device. The doctor reports it as info, and the guard releases it on your next simulator call.
 
 When the doctor fails on a lease or claim:
 
