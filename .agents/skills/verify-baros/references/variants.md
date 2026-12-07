@@ -4,7 +4,7 @@
 
 Pool simulators are shared, so change the app before the simulator. Use these in order:
 
-1. **The app's own appearance setting.** Go to Settings, run `"$AD" scroll down` until `id=AppAppearancePicker` exists, press it, then press `label=Light`, `label=Dark`, or `label=System`. `get attrs id=AppAppearancePicker` reads the choice from `"value"`. After the baseline's `--uitest-reset-app-appearance`, Baros is Dark, so Light is the variant to check. The choice survives relaunch. Restore it with a baseline relaunch, which resets it, and confirm the value reads `Dark` again.
+1. **The app's own appearance setting.** Go to Settings, run `"$AD" scroll down` until `id=AppAppearancePicker` exists, press it, then press `label=Light`, `label=Dark`, or `label=System`. `get attrs id=AppAppearancePicker` reads the choice from `"value"`. After the baseline's `--uitest-reset-app-appearance`, Baros is Dark, so Light is the variant to check. The choice survives relaunch until the next baseline launch resets it to Dark.
 2. **Per-launch overrides**, which last only for that launch:
    - `--uitest-accessibility-dynamic-type` forces accessibility size 3 on the app shell.
    - `--uitest-reduce-motion` makes the rest timer behave as if Reduce Motion were on.
@@ -14,7 +14,7 @@ Pool simulators are shared, so change the app before the simulator. Use these in
    - Change them with `"$AD" settings text-size accessibility-large` or `"$AD" settings appearance dark`. Then relaunch with `open --relaunch`, because a running app adopts a new text size only at its next configuration change.
    - Before Cleanup, set each value back with `"$AD" settings text-size <original>` and `"$AD" settings appearance <original>`. Read them again, and write the original and restored values in `README.txt`.
 
-The pool's normal values are text size `large` and appearance `light`. If the doctor shows something else, another session left it. Mention it, but don't change it. Never run `settings reset-keychain`, which wipes every app's keychain on the device, and never change another app's permissions.
+The pool's normal simulator values are text size `large` and appearance `light`. That's separate from the app's own setting, which the baseline sets to Dark. If the doctor shows something else, another session left it. Mention it, but don't change it. Never run `settings reset-keychain`, which wipes every app's keychain on the device, and never change another app's permissions.
 
 ## The iOS 26 device
 

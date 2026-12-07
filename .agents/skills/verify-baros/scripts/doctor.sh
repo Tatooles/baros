@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Read-only: is this simulator + build worth driving? Changes nothing, including lease state.
-# Usage: doctor.sh <simulator-udid> [<path-to-Baros.app>]
+# Usage: [AD_SESSION=<session>] doctor.sh <simulator-udid> [<path-to-Baros.app>]
 #   Without an app path it checks only whether the device is free. Run it that way before device_open.
 #   With an app path, run it after installing the build (SKILL.md -> Launch step 3).
+#   AD_SESSION is agentDevice.session from device_open; it lets the doctor recognize your own claim.
 # Exit 0 when every check passes; each failing check prints FAIL with what to do.
 set -uo pipefail
 udid="$(printf '%s' "${1:?usage: doctor.sh <simulator-udid> [<path-to-Baros.app>]}" | tr a-f A-F)"
@@ -49,76 +50,91 @@ else
 fi
 
 # Raw guard state, read without running the guard (its `status` command reaps idle leases).
-# The lease is ours when its pid is one of this script's ancestors: the agent that ran it.
 # Each Python check prints its lines and exits with its failure count.
 lease_file="$HOME/.claude/simulator-pool-state.json"
 if [ -f "$lease_file" ]; then
   ancestors=""; p=$$
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do ancestors="$ancestors $p"; p="$(ps -o ppid= -p "$p" | tr -d ' ')"; done
   python3 -c '
-import json, os, sys
-lease = json.load(open(sys.argv[1])).get("leases", {}).get(sys.argv[2])
-ancestors = sys.argv[3].split()
+import json, os, sys, time
+lease_file, udid, ancestors, pool = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4]
+try:
+    lease = json.load(open(lease_file)).get("leases", {}).get(udid)
+except Exception as e:
+    print("info  could not read %s (%s); the guard still blocks a leased device" % (lease_file, e))
+    sys.exit(0)
 if not lease:
     print("ok    no lease recorded; the storage hook reserves it on your first simulator call")
     sys.exit(0)
+try:
+    idle_limit = float(json.load(open(pool)).get("idleReleaseMinutes", 10)) * 60
+except Exception:
+    idle_limit = 600
 session, pid = lease.get("session", "?"), str(lease.get("pid"))
+idle_min = (time.time() - lease.get("last_used", time.time())) // 60
+mine = os.environ.get("CLAUDE_CODE_SESSION_ID")
 try:
     os.kill(int(pid), 0); alive = True
 except (ValueError, ProcessLookupError):
     alive = False
 except PermissionError:
     alive = True
-if pid in ancestors or session == os.environ.get("CLAUDE_CODE_SESSION_ID"):
+if mine and session == mine:
     print("ok    leased by this session (%s)" % session)
 elif not alive:
-    print("info  lease by %s, whose process %s is gone; the guard reaps it on the next simulator call" % (session, pid))
+    print("info  lease by %s, whose process %s is gone; the guard releases it on the next simulator call" % (session, pid))
+elif idle_min * 60 >= idle_limit:
+    print("info  lease by %s has been idle %d min; the guard releases it on the next simulator call, unless a process such as xcodebuild test still drives the device" % (session, idle_min))
+elif pid in ancestors:
+    # Codex sessions share one app-server process, so a shared pid does not prove the lease is yours.
+    print("info  leased by session %s through this agent process; if that is not your session, pick another pool slot" % session)
 else:
-    print("FAIL  leased by session %s (pid %s); pick a free pool slot or wait. Never install over its app." % (session, pid))
+    print("FAIL  leased by session %s (pid %s, idle %d min); pick another pool slot. Never install over its app." % (session, pid, idle_min))
     sys.exit(1)
-' "$lease_file" "$udid" "$ancestors"
+' "$lease_file" "$udid" "$ancestors" "$HOME/.claude/simulator-pool.json"
   fails=$((fails + $?))
 fi
 
-# agent-device keeps its own claim per device, separate from the lease above. T3's long-lived
-# daemon owns every T3 session's claim, so a thread that ended without `close` leaves a claim
-# agent-device still calls live, and `open` refuses with DEVICE_IN_USE. `device status` reads
-# the claim files without contacting the daemon. The $AD launcher refuses `device`, so call
-# agent-device's entry point directly.
+# agent-device keeps its own claim per device, separate from the lease above. `device status`
+# reads the claim files without contacting the daemon, and its devices list says whether a new
+# session can open the device (acquirable) or what blocks it (blockedBy). The $AD launcher
+# refuses `device`, so call agent-device's entry point directly.
 agd="${AGENT_DEVICE_JS:-$(ls -d "$HOME"/.t3/tools/agent-device/*/node_modules/agent-device/bin/agent-device.mjs 2>/dev/null | sort -V | tail -1)}"
 if [ -n "$agd" ] && [ -f "$agd" ] && command -v node >/dev/null; then
-  claims_json="$(node "$agd" device status --platform ios --udid "$udid" --json 2>/dev/null)"
+  status_json="$(node "$agd" device status --platform ios --udid "$udid" --json 2>/dev/null)"
   python3 -c '
 import json, os, sys, time
-udid, repo = sys.argv[1], os.path.realpath(sys.argv[2])
+udid, repo, mine = sys.argv[1], os.path.realpath(sys.argv[2]), os.environ.get("AD_SESSION", "")
 try:
-    claims = json.load(sys.stdin)["data"]["claims"]
+    devices = json.load(sys.stdin)["data"]["devices"]
 except Exception:
-    print("info  agent-device claim: could not read `device status`; quote any DEVICE_IN_USE error instead")
+    print("info  could not read agent-device `device status`; if open fails with DEVICE_IN_USE, quote its error")
     sys.exit(0)
-claims = [c for c in claims if c.get("deviceKey", "").upper().endswith(udid)]
-if not claims:
+devices = [d for d in devices if d.get("deviceKey", "").upper().endswith(udid)]
+if not devices:
     print("ok    no agent-device session claims this device")
 failed = 0
-for c in claims:
-    o = c.get("owner", {})
-    session, ws, kind = o.get("session", "?"), o.get("workspace") or "", c.get("classification", "?")
+for d in devices:
+    o = d.get("owner") or {}
+    session, ws = o.get("session", "?"), o.get("workspace") or ""
     events = os.path.join(o.get("stateDir") or "", "sessions", session, "events.ndjson")
     idle = ""
     if os.path.exists(events):
         idle = ", last command %d min ago" % ((time.time() - os.path.getmtime(events)) // 60)
     gone = "" if not ws or os.path.isdir(ws) else " (that worktree no longer exists)"
     who = "agent-device session %s from %s%s%s" % (session, ws or "an unknown workspace", gone, idle)
-    if kind == "stale":
-        print("info  stale claim (its owner process is gone) by " + who + "; agent-device reclaims it on the next open")
-    elif ws and os.path.realpath(ws) == repo:
+    if d.get("acquirable"):
+        print("ok    no claim blocks this device" + ("; open reclaims a dead owner: " + who if o else ""))
+    elif mine and session == mine:
+        print("ok    claimed by your session %s" % session)
+    elif not mine and ws and os.path.realpath(ws) == repo:
         # Another thread in this worktree has its own session, so a matching worktree does not prove the claim is yours.
-        print("info  claimed (%s) by session %s from this checkout%s. If device_open gave you another session, open fails with DEVICE_IN_USE." % (kind, session, idle))
+        print("info  claimed by session %s from this checkout%s. Set AD_SESSION to the session device_open returned to confirm it is yours." % (session, idle))
     else:
-        print("FAIL  claimed (%s) by %s; open fails with DEVICE_IN_USE. Pick another pool slot or wait with open --wait <ms>. Never close or release it." % (kind, who))
+        print("FAIL  claimed by %s (blocked by %s); open fails with DEVICE_IN_USE. Pick another pool slot. Never close or release it." % (who, d.get("blockedBy", "?")))
         failed += 1
 sys.exit(failed)
-' "$udid" "$repo" <<<"$claims_json"
+' "$udid" "$repo" <<<"$status_json"
   fails=$((fails + $?))
 else
   info "agent-device not found; can't check its device claims"
