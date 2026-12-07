@@ -173,12 +173,6 @@ public struct ActiveWorkoutSetInput {
         return Commit(values: values, shouldPersist: values != storedValues)
     }
 
-    func preparedLinkedValues(current: Values, previous: PreviousSetPerformance?, suggestions: Values) -> Values {
-        var input = self
-        return input.preparedValuesForSetAction(current: current, weightUnit: .pounds,
-            completesSet: true, isCompleted: false, previous: previous, suggestions: suggestions)
-    }
-
     public mutating func preparedValuesForSetAction(
         current: Values,
         weightUnit: MeasurementUnit,
@@ -250,10 +244,7 @@ public struct ActiveWorkoutSetInput {
 public final class ActiveSetInputRegistry {
     public init() {}
 
-    public typealias LinkedPreparation = (ActiveWorkoutSetInput.Values, PreviousSetPerformance?, ActiveWorkoutSetInput.Values) -> ActiveWorkoutSetInput.Values
-
     private struct Registration {
-        var prepareLinked: LinkedPreparation?
         var fields: Set<WorkoutField>
         var commit: () -> Void
         var prepareForRPESelection: ((Bool) -> ActiveWorkoutSetInput.Values)?
@@ -266,8 +257,7 @@ public final class ActiveSetInputRegistry {
     public func register(
         fields: [WorkoutField],
         commit: @escaping () -> Void,
-        prepareForRPESelection: ((Bool) -> ActiveWorkoutSetInput.Values)? = nil,
-        prepareLinked: LinkedPreparation? = nil
+        prepareForRPESelection: ((Bool) -> ActiveWorkoutSetInput.Values)? = nil
     ) -> UUID {
         let id = UUID()
         guard !fields.isEmpty else { return id }
@@ -281,7 +271,6 @@ public final class ActiveSetInputRegistry {
             registrationIDs[field] = id
         }
         registrations[id] = Registration(
-            prepareLinked: prepareLinked,
             fields: Set(fields),
             commit: commit,
             prepareForRPESelection: prepareForRPESelection
@@ -302,20 +291,12 @@ public final class ActiveSetInputRegistry {
         return registrations[id]?.prepareForRPESelection?(completesSet)
     }
 
-    func prepareLinkedSet(id: UUID, current: ActiveWorkoutSetInput.Values,
-                          previous: PreviousSetPerformance?, suggestions: ActiveWorkoutSetInput.Values) -> ActiveWorkoutSetInput.Values? {
-        guard let registration = registrationIDs[.setReps(id)] else { return nil }
-        return registrations[registration]?.prepareLinked?(current, previous, suggestions)
-    }
-
     public func updateRegistration(
         _ id: UUID,
         commit: @escaping () -> Void,
-        prepareForRPESelection: ((Bool) -> ActiveWorkoutSetInput.Values)?,
-        prepareLinked: LinkedPreparation? = nil
+        prepareForRPESelection: ((Bool) -> ActiveWorkoutSetInput.Values)?
     ) {
         guard var registration = registrations[id] else { return }
-        registration.prepareLinked = prepareLinked
         registration.commit = commit
         registration.prepareForRPESelection = prepareForRPESelection
         registrations[id] = registration
