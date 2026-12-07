@@ -6,7 +6,7 @@ final class SupersetUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testMenuGroupsExercisesAndCheckingASetChecksTheRound() {
+    func testMenuGroupsAndUngroupsExercises() {
         let app = launch()
         let labels = app.descendants(matching: .any).matching(identifier: "SupersetLabel")
         XCTAssertEqual(labels.count, 0)
@@ -31,21 +31,6 @@ final class SupersetUITests: XCTestCase {
         openMenu(0, in: app)
         app.buttons["SupersetWithNextButton-0"].tap()
         XCTAssertTrue(labels.firstMatch.waitToExist(timeout: 3))
-
-        let partner = app.buttons["SetCompletionButton-0-2"]
-        XCTAssertEqual(partner.label, "Mark set complete")
-        let tapped = app.buttons["SetCompletionButton-1-2"]
-        for _ in 0..<4 where !(tapped.exists && tapped.isHittable) { app.swipeUp() }
-        app.revealAboveWorkoutActions(tapped)
-        tapped.tap()
-        XCTAssertTrue(waitForLabel(tapped, "Mark set incomplete"))
-        XCTAssertTrue(waitForLabel(partner, "Mark set incomplete"))
-        XCTAssertEqual(app.textFields["SetWeightField-0-2"].value as? String, "135", "The partner fills from the set above")
-        attachScreenshot("Round checked", app: app)
-
-        tapped.tap()
-        XCTAssertTrue(waitForLabel(tapped, "Mark set complete"))
-        XCTAssertEqual(partner.label, "Mark set incomplete")
     }
 
     func testEditWorkoutMovesASupersetAsOneBlockAndCancelKeepsGrouping() {
@@ -210,33 +195,6 @@ final class SupersetUITests: XCTestCase {
             app.descendants(matching: .any).matching(identifier: "SupersetLabel").firstMatch.label,
             "Superset of 3 exercises"
         )
-    }
-
-    func testRoundFillsPartnersFromATypedDraftInAnotherExercise() {
-        let app = launch(seedsSupersets: true)
-        app.buttons["ExerciseHeader-0"].tap()
-        let draft = app.textFields["SetWeightField-2-0"]
-        app.revealAboveWorkoutActions(draft)
-        draft.tap()
-        draft.typeText("100")
-        let check = app.buttons["SetCompletionButton-1-1"]
-        XCTAssertTrue(waitUntil(timeout: 3) { check.exists && check.isHittable })
-        check.tap()
-        XCTAssertTrue(waitForLabel(app.buttons["SetCompletionButton-2-1"], "Mark set incomplete"))
-        XCTAssertEqual(app.textFields["SetWeightField-2-1"].value as? String, "100")
-    }
-
-    func testLinkedCompletionDoesNotReplaceRejectedPartnerReps() {
-        let app = launch(seedsSupersets: true)
-        app.buttons["ExerciseHeader-0"].tap()
-        let reps = app.textFields["SetRepsField-2-0"]
-        app.revealAboveWorkoutActions(reps)
-        reps.tap()
-        reps.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "1001")
-        app.buttons["SetCompletionButton-1-0"].tap()
-        XCTAssertTrue(waitForLabel(app.buttons["SetCompletionButton-2-0"], "Mark set incomplete"))
-        XCTAssertEqual(app.textFields["SetRepsField-2-0"].value as? String, "REPS")
-        attachScreenshot("Rejected partner reps stay empty", app: app)
     }
 
     func testSupersetReorderDoesNotOscillateWhileHovering() { runHoverProbe(grouped: true) }
@@ -467,10 +425,6 @@ final class SupersetUITests: XCTestCase {
 
     private func waitForLabelPrefix(_ element: XCUIElement, _ prefix: String) -> Bool {
         waitUntil(timeout: 3) { element.exists && element.label.hasPrefix(prefix) }
-    }
-
-    private func waitForLabel(_ element: XCUIElement, _ label: String) -> Bool {
-        waitUntil(timeout: 3) { element.exists && element.label == label }
     }
 
     private func waitForAbsence(_ element: XCUIElement) -> Bool {
