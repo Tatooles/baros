@@ -903,13 +903,17 @@ public final class ActiveWorkoutEngine {
                 if set.isCompleted, restTimer.isEnabled, let exercise = set.loggedExercise,
                    let session = exercise.session, session.status == .active {
                     let round = roundSets(for: set)
-                    guard round.allSatisfy(\.isCompleted) else { return }
-                    let records = (try? context.fetch(FetchDescriptor<UserSettings>())) ?? []
-                    let settings = UserSettings.visibleSettingsRecords(from: records,
-                        ownerTokenIdentifier: restSettingsOwnerTokenIdentifier ?? session.syncOwnerTokenIdentifier).first
-                    restTimer.start(sessionID: session.id, setID: set.id,
-                        duration: RestDurationLookup.seconds(settings: settings),
-                        participatingSetIDs: round.map(\.id))
+                    if round.allSatisfy(\.isCompleted) {
+                        let records = (try? context.fetch(FetchDescriptor<UserSettings>())) ?? []
+                        let settings = UserSettings.visibleSettingsRecords(from: records,
+                            ownerTokenIdentifier: restSettingsOwnerTokenIdentifier ?? session.syncOwnerTokenIdentifier).first
+                        restTimer.start(sessionID: session.id, setID: set.id,
+                            duration: RestDurationLookup.seconds(settings: settings),
+                            participatingSetIDs: round.map(\.id))
+                    } else {
+                        // Starting the next round ends the last rest, as completing any set does.
+                        restTimer.cancel(sessionID: session.id)
+                    }
                 } else {
                     restTimer.cancel(ifStartedBy: set.id)
                 }

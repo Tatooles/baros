@@ -168,6 +168,30 @@ final class SupersetWorkoutTests: XCTestCase {
         XCTAssertNil(timer.current, "Unchecking any member cancels the round's rest")
         XCTAssertTrue(b.isCompleted)
         XCTAssertTrue(c.isCompleted)
+
+        try engine.toggleSetCompletion(a, context: context)
+        XCTAssertNotNil(timer.current)
+        try engine.toggleSetCompletion(session.sortedLoggedExercises[0].sortedSets[1], context: context)
+        XCTAssertNil(timer.current, "Starting the next round ends the last round's rest")
+    }
+
+    func testFailedSaveOfTheRoundsLastSetStartsNoRestAndRetryRestsTheRound() throws {
+        let (context, session) = try makeWorkout(names: ["A", "B"], groups: [0, 0], setCount: 1)
+        let timer = RestTimerCoordinator(schedulesTasks: false)
+        let engine = ActiveWorkoutEngine(restTimer: timer, reportSetSaveFailure: { _ in })
+        let (a, b) = (session.sortedLoggedExercises[0].sortedSets[0], session.sortedLoggedExercises[1].sortedSets[0])
+        try engine.toggleSetCompletion(a, context: context)
+
+        XCTAssertThrowsError(try engine.toggleSetCompletion(
+            b, context: context, save: { _ in throw CocoaError(.fileWriteUnknown) }
+        ))
+        XCTAssertTrue(a.isCompleted)
+        XCTAssertFalse(b.isCompleted)
+        XCTAssertNil(timer.current)
+
+        try engine.retrySetSave(in: session, context: context)
+        XCTAssertTrue(b.isCompleted)
+        XCTAssertEqual(Set(try XCTUnwrap(timer.current).rest.setIDs), [a.id, b.id])
     }
 
     func testRoundRestWaitsOnlyForGroupedMembersWithASetAtThatPosition() throws {
