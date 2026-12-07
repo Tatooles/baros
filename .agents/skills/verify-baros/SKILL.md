@@ -11,7 +11,7 @@ Start with [features/README.md](features/README.md): it indexes the feature reci
 
 ## Rules that protect other sessions
 
-- Use only devices in `~/.claude/simulator-pool.json`, by UUID. Never create, clone, or erase a simulator, and never install a runtime. Use an iOS 27 slot. Use the iOS 26 device only as [references/variants.md](references/variants.md) describes. Skip the watchOS device.
+- Use only devices in `~/.claude/simulator-pool.json`, by UUID. Never create, clone, or erase a simulator, and never install a runtime. Use an iOS 27 slot. Use the iOS 26 device only as [Light mode, text size, and iOS 26](#light-mode-text-size-and-ios-26) says. Skip the watchOS device.
 - One device per session. Check that a device is free before you open it (Launch step 2). If another session holds it, follow [Busy devices](#busy-devices).
 - Put build output at an absolute path in your scratchpad, or at `<worktree>/DerivedData/baros-verify`, which git ignores. Never put it anywhere else in the checkout.
 - Always launch with `--uitest-in-memory-store`, and never add `--uitest-reset-persistent-store`. Leaving out the in-memory flag puts the app on the simulator's saved store. The reset flag deletes that store's files even when the in-memory flag is also set. The in-memory store starts empty on every launch, so two runs can't corrupt each other or saved data. Two agents can't share one simulator, though: the device lease is the isolation boundary.
@@ -126,7 +126,13 @@ Proof standards:
 
 ### Light mode, text size, and iOS 26
 
-Read [references/variants.md](references/variants.md) before checking a change in light mode, at another text size, or on iOS 26.
+A normal check runs in the baseline's dark mode, at the simulator's default text size, on an iOS 27 slot. Check the others only when the change calls for it, or when the user asks:
+
+- **Light mode:** the change touches colors or appearance.
+- **A larger text size:** the change touches layout or text that could be cut off or wrap.
+- **iOS 26:** the change has code that behaves differently there, such as an `if #available` branch or an API that's new in iOS 27.
+
+Skip them otherwise. For how to check each one, read [references/variants.md](references/variants.md).
 
 ## Cleanup
 

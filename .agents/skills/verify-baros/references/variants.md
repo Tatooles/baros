@@ -18,7 +18,7 @@ The pool's normal values are text size `large` and appearance `light`. If the do
 
 ## The iOS 26 device
 
-Baros's deployment target is iOS 26, and the pool's iPhone 17 Pro (iOS 26 minimum), `51E510C9-BCF0-4DF4-B137-C6C492802064`, runs it. Check iOS 26 only when the change has code that behaves differently there, such as an `if #available` branch or an API that's new in iOS 27, or when the user asks.
+Baros's deployment target is iOS 26, and the pool's iPhone 17 Pro (iOS 26 minimum), `51E510C9-BCF0-4DF4-B137-C6C492802064`, runs it.
 
 Use the same build on both runtimes:
 
