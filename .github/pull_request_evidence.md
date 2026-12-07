@@ -24,9 +24,9 @@ BEFORE_APP="$("$BASE/.agents/skills/verify-baros/scripts/build.sh" <scratchpad>/
 AFTER_APP="$(.agents/skills/verify-baros/scripts/build.sh <scratchpad>/dd-after)"
 ```
 
-1. Write the steps as a scratch script that takes `$AD` and an output folder, so both sides run the same commands.
-2. Install `$BEFORE_APP`, run `"$BASE/.agents/skills/verify-baros/scripts/doctor.sh" <udid> "$BEFORE_APP"`, and run the script into a `before` folder.
-3. Install `$AFTER_APP`, run `.agents/skills/verify-baros/scripts/doctor.sh <udid> "$AFTER_APP"`, and run the script into an `after` folder.
+1. Write the steps as a scratch script that takes `$AD` and a file prefix, and saves every capture in one folder as `<prefix><step>.png`. Both sides then run the same commands, and their files have different names.
+2. Install `$BEFORE_APP`, run `AD_SESSION=<agentDevice.session> "$BASE/.agents/skills/verify-baros/scripts/doctor.sh" <udid> "$BEFORE_APP"`, and run the script with the prefix `before-`.
+3. Install `$AFTER_APP`, run `AD_SESSION=<agentDevice.session> .agents/skills/verify-baros/scripts/doctor.sh <udid> "$AFTER_APP"`, and run the script with the prefix `after-`.
 4. Remove the worktree with `git worktree remove --force "$BASE"`.
 
 If the "before" build lacks a launch argument or ID that the steps use, its run stops at that step. Say so in the comparison, and keep the step in the "after" run.
@@ -51,7 +51,7 @@ Upload the files to a secret gist:
 scripts/pr-evidence/upload.sh "PR #<n> evidence" <files>...
 ```
 
-It prints an `<img>` tag or link for each file. Paste them into the PR body. Gists are flat, so give files unique names first, such as `before-02-set-filled.png` and `after-02-set-filled.png`. Anyone with the link can view a secret gist.
+It prints an `<img>` tag or link for each file. Paste them into the PR body. Gists are flat, so it refuses two files with the same name. Anyone with the link can view a secret gist.
 
 If you're driving a browser signed in to github.com, you can drag the files into the PR description instead. GitHub then hosts them and plays videos inline, up to 10 MB per file.
 

@@ -8,12 +8,12 @@ import ImageIO
 import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
-guard args.count >= 3 else {
-    FileHandle.standardError.write("usage: video-to-gif.swift <in.mp4> <out.gif> [fps=5] [width=360]\n".data(using: .utf8)!)
+let fps = args.count > 3 ? Double(args[3]) : 5
+let width = args.count > 4 ? Double(args[4]) : 360
+guard args.count >= 3, let fps, let width, fps.isFinite, fps > 0, width.isFinite, width > 0 else {
+    FileHandle.standardError.write("usage: video-to-gif.swift <in.mp4> <out.gif> [fps=5] [width=360], with fps and width above 0\n".data(using: .utf8)!)
     exit(2)
 }
-let fps = args.count > 3 ? Double(args[3]) ?? 5 : 5
-let width = args.count > 4 ? Double(args[4]) ?? 360 : 360
 
 let asset = AVURLAsset(url: URL(fileURLWithPath: args[1]))
 let duration = try await asset.load(.duration).seconds
