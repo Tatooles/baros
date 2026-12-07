@@ -40,6 +40,7 @@ scripts/pr-evidence/video-to-gif.swift "$EVIDENCE/run.mp4" "$EVIDENCE/run.gif"
 "$AD" record contact-sheet "$EVIDENCE/run.mp4" --out "$EVIDENCE/run-sheet.png"
 ```
 
+- For a before/after pair, give recordings the same prefix as the screenshots, such as `before-run.mp4` and `after-run.mp4`, so the second doesn't overwrite the first.
 - The contact sheet puts the frames where the screen changed into one PNG. Look at it to confirm the recording shows what you claim.
 - Keep clips to the changed behavior. If the GIF is too large to load quickly, lower its frame rate or width: `video-to-gif.swift <in> <out> [fps=5] [width=360]`.
 
@@ -51,7 +52,7 @@ Upload the files to a secret gist:
 scripts/pr-evidence/upload.sh "PR #<n> evidence" <files>...
 ```
 
-It prints an `<img>` tag or link for each file. Paste them into the PR body. Gists are flat, so it refuses two files with the same name. Anyone with the link can view a secret gist.
+It prints an `<img>` tag or link for each file. Paste them into the PR body. Gists are flat, so it refuses two files with the same name, ignoring case. Anyone with the link can view a secret gist.
 
 If you're driving a browser signed in to github.com, you can drag the files into the PR description instead. GitHub then hosts them and plays videos inline, up to 10 MB per file.
 

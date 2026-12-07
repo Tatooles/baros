@@ -6,15 +6,20 @@
 set -euo pipefail
 title="${1:?usage: upload.sh <title> <file>...}"; shift
 [ $# -gt 0 ] || { echo "no files to upload" >&2; exit 2; }
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 seen=" "
 for f in "$@"; do
   [ -f "$f" ] || { echo "missing $f" >&2; exit 2; }
-  name="$(basename "$f")"
-  [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "rename $name: use only letters, digits, dots, dashes, and underscores" >&2; exit 2; }
-  [ "$name" != README.md ] || { echo "rename README.md: the gist uses that name" >&2; exit 2; }
-  case "$seen" in *" $name "*) echo "two files are named $name; gists are flat, so give them unique names such as before-$name" >&2; exit 2;; esac
-  seen="$seen$name "
+  name="$(basename -- "$f")"
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "rename $name: start with a letter or digit, then use only letters, digits, dots, dashes, and underscores" >&2; exit 2; }
+  # macOS file names ignore case, so compare them lowercased.
+  key="$(lower "$name")"
+  [ "$key" != readme.md ] || { echo "rename $name: the gist uses README.md" >&2; exit 2; }
+  case "$seen" in *" $key "*) echo "two files are named $name, ignoring case; gists are flat, so give them unique names such as before-$name" >&2; exit 2;; esac
+  seen="$seen$key "
 done
+# Look up the owner before creating anything, so this failing can't leave a gist behind.
+owner="$(gh api user -q .login)"
 work="$(mktemp -d)"; id=""; uploaded=""
 # On any failure after the gist exists, delete it rather than leave an empty secret gist behind.
 trap 'rm -rf "$work"; [ -z "$id" ] || [ -n "$uploaded" ] || gh gist delete "$id" --yes >/dev/null 2>&1' EXIT
@@ -23,18 +28,17 @@ printf '# %s\n\nBaros PR evidence. See .github/pull_request_evidence.md in the r
 url="$(gh gist create --desc "$title" "$work/README.md")"  # secret unless --public
 id="${url##*/}"
 gh gist clone "$id" "$work/gist" -- --quiet
-for f in "$@"; do cp "$f" "$work/gist/$(basename "$f")"; done
+for f in "$@"; do cp -- "$f" "$work/gist/$(basename -- "$f")"; done
 git -C "$work/gist" add -A
 git -C "$work/gist" -c user.name=baros-pr-evidence -c user.email=baros-pr-evidence@users.noreply.github.com \
   commit --quiet -m "$title"
 git -C "$work/gist" push --quiet origin HEAD
-uploaded=1
 sha="$(git -C "$work/gist" rev-parse HEAD)"
-owner="$(gh api user -q .login)"
+uploaded=1
 echo "gist: $url" >&2
 for f in "$@"; do
-  name="$(basename "$f")"; raw="https://gist.githubusercontent.com/$owner/$id/raw/$sha/$name"
-  case "$name" in
+  name="$(basename -- "$f")"; raw="https://gist.githubusercontent.com/$owner/$id/raw/$sha/$name"
+  case "$(lower "$name")" in
     *.png|*.jpg|*.jpeg|*.gif) echo "<img src=\"$raw\" width=\"300\" alt=\"${name%.*}\">";;
     *) echo "[${name}]($raw)";;
   esac

@@ -10,13 +10,17 @@ import UniformTypeIdentifiers
 let args = CommandLine.arguments
 let fps = args.count > 3 ? Double(args[3]) : 5
 let width = args.count > 4 ? Double(args[4]) : 360
-guard args.count >= 3, let fps, let width, fps.isFinite, fps > 0, width.isFinite, width > 0 else {
-    FileHandle.standardError.write("usage: video-to-gif.swift <in.mp4> <out.gif> [fps=5] [width=360], with fps and width above 0\n".data(using: .utf8)!)
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write((message + "\n").data(using: .utf8)!)
     exit(2)
+}
+guard args.count >= 3, let fps, let width, fps > 0, fps <= 30, width >= 16, width <= 2000 else {
+    fail("usage: video-to-gif.swift <in.mp4> <out.gif> [fps=5, up to 30] [width=360, 16 to 2000]")
 }
 
 let asset = AVURLAsset(url: URL(fileURLWithPath: args[1]))
-let duration = try await asset.load(.duration).seconds
+guard let duration = try? await asset.load(.duration).seconds,
+      duration.isFinite, duration > 0, duration <= 3600 else { fail("\(args[1]) has no readable video under an hour long") }
 let generator = AVAssetImageGenerator(asset: asset)
 generator.appliesPreferredTrackTransform = true
 generator.maximumSize = CGSize(width: width, height: width * 4)
@@ -36,7 +40,7 @@ let frameProperties = [
 
 for index in 0..<count {
     let time = CMTime(seconds: Double(index) / fps, preferredTimescale: 600)
-    let (image, _) = try await generator.image(at: time)
+    guard let (image, _) = try? await generator.image(at: time) else { fail("can't read a frame from \(args[1])") }
     CGImageDestinationAddImage(destination, image, frameProperties)
 }
 guard CGImageDestinationFinalize(destination) else { fatalError("GIF encode failed") }
