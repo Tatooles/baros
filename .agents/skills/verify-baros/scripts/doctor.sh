@@ -133,19 +133,15 @@ if [ -d "$app" ]; then
   esac
   built_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" 2>/dev/null)"
   [ "$built_id" = "$bundle" ] && ok "bundle id $bundle" || fail "bundle id is '$built_id', expected $bundle"
-  dd="$(cd "$app/../../../.." && pwd)"  # <dd>/Build/Products/<cfg>/Baros.app
-  stamp_file="$dd/baros-verify-source.txt"
-  # build.sh records which checkout it built from, which can be another worktree.
-  src="$(cat "$dd/baros-verify-checkout.txt" 2>/dev/null || echo "$repo")"
-  [ "$src" = "$repo" ] && side="the checkout" || side="its source checkout $src"
+  stamp_file="$(cd "$app/../../../.." && pwd)/baros-verify-source.txt"  # <dd>/Build/Products/<cfg>/Baros.app
   if [ -f "$stamp_file" ]; then
     built="$(cat "$stamp_file")"
-    if ! now="$("$here/source-stamp.sh" "$src")"; then
+    if ! now="$("$here/source-stamp.sh")"; then
       fail "source-stamp.sh failed; can't tell whether the build is current"
     elif [ "$built" = "$now" ]; then
-      ok "build matches $side ($now)"
+      ok "build matches the checkout ($now)"
     else
-      fail "build is stale (built from '$built', $side is '$now'); rerun build.sh"
+      fail "build is stale (built from '$built', checkout is '$now'); rerun build.sh"
     fi
   else
     fail "no source stamp beside the build; build with build.sh so staleness can be checked"

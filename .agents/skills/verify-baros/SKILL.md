@@ -1,6 +1,6 @@
 ---
 name: verify-baros
-description: Drive the real Baros iPhone app on a pool iOS Simulator to prove a change works the way a user meets it, and capture screenshot and accessibility-tree evidence. Use when verifying a UI or behavior change in the running app, capturing screenshots or recordings from it, or reproducing a bug by hand, rather than writing or running XCTest.
+description: Drive the real Baros iPhone app on a pool iOS Simulator to prove a change works the way a user meets it, and capture screenshot and accessibility-tree evidence. Use when verifying a UI or behavior change in the running app, collecting PR before/after evidence, or reproducing a bug by hand, rather than writing or running XCTest.
 ---
 
 # Verify Baros
@@ -72,7 +72,7 @@ Run this after Launch step 3 (install) and before driving, and again whenever an
 .agents/skills/verify-baros/scripts/doctor.sh <pool-udid> "$APP"
 ```
 
-It checks that the device is a booted iOS pool device that no other session holds, through either a storage-guard lease or an agent-device claim. It confirms the build is a Debug simulator build of `com.kevintatooles.LiftingLog.dev`, and that the build matches the checkout it came from (`build.sh` saves a source stamp). Finally, it checks that every file in the installed bundle matches the build, including `Baros.debug.dylib`, where Debug code lives. Any `FAIL` line names the fix. Don't drive an app the doctor fails on: a stale install proves the old code.
+It checks that the device is a booted iOS pool device that no other session holds, through either a storage-guard lease or an agent-device claim. It confirms the build is a Debug simulator build of `com.kevintatooles.LiftingLog.dev`. It also checks that the build matches the current checkout (`build.sh` saves a source stamp) and that every file in the installed bundle matches the build, including `Baros.debug.dylib`, where Debug code lives. Any `FAIL` line names the fix. Don't drive an app the doctor fails on: a stale install proves the old code.
 
 ### Busy devices
 
@@ -122,7 +122,7 @@ Proof standards:
 - **Capture the action and the resulting state.** Save a screenshot and accessibility tree before the key action and after it, not only the final screen.
 - **Check side effects in a second view.** A saved workout must appear in History with the right set labels. A settings change must show on the screen that uses it. A deletion must leave History empty.
 - **Name what was faked.** `--uitest-force-signed-out-auth` and `--uitest-sync-owner` replace Clerk and Convex. Evidence gathered with them doesn't prove sign-in or real sync. Say so, and use a real account flow when that is the claim.
-- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result.
+- **Record the device and iOS version** with every artifact set, for example "iPhone 17 (iOS 27 slot 1), iOS 27.2". Write a `README.txt` in the run folder with the feature and sub-feature IDs, device, build stamp from `<derived-data>/baros-verify-source.txt` (it starts with the commit), what was faked, and the accessibility labels that prove the result. PR evidence needs the device and version, and the screenshots go to GitHub, never into the repo.
 
 ### Light mode, text size, and iOS 26
 
@@ -144,9 +144,9 @@ Don't erase the simulator or uninstall other apps, and don't kill `Simulator` or
 
 | Script | Use |
 | --- | --- |
-| `scripts/build.sh <derived-data-dir> [<checkout>]` | Builds the Debug simulator app from this checkout or another one, saves a source stamp beside it (and refuses if the source changed mid-build), and prints only the `.app` path. |
+| `scripts/build.sh <derived-data-dir>` | Builds the Debug simulator app, saves a source stamp beside it (and refuses if the source changed mid-build), and prints only the `.app` path. |
 | `scripts/doctor.sh <udid> [<app-path>]` | Read-only check of the device and, given an app, the build. The exit code is the number of failures. |
-| `scripts/source-stamp.sh [<checkout>]` | Prints `<HEAD> <hash of uncommitted app changes>`. `build.sh` and `doctor.sh` use it to detect a stale build. |
+| `scripts/source-stamp.sh` | Prints `<HEAD> <hash of uncommitted app changes>`. `build.sh` and `doctor.sh` use it to detect a stale build. |
 
 Run them from the repo root or by absolute path. They locate the repo through git.
 
