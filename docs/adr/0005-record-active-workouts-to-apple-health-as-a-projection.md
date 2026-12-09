@@ -53,6 +53,11 @@ Each one must save exactly one Health workout per finished Baros workout.
 
   Each state holds only the fields valid in it: a paired-device writer always has
   its claim token, and only a paired-device writer has a pending command.
+
+  A terminal entry (no copy, or removed in Health) is dropped once its workout is no
+  longer active and no session for it is running, because a finished workout
+  without an entry is never written.
+  Entries that link a saved copy stay, so later edits and deletes reach it.
 - **"Started here."** Active Workouts never sync (ADR 0004), so any workout the
   recorder sees active in the local store was started on this device. The recorder
   writes a "started here" ledger entry the first time it sees one, even while the
@@ -164,7 +169,10 @@ save. The other device never saves that workout, even as a fallback.
   `max(updatedAt in milliseconds, last written + 1)`.
 - **Copy missing from Health.** If the ledger recorded a confirmed, visible save and
   the copy is now gone, the person deleted it: it is marked removed and never
-  restored. Otherwise the replacement stays pending and retries.
+  restored. Otherwise the replacement stays pending and retries for 14 days from the
+  first miss, then the copy counts as removed. A copy that reaches this device after
+  that is no longer edited or deleted by Baros: the accepted cost of not looking
+  for a lost copy forever.
 - **Delete.** A tombstone deletes the Health copy with `deleteObjects(of:predicate:)`
   on the sync identifier. Heart-rate samples from the workout stay in Health. If
   the delete is reverted (for example, by sync), the workout is saved again with a
@@ -178,7 +186,8 @@ save. The other device never saves that workout, even as a fallback.
   the iPhone's own-copy predicate finds them (the #464 device check deleted one).
   The copy reaches the iPhone's Health store through Health's sync, so the
   Watch's save isn't a confirmed save on the iPhone. Until the iPhone has read the
-  copy, a missing one means "not here yet", and the edit or delete retries.
+  copy, a missing one means "not here yet", and the edit or delete retries, within
+  the same 14 days.
 
 ### Boundaries
 

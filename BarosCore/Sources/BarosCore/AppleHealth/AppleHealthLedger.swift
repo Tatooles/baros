@@ -200,9 +200,12 @@ public final class AppleHealthLedgerStore {
         persist()
     }
 
-    public func remove(_ workoutID: UUID) {
-        guard cache.removeValue(forKey: workoutID) != nil else { return }
-        persist()
+    public func remove(_ workoutIDs: some Sequence<UUID>) {
+        var didRemove = false
+        for workoutID in workoutIDs where cache.removeValue(forKey: workoutID) != nil {
+            didRemove = true
+        }
+        if didRemove { persist() }
     }
 
     public func removeAll() {

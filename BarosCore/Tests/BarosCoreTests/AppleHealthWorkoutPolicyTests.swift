@@ -247,10 +247,13 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
 
     func testWriterNoneIsTerminal() {
         let abandoned = entry(.abandoned)
-        let decision = decide(snapshot(.completed, endedAfter: 50), entry: abandoned, environment(minutesAfterStart: 51))
+        let active = decide(snapshot(.active), entry: abandoned, environment(minutesAfterStart: 2))
+        XCTAssertNil(active.action)
+        XCTAssertEqual(active.entry, abandoned, "Kept while active, so no later pass records it")
 
-        XCTAssertNil(decision.action)
-        XCTAssertEqual(decision.entry, abandoned)
+        let finished = decide(snapshot(.completed, endedAfter: 50), entry: abandoned, environment(minutesAfterStart: 51))
+        XCTAssertNil(finished.action)
+        XCTAssertNil(finished.entry, "Dropped once it ended: a finished workout without an entry is never recorded")
     }
 
     // MARK: Recovery, edits, and deletes (#462)

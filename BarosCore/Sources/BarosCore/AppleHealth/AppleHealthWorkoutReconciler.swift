@@ -221,12 +221,9 @@ public final class AppleHealthWorkoutReconciler {
             scheduleExpiryPass(for: workoutID, after: max(0, AppleHealthEnvironment.maximumSessionAge - elapsed))
         }
 
+        var settledIDs: [UUID] = []
         for workoutID in trackedIDs.union(snapshotsByID.keys).sorted(by: { $0.uuidString < $1.uuidString }) {
             guard isCurrent(passGeneration) else { return }
-            if isSettled(workoutID, snapshot: snapshotsByID[workoutID]) {
-                ledger.remove(workoutID)
-                continue
-            }
             // Read for each workout: an earlier workout's HealthKit call can take seconds, and the setting or
             // permission may change meanwhile.
             let decision = AppleHealthWorkoutPolicy.decide(
@@ -248,20 +245,15 @@ public final class AppleHealthWorkoutReconciler {
                     let isRemoved = snapshot.map { $0.isDeleted || $0.status == .discarded } ?? true
                     outcomeReporter?.record(.abandoned(isRemoved ? .workoutRemoved : .writingOff))
                 }
+            } else {
+                settledIDs.append(workoutID)
             }
             guard let action = decision.action else { continue }
             await perform(action, snapshot: snapshotsByID[workoutID], passGeneration: passGeneration)
         }
-    }
-
-    /// A terminal entry matters only while its workout is active: it stops a later pass from recording it.
-    /// Once the workout has finished, been discarded or deleted, or is gone, a pass leaves that workout
-    /// alone without an entry too, so the entry is dropped rather than kept forever.
-    private func isSettled(_ workoutID: UUID, snapshot: AppleHealthWorkoutSnapshot?) -> Bool {
-        guard ledger.entry(for: workoutID)?.isTerminal == true,
-              !recorder.liveSessionWorkoutIDs().contains(workoutID) else { return false }
-        guard let snapshot else { return true }
-        return snapshot.isDeleted || snapshot.status != .active
+        // Removed together: each ledger write stores every entry.
+        guard isCurrent(passGeneration) else { return }
+        ledger.remove(settledIDs)
     }
 
     private func currentEnvironment() -> AppleHealthEnvironment {
@@ -491,22 +483,20 @@ public final class AppleHealthWorkoutReconciler {
         }
     }
 
-    /// A lookup didn't find a saved copy. After a confirmed save, the person deleted it in Health. An
-    /// unconfirmed copy may not be readable here yet, so it's looked for again on later passes, but only
-    /// for `unconfirmedCopyWait`: one that never arrives must not be looked up forever.
+    /// A lookup didn't find the saved copy: record what that means.
     private func handleMissingCopy(
         _ workoutID: UUID,
         _ copy: AppleHealthLedgerEntry.HealthCopy,
         _ passGeneration: Int
     ) {
-        let now = now()
-        if copy.isSaveConfirmed {
-            update(workoutID, passGeneration) { $0.state = .removedInHealth }
-        } else if let missingSince = copy.missingSince {
-            guard now.timeIntervalSince(missingSince) > AppleHealthLedgerEntry.HealthCopy.unconfirmedCopyWait else { return }
-            update(workoutID, passGeneration) { $0.state = .removedInHealth }
-        } else {
-            updateSavedCopy(workoutID, passGeneration) { $0.missingSince = now }
+        switch AppleHealthWorkoutPolicy.stateAfterMissingCopy(copy, now: now()) {
+        case nil:
+            return
+        case let .saved(waiting)?:
+            // Only the wait's start changes, and only while the entry is still saved.
+            updateSavedCopy(workoutID, passGeneration) { $0.missingSince = waiting.missingSince }
+        case let state?:
+            update(workoutID, passGeneration) { $0.state = state }
         }
     }
 
