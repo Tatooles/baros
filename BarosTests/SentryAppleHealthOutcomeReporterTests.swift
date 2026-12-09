@@ -18,7 +18,10 @@ final class SentryAppleHealthOutcomeReporterTests: XCTestCase {
     func testScrubberKeepsOnlyTheOutcomeTagsAndDropsAnythingPersonal() throws {
         let event = SentryAppleHealthEvent.make(.saved(by: .watch, method: .liveSession, isConfirmed: false))
         event.tags?["distribution_channel"] = "testflight"
-        event.context = ["os": ["name": "iOS"], "workout": ["heart_rate": 150], "trace": ["trace_id": "private-trace"]]
+        // The scope's screen tag and context, which the SDK adds to every event while a screen is known.
+        event.tags?["ui_surface"] = "active_workout"
+        event.context = ["os": ["name": "iOS"], "workout": ["heart_rate": 150], "trace": ["trace_id": "private-trace"],
+                         "ui": ["surface": "active_workout"]]
         event.user = User(userId: "private-user")
         event.extra = ["workout_id": "private-id"]
         event.breadcrumbs = [SentryUIHangContextSink.makeBreadcrumb(.addExercisePresented)]
