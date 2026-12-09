@@ -1,5 +1,6 @@
 import BarosCore
 import Foundation
+import HealthKit
 import Observation
 import SwiftData
 
@@ -24,20 +25,20 @@ final class AppleHealthController {
     private(set) var heartRates: [UUID: LiveHeartRate] = [:]
 
     @ObservationIgnored private let recorder: HealthKitWorkoutRecorder
+    @ObservationIgnored private let watchLink: WatchWorkoutLink
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let reconciler: AppleHealthWorkoutReconciler
-    /// Passes wait until a session HealthKit kept alive across a relaunch is reattached, so it isn't
-    /// mistaken for a lost one.
-    @ObservationIgnored private var isRecoveringSession = true
-    @ObservationIgnored private var isReconciliationPending = false
 
     init(
         container: ModelContainer,
         currentOwner: @escaping @MainActor () -> SwiftDataAppleHealthSnapshotSource.CurrentOwnerVisibility,
-        recorder: HealthKitWorkoutRecorder = HealthKitWorkoutRecorder(),
+        healthStore: HKHealthStore = HKHealthStore(),
         defaults: UserDefaults = .standard
     ) {
+        let recorder = HealthKitWorkoutRecorder(healthStore: healthStore)
+        let watchLink = WatchWorkoutLink(healthStore: healthStore)
         self.recorder = recorder
+        self.watchLink = watchLink
         self.defaults = defaults
         isEnabled = AppleHealthPreference.isEnabled(defaults: defaults)
         authorization = recorder.authorization()
@@ -45,7 +46,9 @@ final class AppleHealthController {
             recorder: recorder,
             ledger: AppleHealthLedgerStore(defaults: defaults),
             snapshotSource: SwiftDataAppleHealthSnapshotSource(container: container, currentOwner: currentOwner),
-            isSettingEnabled: { [defaults] in AppleHealthPreference.isEnabled(defaults: defaults) }
+            watchLink: watchLink,
+            isSettingEnabled: { [defaults] in AppleHealthPreference.isEnabled(defaults: defaults) },
+            outcomeReporter: SentryAppleHealthOutcomeReporter()
         )
         recorder.onHeartRate = { [weak self] workoutID, reading in
             self?.heartRates[workoutID] = reading
@@ -53,12 +56,10 @@ final class AppleHealthController {
         recorder.onSessionEnded = { [weak self] workoutID in
             self?.heartRates[workoutID] = nil
         }
-        Task { [weak self] in
-            await recorder.recoverActiveSession()
-            guard let self else { return }
-            isRecoveringSession = false
-            if isReconciliationPending { requestReconciliation() }
+        watchLink.onMessage = { [weak self] message in
+            self?.handle(message)
         }
+        reconciler.recoverActiveSession()
     }
 
     /// The heart rate to show for this workout now, or `nil` to show nothing.
@@ -106,17 +107,31 @@ final class AppleHealthController {
         requestReconciliation()
     }
 
+    /// Messages from the Baros Watch app (ADR 0005, "Watch writer").
+    private func handle(_ message: WatchWorkoutMessage) {
+        switch message {
+        case let .acknowledged(workoutID, token, outcome):
+            heartRates[workoutID] = nil
+            reconciler.handleWatchAcknowledgement(workoutID: workoutID, token: token, outcome: outcome)
+        case let .statusRequest(workoutID, token, isEndRequest):
+            if let command = reconciler.watchCommand(forStatusOf: workoutID, token: token, isEndRequest: isEndRequest) {
+                watchLink.send(command)
+            } else {
+                watchLink.send(.continueRecording(workoutID: workoutID))
+            }
+        case let .heartRate(workoutID, beatsPerMinute, measuredAt):
+            heartRates[workoutID] = LiveHeartRate(beatsPerMinute: beatsPerMinute, measuredAt: measuredAt)
+        case .readyForClaim, .launchFailed, .declineClaim, .abandonLaunch, .claim, .command, .continueRecording:
+            break // iPhone → Watch only.
+        }
+    }
+
     func refreshAuthorization() {
         authorization = recorder.authorization()
     }
 
     func requestReconciliation() {
         refreshAuthorization()
-        guard !isRecoveringSession else {
-            isReconciliationPending = true
-            return
-        }
-        isReconciliationPending = false
         reconciler.requestReconciliation()
     }
 }
