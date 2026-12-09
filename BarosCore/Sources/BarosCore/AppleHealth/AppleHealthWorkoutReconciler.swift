@@ -223,6 +223,10 @@ public final class AppleHealthWorkoutReconciler {
 
         for workoutID in trackedIDs.union(snapshotsByID.keys).sorted(by: { $0.uuidString < $1.uuidString }) {
             guard isCurrent(passGeneration) else { return }
+            if isSettled(workoutID, snapshot: snapshotsByID[workoutID]) {
+                ledger.remove(workoutID)
+                continue
+            }
             // Read for each workout: an earlier workout's HealthKit call can take seconds, and the setting or
             // permission may change meanwhile.
             let decision = AppleHealthWorkoutPolicy.decide(
@@ -248,6 +252,16 @@ public final class AppleHealthWorkoutReconciler {
             guard let action = decision.action else { continue }
             await perform(action, snapshot: snapshotsByID[workoutID], passGeneration: passGeneration)
         }
+    }
+
+    /// A terminal entry matters only while its workout is active: it stops a later pass from recording it.
+    /// Once the workout has finished, been discarded or deleted, or is gone, a pass leaves that workout
+    /// alone without an entry too, so the entry is dropped rather than kept forever.
+    private func isSettled(_ workoutID: UUID, snapshot: AppleHealthWorkoutSnapshot?) -> Bool {
+        guard ledger.entry(for: workoutID)?.isTerminal == true,
+              !recorder.liveSessionWorkoutIDs().contains(workoutID) else { return false }
+        guard let snapshot else { return true }
+        return snapshot.isDeleted || snapshot.status != .active
     }
 
     private func currentEnvironment() -> AppleHealthEnvironment {
@@ -334,17 +348,14 @@ public final class AppleHealthWorkoutReconciler {
                 let existing = try await recorder.savedWorkout(workoutID: workoutID)
                 guard isCurrent(passGeneration), isSettingEnabled(), recorder.authorization() == .authorized else { return }
                 guard let existing else {
-                    // After a confirmed save, a missing copy means the person deleted it in Health.
-                    // Otherwise (saved while locked) it may not be readable yet: retry later.
-                    if copy.isSaveConfirmed {
-                        update(workoutID, passGeneration) { $0.state = .removedInHealth }
-                    }
+                    handleMissingCopy(workoutID, copy, passGeneration)
                     return
                 }
                 if existing.startedAt == startedAt, existing.endedAt == endedAt {
                     // The replacement already landed (for example, before a crash): adopt it.
                     updateSavedCopy(workoutID, passGeneration) { saved in
                         saved.isSaveConfirmed = true
+                        saved.missingSince = nil
                         saved.syncVersion = existing.syncVersion ?? saved.syncVersion
                         saved.startedAt = startedAt
                         saved.endedAt = endedAt
@@ -362,6 +373,7 @@ public final class AppleHealthWorkoutReconciler {
                 )
                 updateSavedCopy(workoutID, passGeneration) { saved in
                     saved.isSaveConfirmed = confirmation == .visible
+                    saved.missingSince = nil
                     saved.syncVersion = version
                     saved.startedAt = startedAt
                     saved.endedAt = endedAt
@@ -383,10 +395,7 @@ public final class AppleHealthWorkoutReconciler {
                     guard isCurrent(passGeneration), recorder.authorization() == .authorized else { return }
                     guard existing != nil else {
                         // Already gone: the person deleted it in Health first. Never bring it back.
-                        // A copy saved while locked may not be readable yet: retry on a later pass.
-                        if copy.isSaveConfirmed {
-                            update(workoutID, passGeneration) { $0.state = .removedInHealth }
-                        }
+                        handleMissingCopy(workoutID, copy, passGeneration)
                         return
                     }
                     update(workoutID, passGeneration) { $0.state = .deletingWithWorkout(copy) }
@@ -479,6 +488,25 @@ public final class AppleHealthWorkoutReconciler {
                 }
                 update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned }
             }
+        }
+    }
+
+    /// A lookup didn't find a saved copy. After a confirmed save, the person deleted it in Health. An
+    /// unconfirmed copy may not be readable here yet, so it's looked for again on later passes, but only
+    /// for `unconfirmedCopyWait`: one that never arrives must not be looked up forever.
+    private func handleMissingCopy(
+        _ workoutID: UUID,
+        _ copy: AppleHealthLedgerEntry.HealthCopy,
+        _ passGeneration: Int
+    ) {
+        let now = now()
+        if copy.isSaveConfirmed {
+            update(workoutID, passGeneration) { $0.state = .removedInHealth }
+        } else if let missingSince = copy.missingSince {
+            guard now.timeIntervalSince(missingSince) > AppleHealthLedgerEntry.HealthCopy.unconfirmedCopyWait else { return }
+            update(workoutID, passGeneration) { $0.state = .removedInHealth }
+        } else {
+            updateSavedCopy(workoutID, passGeneration) { $0.missingSince = now }
         }
     }
 
