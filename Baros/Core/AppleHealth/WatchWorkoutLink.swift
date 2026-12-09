@@ -62,10 +62,10 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
 
     /// Ready only when a freshly launched Watch session reports `readyForClaim`; an older session that
     /// reconnects meanwhile doesn't count.
-    func prepareWatchSession(workoutID: UUID) async -> Bool {
+    func prepareWatchSession(workoutID: UUID) async -> AppleHealthWatchLaunchResult {
         if let unresolved = defaults.object(forKey: Self.unresolvedLaunchKey) as? Date,
            Date.now.timeIntervalSince(unresolved) < Self.abandonedLaunchQuarantine {
-            return false
+            return .failed(.earlierLaunchUnresolved)
         }
         readySession = nil
         launchMirror = nil
@@ -98,7 +98,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         if didLaunchFail, readySession == nil {
             // The Watch said no session will follow: record on the iPhone now, with no quarantine.
             defaults.removeObject(forKey: Self.unresolvedLaunchKey)
-            return false
+            return .failed(.launchFailed)
         }
         if didCancelLaunch || readySession == nil {
             LaunchTimings.mark(didCancelLaunch ? "cancelled" : "timedOut")
@@ -112,10 +112,10 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
                 // Abandoned with no session yet: quarantine from now, so a late one has time to discard itself.
                 defaults.set(Date.now, forKey: Self.unresolvedLaunchKey)
             }
-            return false
+            return .failed(didCancelLaunch ? .workoutEnded : .timedOut)
         }
         defaults.removeObject(forKey: Self.unresolvedLaunchKey)
-        return true
+        return .ready
     }
 
     func cancelLaunch() {
