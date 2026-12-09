@@ -18,6 +18,8 @@ public final class AppleHealthWorkoutReconciler {
     /// Bumped on every local-data reset, so a pass that started before the reset can't write the ledger.
     private var generation = 0
     private var isReconciliationPending = false
+    /// Reattaching a session kept across a relaunch. No pass runs until it's done.
+    private var recovery: Task<Void, Never>?
     private var drainTask: Task<Void, Never>?
     /// The workout whose Watch launch the current pass is waiting on.
     private var launchingWorkoutID: UUID?
@@ -46,6 +48,7 @@ public final class AppleHealthWorkoutReconciler {
     public func requestReconciliation() -> Task<Void, Never> {
         isReconciliationPending = true
         cancelLaunchIfWorkoutEnded()
+        if let recovery { return recovery }
         if let drainTask { return drainTask }
         let task = Task { [weak self] in
             guard let self else { return }
@@ -53,6 +56,18 @@ public final class AppleHealthWorkoutReconciler {
         }
         drainTask = task
         return task
+    }
+
+    /// Reattaches a session HealthKit kept alive across a relaunch before any pass runs: a pass would
+    /// mistake it for a lost one. Call it at launch, before anything can ask for a pass. Passes asked for
+    /// meanwhile run once it's done.
+    public func recoverActiveSession() {
+        recovery = Task { [weak self, recorder] in
+            await recorder.recoverActiveSession()
+            guard let self else { return }
+            recovery = nil
+            if isReconciliationPending { await requestReconciliation().value }
+        }
     }
 
     /// Called by local-data reset before it deletes rows. It never throws or waits: it stops further

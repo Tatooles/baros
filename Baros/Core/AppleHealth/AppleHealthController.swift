@@ -28,10 +28,6 @@ final class AppleHealthController {
     @ObservationIgnored private let watchLink: WatchWorkoutLink
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let reconciler: AppleHealthWorkoutReconciler
-    /// Passes wait until a session HealthKit kept alive across a relaunch is reattached, so it isn't
-    /// mistaken for a lost one.
-    @ObservationIgnored private var isRecoveringSession = true
-    @ObservationIgnored private var isReconciliationPending = false
 
     init(
         container: ModelContainer,
@@ -63,12 +59,7 @@ final class AppleHealthController {
         watchLink.onMessage = { [weak self] message in
             self?.handle(message)
         }
-        Task { [weak self] in
-            await recorder.recoverActiveSession()
-            guard let self else { return }
-            isRecoveringSession = false
-            if isReconciliationPending { requestReconciliation() }
-        }
+        reconciler.recoverActiveSession()
     }
 
     /// The heart rate to show for this workout now, or `nil` to show nothing.
@@ -141,11 +132,6 @@ final class AppleHealthController {
 
     func requestReconciliation() {
         refreshAuthorization()
-        guard !isRecoveringSession else {
-            isReconciliationPending = true
-            return
-        }
-        isReconciliationPending = false
         reconciler.requestReconciliation()
     }
 }

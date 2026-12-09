@@ -200,8 +200,19 @@ public final class AppleHealthLedgerStore {
     private static func load(from defaults: UserDefaults, key: String) -> [UUID: AppleHealthLedgerEntry] {
         guard
             let data = defaults.data(forKey: key),
-            let stored = try? JSONDecoder().decode([AppleHealthLedgerEntry].self, from: data)
+            let stored = try? JSONDecoder().decode([StoredEntry].self, from: data)
         else { return [:] }
-        return Dictionary(stored.map { ($0.workoutID, $0) }, uniquingKeysWith: { first, _ in first })
+        let entries = stored.compactMap(\.entry)
+        return Dictionary(entries.map { ($0.workoutID, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Decodes one entry, or nothing if this build can't read it (for example, a state added by a later
+    /// build), so one unreadable entry doesn't cost the others their link to a Health copy.
+    private struct StoredEntry: Decodable {
+        let entry: AppleHealthLedgerEntry?
+
+        init(from decoder: any Decoder) {
+            entry = try? AppleHealthLedgerEntry(from: decoder)
+        }
     }
 }
