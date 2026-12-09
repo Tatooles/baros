@@ -141,7 +141,7 @@ extension AppleHealthController: LocalDataResetObserving {
         reconciler.localDataResetWillBegin()
     }
 
-    func localDataResetDidEnd() {
-        reconciler.localDataResetDidEnd()
+    func localDataResetDidEnd(succeeded: Bool) {
+        reconciler.localDataResetDidEnd(succeeded: succeeded)
     }
 }

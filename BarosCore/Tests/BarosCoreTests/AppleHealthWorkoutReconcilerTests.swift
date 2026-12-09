@@ -231,12 +231,27 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         // Rows are gone after the reset. Passes while paused do nothing.
         source.snapshots = []
         await reconciler.requestReconciliation().value
-        reconciler.resumeAfterLocalDataReset()
+        reconciler.resumeAfterLocalDataReset(succeeded: true)
         await reconciler.requestReconciliation().value
 
         XCTAssertTrue(recorder.liveIDs.isEmpty)
         XCTAssertEqual(recorder.savedIDs, [saved], "Saved Health copies stay after a reset")
         XCTAssertTrue(ledger.entries.isEmpty)
+    }
+
+    func testAFailedLocalDataResetKeepsTheLinksToSavedCopies() async {
+        let saved = UUID()
+        let savedEntry = AppleHealthLedgerEntry(workoutID: saved, state: .saved(confirmedCopy))
+        ledger.save(savedEntry)
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        await reconciler.requestReconciliation().value
+
+        reconciler.prepareForLocalDataReset()
+        reconciler.resumeAfterLocalDataReset(succeeded: false)
+
+        XCTAssertEqual(ledger.entry(for: saved), savedEntry, "The workout stayed, so edits and deletes must still reach its copy")
+        XCTAssertNotEqual(ledger.entry(for: id)?.phase, .recording, "Its session was discarded and isn't brought back")
     }
 
     func testExistingCopyRecordsWhatHealthActuallyHolds() async {

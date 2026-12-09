@@ -20,6 +20,8 @@ public final class AppleHealthWorkoutReconciler {
     private var isReconciliationPending = false
     /// Reattaching a session kept across a relaunch. No pass runs until it's done.
     private var recovery: Task<Void, Never>?
+    /// Ledger entries a local-data reset gives back if it rolls back.
+    private var entriesKeptIfResetFails: [AppleHealthLedgerEntry] = []
     private var drainTask: Task<Void, Never>?
     /// The workout whose Watch launch the current pass is waiting on.
     private var launchingWorkoutID: UUID?
@@ -84,11 +86,21 @@ public final class AppleHealthWorkoutReconciler {
             guard case let .pairedDevice(token)? = entry.writer else { continue }
             watchLink?.send(.discard(workoutID: entry.workoutID, token: token))
         }
+        // Kept until the reset ends: if it rolls back, the workouts stay, and so must their links to Health
+        // copies, or later edits and deletes stop reaching Health. Live sessions were discarded above.
+        entriesKeptIfResetFails = ledger.entries.values.filter { $0.isTerminal || $0.phase == .saved }
         ledger.removeAll()
     }
 
-    /// Called after local-data reset finishes, whether it succeeded or rolled back.
-    public func resumeAfterLocalDataReset() {
+    /// Called after local-data reset finishes. A reset that rolled back gets back the entries for saved
+    /// and settled workouts.
+    public func resumeAfterLocalDataReset(succeeded: Bool) {
+        if !succeeded {
+            for entry in entriesKeptIfResetFails where ledger.entry(for: entry.workoutID) == nil {
+                ledger.save(entry)
+            }
+        }
+        entriesKeptIfResetFails = []
         isPaused = false
         requestReconciliation()
     }
@@ -490,7 +502,7 @@ extension AppleHealthWorkoutReconciler: LocalDataResetObserving {
         prepareForLocalDataReset()
     }
 
-    public func localDataResetDidEnd() {
-        resumeAfterLocalDataReset()
+    public func localDataResetDidEnd(succeeded: Bool) {
+        resumeAfterLocalDataReset(succeeded: succeeded)
     }
 }

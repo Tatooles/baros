@@ -93,7 +93,7 @@ final class SwiftDataAppleHealthSnapshotSourceTests: XCTestCase {
 
         try LocalDataResetService(observer: observer).reset(context: context)
 
-        XCTAssertEqual(observer.events, ["willBegin(rows: 1)", "didEnd(rows: 0)"])
+        XCTAssertEqual(observer.events, ["willBegin(rows: 1)", "didEnd(rows: 0, succeeded: true)"])
     }
 }
 
@@ -114,7 +114,7 @@ private final class ResetObserverSpy: LocalDataResetObserving {
         events.append("willBegin(rows: \(rowCount))")
     }
 
-    func localDataResetDidEnd() {
-        events.append("didEnd(rows: \(rowCount))")
+    func localDataResetDidEnd(succeeded: Bool) {
+        events.append("didEnd(rows: \(rowCount), succeeded: \(succeeded))")
     }
 }

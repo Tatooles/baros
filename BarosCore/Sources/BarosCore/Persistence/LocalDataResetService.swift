@@ -6,8 +6,8 @@ import SwiftData
 @MainActor
 public protocol LocalDataResetObserving: AnyObject {
     func localDataResetWillBegin()
-    /// Called after the reset succeeds or rolls back.
-    func localDataResetDidEnd()
+    /// Called after the reset succeeds, or rolls back and leaves every row in place (`succeeded` false).
+    func localDataResetDidEnd(succeeded: Bool)
 }
 
 @MainActor
@@ -20,7 +20,8 @@ public struct LocalDataResetService {
 
     func reset(context: ModelContext) throws {
         observer?.localDataResetWillBegin()
-        defer { observer?.localDataResetDidEnd() }
+        var succeeded = false
+        defer { observer?.localDataResetDidEnd(succeeded: succeeded) }
         let resetContext = ModelContext(context.container)
         resetContext.autosaveEnabled = false
         do {
@@ -49,6 +50,7 @@ public struct LocalDataResetService {
         }
         context.rollback()
         context.undoManager?.removeAllActions()
+        succeeded = true
     }
 
     #if DEBUG
