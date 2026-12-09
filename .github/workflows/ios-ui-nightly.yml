@@ -30,6 +30,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       EVENT_NAME: ${{ github.event_name }}
       HEAD_SHA: ${{ github.sha }}
+      RUN_ATTEMPT: ${{ github.run_attempt }}
 
     steps:
       - name: Skip scheduled runs when the suite already ran on this commit
@@ -41,10 +42,19 @@ jobs:
             exit 0
           fi
 
+          # A re-run keeps this run's earlier ios-ui-full check runs on the commit, so without this
+          # it would skip the suite it was started to repeat.
+          if [[ "${RUN_ATTEMPT}" != "1" ]]; then
+            echo "Re-run attempt ${RUN_ATTEMPT} always runs the suite."
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
           # Ask whether an ios-ui-full job actually ran the tests on this commit, not whether a
           # run finished. When no macOS runner picks the job up, the job is cancelled but the run
           # still ends as "failure", and a skipped job ends its run as "success"; neither tested
-          # anything. A timed-out job did run the tests, and track-nightly-result reported it.
+          # anything. timed_out is listed defensively; the test step's own timeout ends the job as
+          # failure. The query matches ios-ui-full's job name, so keep the two in step.
           if ! tested="$(
             gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/check-runs?check_name=ios-ui-full&filter=all&per_page=100" \
               --jq 'any(.check_runs[]; .conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out")'

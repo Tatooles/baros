@@ -378,6 +378,10 @@ test("the nightly gate runs on ubuntu before the macOS job and fails open", asyn
   assert.equal(gate.outputs.run, "${{ steps.decide.outputs.run }}");
   assert.equal(gate.env.EVENT_NAME, "${{ github.event_name }}");
   assert.equal(gate.env.HEAD_SHA, "${{ github.sha }}");
+  assert.equal(gate.env.RUN_ATTEMPT, "${{ github.run_attempt }}");
+  assert.equal(gate.env.GH_REPO, "${{ github.repository }}");
+  // The gate finds earlier runs by this check-run name; renaming the job would silently stop skips.
+  assert.equal(suite.name, "ios-ui-full");
   assert.equal(suite.needs, "main-changes");
   assert.equal(
     suite.if,
@@ -385,7 +389,7 @@ test("the nightly gate runs on ubuntu before the macOS job and fails open", asyn
   );
 });
 
-async function runNightlyGate({ eventName, headSha, checkRuns = [], ghExitCode = 0 }) {
+async function runNightlyGate({ eventName, headSha, runAttempt = "1", checkRuns = [], ghExitCode = 0 }) {
   const workflow = await readWorkflow("ios-ui-nightly.yml");
   const script = workflow.jobs["main-changes"].steps.find((step) => step.id === "decide").run;
   const directory = await mkdtemp(join(tmpdir(), "nightly-gate-"));
@@ -416,6 +420,7 @@ async function runNightlyGate({ eventName, headSha, checkRuns = [], ghExitCode =
         PATH: `${directory}:${process.env.PATH}`,
         EVENT_NAME: eventName,
         HEAD_SHA: headSha,
+        RUN_ATTEMPT: runAttempt,
         GH_REPO: "owner/repo",
         FAKE_GH_JSON: JSON.stringify({
           total_count: checkRuns.length,
@@ -437,15 +442,24 @@ async function runNightlyGate({ eventName, headSha, checkRuns = [], ghExitCode =
   }
 }
 
-test("manual dispatch always runs the nightly suite without consulting run history", async () => {
-  const { output, ghCalls } = await runNightlyGate({
+test("manual dispatch and re-runs always run the nightly suite without reading check runs", async () => {
+  const dispatch = await runNightlyGate({
     eventName: "workflow_dispatch",
     headSha: "abc123",
     checkRuns: ["success"],
   });
+  assert.equal(dispatch.output, "run=true\n");
+  assert.equal(dispatch.ghCalls, "");
 
-  assert.equal(output, "run=true\n");
-  assert.equal(ghCalls, "");
+  // Re-running a failed scheduled run leaves attempt 1's "failure" check run on the commit.
+  const rerun = await runNightlyGate({
+    eventName: "schedule",
+    headSha: "abc123",
+    runAttempt: "2",
+    checkRuns: ["failure"],
+  });
+  assert.equal(rerun.output, "run=true\n");
+  assert.equal(rerun.ghCalls, "");
 });
 
 test("a scheduled run skips only when an ios-ui-full job already ran the suite on main's commit", async () => {
