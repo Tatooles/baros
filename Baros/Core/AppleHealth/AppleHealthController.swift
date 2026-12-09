@@ -47,7 +47,8 @@ final class AppleHealthController {
             ledger: AppleHealthLedgerStore(defaults: defaults),
             snapshotSource: SwiftDataAppleHealthSnapshotSource(container: container, currentOwner: currentOwner),
             watchLink: watchLink,
-            isSettingEnabled: { [defaults] in AppleHealthPreference.isEnabled(defaults: defaults) }
+            isSettingEnabled: { [defaults] in AppleHealthPreference.isEnabled(defaults: defaults) },
+            outcomeReporter: SentryAppleHealthOutcomeReporter()
         )
         recorder.onHeartRate = { [weak self] workoutID, reading in
             self?.heartRates[workoutID] = reading
