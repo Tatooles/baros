@@ -246,7 +246,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testWriterNoneIsTerminal() {
-        let abandoned = entry(.abandoned(nil))
+        let abandoned = entry(.abandoned)
         let decision = decide(snapshot(.completed, endedAfter: 50), entry: abandoned, environment(minutesAfterStart: 51))
 
         XCTAssertNil(decision.action)
@@ -318,7 +318,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testCopyDeletedInHealthIsNeverRestored() {
-        let removed = entry(.removedInHealth(.thisDevice))
+        let removed = entry(.removedInHealth)
 
         XCTAssertNil(decide(snapshot(.completed, endedAfter: 65, updatedAfter: 200), entry: removed, environment()).action)
     }

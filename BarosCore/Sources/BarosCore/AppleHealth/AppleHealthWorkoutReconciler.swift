@@ -13,6 +13,8 @@ public final class AppleHealthWorkoutReconciler {
     private let isSettingEnabled: () -> Bool
     private let now: () -> Date
     private let outcomeReporter: (any AppleHealthOutcomeReporting)?
+    /// The device this reconciler runs on, for outcome reports. The ledger's roles are relative to it.
+    private let thisDevice: AppleHealthOutcome.Writer
 
     private var isPaused = false
     /// Bumped on every local-data reset, so a pass that started before the reset can't write the ledger.
@@ -34,7 +36,8 @@ public final class AppleHealthWorkoutReconciler {
         watchLink: (any AppleHealthWatchLinking)? = nil,
         isSettingEnabled: @escaping () -> Bool,
         now: @escaping () -> Date = Date.init,
-        outcomeReporter: (any AppleHealthOutcomeReporting)? = nil
+        outcomeReporter: (any AppleHealthOutcomeReporting)? = nil,
+        thisDevice: AppleHealthOutcome.Writer = .iPhone
     ) {
         self.recorder = recorder
         self.watchLink = watchLink
@@ -43,6 +46,7 @@ public final class AppleHealthWorkoutReconciler {
         self.isSettingEnabled = isSettingEnabled
         self.now = now
         self.outcomeReporter = outcomeReporter
+        self.thisDevice = thisDevice
     }
 
     /// Asks for a pass. Requests made while a pass runs are coalesced into one more pass.
@@ -230,14 +234,14 @@ public final class AppleHealthWorkoutReconciler {
                 scheduleExpiryPass(for: workoutID, after: AppleHealthEnvironment.maximumSessionAge)
             } catch {
                 update(workoutID, passGeneration, reporting: error == .terminal ? .abandoned(.healthKitRefused) : nil) { entry in
-                    entry.state = error == .terminal ? .abandoned(nil) : .sessionLost(entry.session)
+                    entry.state = error == .terminal ? .abandoned : .sessionLost(entry.session)
                 }
             }
 
         case let .finishSession(workoutID, endedAt):
             do {
                 let confirmation = try await recorder.finishSession(workoutID: workoutID, endedAt: endedAt)
-                let saved = AppleHealthOutcome.saved(by: .iPhone, method: .liveSession, isConfirmed: confirmation == .visible)
+                let saved = AppleHealthOutcome.saved(by: thisDevice, method: .liveSession, isConfirmed: confirmation == .visible)
                 update(workoutID, passGeneration, reporting: saved) { entry in
                     entry.state = .saved(AppleHealthLedgerEntry.HealthCopy(
                         writer: .thisDevice,
@@ -251,7 +255,7 @@ public final class AppleHealthWorkoutReconciler {
                 update(workoutID, passGeneration, reporting: error == .terminal ? .abandoned(.healthKitRefused) : nil) { entry in
                     // After a transient failure the session has ended. The next pass checks Health, then
                     // saves with the fallback.
-                    entry.state = error == .terminal ? .abandoned(nil) : .sessionLost(entry.session)
+                    entry.state = error == .terminal ? .abandoned : .sessionLost(entry.session)
                 }
             }
 
@@ -264,7 +268,7 @@ public final class AppleHealthWorkoutReconciler {
                     // After a confirmed save, a missing copy means the person deleted it in Health.
                     // Otherwise (saved while locked) it may not be readable yet: retry later.
                     if copy.isSaveConfirmed {
-                        update(workoutID, passGeneration) { $0.state = .removedInHealth(copy.writer) }
+                        update(workoutID, passGeneration) { $0.state = .removedInHealth }
                     }
                     return
                 }
@@ -293,7 +297,7 @@ public final class AppleHealthWorkoutReconciler {
                 }
             } catch {
                 guard error == .terminal else { return } // Retried on the next pass.
-                update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned(copy.writer) }
+                update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned }
             }
 
         case let .deleteSavedWorkout(workoutID):
@@ -309,7 +313,7 @@ public final class AppleHealthWorkoutReconciler {
                         // Already gone: the person deleted it in Health first. Never bring it back.
                         // A copy saved while locked may not be readable yet: retry on a later pass.
                         if copy.isSaveConfirmed {
-                            update(workoutID, passGeneration) { $0.state = .removedInHealth(copy.writer) }
+                            update(workoutID, passGeneration) { $0.state = .removedInHealth }
                         }
                         return
                     }
@@ -320,11 +324,11 @@ public final class AppleHealthWorkoutReconciler {
                 // resuming a recorded delete: Baros deleted it before a crash.
                 let isRemovedInHealth = deletedCount == 0 && isFirstAttempt
                 update(workoutID, passGeneration) { entry in
-                    entry.state = isRemovedInHealth ? .removedInHealth(copy.writer) : .deletedWithWorkout(copy)
+                    entry.state = isRemovedInHealth ? .removedInHealth : .deletedWithWorkout(copy)
                 }
             } catch {
                 if error == .terminal {
-                    update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned(copy.writer) }
+                    update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned }
                 } else if isFirstAttempt {
                     // HealthKit answered: this first delete didn't happen. Look the copy up again next time.
                     update(workoutID, passGeneration) { $0.state = .saved(copy) }
@@ -340,7 +344,7 @@ public final class AppleHealthWorkoutReconciler {
             guard let entry = ledger.entry(for: workoutID), let writer = entry.writer else { return }
             let isRestoring = entry.phase == .deletingWithWorkout || entry.phase == .deletedWithWorkout
             // This device saves a fallback or a restore; a copy found in Health is credited to its writer.
-            let existingWriter: AppleHealthOutcome.Writer = writer == .thisDevice ? .iPhone : .watch
+            let existingWriter = outcomeWriter(for: writer)
             do {
                 if let existing = try await recorder.savedWorkout(workoutID: workoutID) {
                     let adopted = AppleHealthOutcome.saved(by: existingWriter, method: isRestoring ? .restored : .existingCopy, isConfirmed: true)
@@ -363,7 +367,7 @@ public final class AppleHealthWorkoutReconciler {
                 guard isCurrent(passGeneration) else { return }
                 guard isSettingEnabled(), recorder.authorization() == .authorized else {
                     // Finished while writing was off: never written, as in the policy.
-                    update(workoutID, passGeneration, reporting: .abandoned(.writingOff)) { $0.state = .abandoned(nil) }
+                    update(workoutID, passGeneration, reporting: .abandoned(.writingOff)) { $0.state = .abandoned }
                     return
                 }
                 let confirmation = try await recorder.saveWorkout(
@@ -373,7 +377,7 @@ public final class AppleHealthWorkoutReconciler {
                     syncVersion: syncVersion
                 )
                 let saved = AppleHealthOutcome.saved(
-                    by: .iPhone,
+                    by: thisDevice,
                     method: isRestoring ? .restored : .fallback,
                     isConfirmed: confirmation == .visible
                 )
@@ -388,7 +392,7 @@ public final class AppleHealthWorkoutReconciler {
                 }
             } catch {
                 guard error == .terminal else { return } // Retried on the next pass.
-                update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned(nil) }
+                update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned }
             }
         }
     }
@@ -411,18 +415,25 @@ public final class AppleHealthWorkoutReconciler {
                 endedAt: endedAt,
                 isSaveConfirmed: false
             ))
-            reported = .saved(by: .watch, method: .liveSession, isConfirmed: outcome == .saved)
+            reported = .saved(by: outcomeWriter(for: .pairedDevice(token: token)), method: .liveSession, isConfirmed: outcome == .saved)
         case .discarded:
-            entry.state = .abandoned(.pairedDevice(token: token))
+            entry.state = .abandoned
             reported = .watchAcknowledgementDiscarded
         case .failed:
-            entry.state = .abandoned(.pairedDevice(token: token))
+            entry.state = .abandoned
             reported = .watchAcknowledgementFailed
         }
         ledger.save(entry)
         outcomeReporter?.record(reported)
         // An edit or delete made while the Watch was saving waited for this: apply it to the copy now.
         requestReconciliation()
+    }
+
+    /// What deleting this workout from Baros does to its Health copy. Only a copy this device knows is
+    /// saved counts, whichever device recorded it: Baros deletes either from here (ADR 0005).
+    public func copyDeletion(for workoutID: UUID) -> AppleHealthCopyDeletion {
+        guard ledger.entry(for: workoutID)?.phase == .saved else { return .noCopy }
+        return recorder.authorization() == .authorized ? .deletesCopy : .keepsCopyWithoutAccess
     }
 
     /// What the Watch should do with its session, when it asks (after a relaunch, or from its End button).
@@ -489,6 +500,13 @@ public final class AppleHealthWorkoutReconciler {
             guard case var .saved(copy) = entry.state else { return }
             change(&copy)
             entry.state = .saved(copy)
+        }
+    }
+
+    private func outcomeWriter(for writer: AppleHealthLedgerEntry.Writer) -> AppleHealthOutcome.Writer {
+        switch writer {
+        case .thisDevice: thisDevice
+        case .pairedDevice: thisDevice == .iPhone ? .watch : .iPhone
         }
     }
 

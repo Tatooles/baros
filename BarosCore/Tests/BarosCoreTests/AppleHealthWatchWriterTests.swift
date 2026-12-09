@@ -186,7 +186,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         reconciler.handleWatchAcknowledgement(workoutID: id, token: token, outcome: .discarded)
         XCTAssertEqual(reconciler.watchCommand(forStatusOf: id, token: token, isEndRequest: false),
                        .discard(workoutID: id, token: token), "A claim already given up is never resumed")
-        XCTAssertEqual(ledger.entry(for: id)?.state, .abandoned(.pairedDevice(token: token)))
+        XCTAssertEqual(ledger.entry(for: id)?.state, .abandoned)
     }
 
     func testAcknowledgementForAnOldClaimIsIgnored() async {

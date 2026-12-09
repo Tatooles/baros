@@ -72,11 +72,15 @@ public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
         /// the workout is saved again.
         case deletedWithWorkout(HealthCopy)
         /// Terminal: the person deleted the Health copy in the Health app. It is never restored.
-        case removedInHealth(Writer)
-        /// Terminal: this workout never gets a Health copy from this device. A paired-device writer keeps
-        /// its token to name the claim; nothing the paired device sends later revives it. `nil` means no
-        /// writer, for example after write permission was revoked.
-        case abandoned(Writer?)
+        ///
+        /// Builds before #554 stored the copy's writer here. It's ignored when read; those builds can't read
+        /// the entry without it and drop it, which for a terminal entry changes nothing.
+        case removedInHealth
+        /// Terminal: this workout never gets a Health copy from this device. Nothing the paired device sends
+        /// later revives it: its messages act only on a live claim.
+        ///
+        /// Builds before #554 stored an optional writer here. It's ignored when read.
+        case abandoned
     }
 
     /// The state's case without its data, for checks and display that don't need the data.
@@ -111,15 +115,14 @@ public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
         }
     }
 
-    /// `nil` until a writer is chosen, and for a workout abandoned without one.
+    /// `nil` until a writer is chosen, and once the entry is terminal.
     var writer: Writer? {
         switch state {
         case .observed, .launchingPairedDevice: nil
         case .recording, .sessionLost: .thisDevice
         case let .pairedDeviceRecording(token, _), let .awaitingPairedDevice(token, _): .pairedDevice(token: token)
         case let .saved(copy), let .deletingWithWorkout(copy), let .deletedWithWorkout(copy): copy.writer
-        case let .removedInHealth(writer): writer
-        case let .abandoned(writer): writer
+        case .removedInHealth, .abandoned: nil
         }
     }
 

@@ -107,6 +107,11 @@ final class AppleHealthController {
         requestReconciliation()
     }
 
+    /// What deleting this workout from Baros does to its Health copy, for the delete confirmation.
+    func copyDeletion(for workoutID: UUID) -> AppleHealthCopyDeletion {
+        reconciler.copyDeletion(for: workoutID)
+    }
+
     /// Messages from the Baros Watch app (ADR 0005, "Watch writer").
     private func handle(_ message: WatchWorkoutMessage) {
         switch message {
@@ -121,7 +126,9 @@ final class AppleHealthController {
             }
         case let .heartRate(workoutID, beatsPerMinute, measuredAt):
             heartRates[workoutID] = LiveHeartRate(beatsPerMinute: beatsPerMinute, measuredAt: measuredAt)
-        case .readyForClaim, .launchFailed, .declineClaim, .abandonLaunch, .claim, .command, .continueRecording:
+        case .readyForClaim, .launchFailed:
+            break // The launch handshake, which `WatchWorkoutLink` handles.
+        case .declineClaim, .abandonLaunch, .claim, .command, .continueRecording:
             break // iPhone → Watch only.
         }
     }

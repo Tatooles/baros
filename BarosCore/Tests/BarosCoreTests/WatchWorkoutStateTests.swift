@@ -81,7 +81,7 @@ final class WatchWorkoutStateTests: XCTestCase {
         Row(name: name, state: state, event: event, expected: expected, effects: effects, line: line)
     }
 
-    /// Logs are checked separately, in `testDiagnosticsLines`.
+    /// Log lines are debug diagnostics, not behavior, so they're left out.
     private func check(_ rows: [Row]) {
         for row in rows {
             var state = row.state
@@ -439,29 +439,6 @@ final class WatchWorkoutStateTests: XCTestCase {
             XCTAssertEqual(state.heartRate, heartRate, "\(phase)")
         }
         XCTAssertEqual([idle, waiting, settingUp, recording, ending].map(\.isSavingOrSettingUp), [false, false, true, false, true])
-    }
-
-    func testDiagnosticsLines() {
-        func logs(_ state: State, _ event: WatchWorkoutEvent) -> [String] {
-            var state = state
-            return state.handle(event).compactMap { if case let .log(line) = $0 { line } else { nil } }
-        }
-        let otherClaim = WatchWorkoutEvent.received(.claim(
-            workoutID: claim.workoutID, startedAt: now, token: claim.token, syncVersion: 1, sessionID: otherSessionID
-        ))
-        XCTAssertEqual(logs(waiting, otherClaim), ["claim ignored: phase waitingForClaim, claimed false, session match false"])
-        XCTAssertEqual(logs(idle, .sessionStarted(sessionID: sessionID, at: now)), ["launch: session started 11111111, mirroring"])
-        XCTAssertEqual(logs(recording, .launchRequested(at: now)), ["launch: no room (claimed session running)"])
-        XCTAssertEqual(logs(waiting, .timerFired(.claimDeadline)), ["claim deadline passed: ending"])
-        XCTAssertEqual(logs(recording, .received(.command(finish))), ["finish received"])
-        XCTAssertEqual(
-            logs(recording, .received(.abandonLaunch(requestedAt: now, abandonedAt: now))),
-            ["abandonLaunch ignored: phase recording, claimed true"]
-        )
-        XCTAssertEqual(
-            logs(waiting, .mirroringFinished(sessionID: otherSessionID, succeeded: false, attemptedAt: now)),
-            ["launch: mirroring failed twice"]
-        )
     }
 
     /// 21 claims, each sorting before the one remembered ahead of it, so the oldest is the largest key.

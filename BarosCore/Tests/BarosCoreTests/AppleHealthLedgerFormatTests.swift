@@ -58,8 +58,9 @@ final class AppleHealthLedgerFormatTests: XCTestCase {
             .sessionLost(session), .pairedDeviceRecording(token: token, session),
             .awaitingPairedDevice(token: token, .finish(startedAt: start, endedAt: end, syncVersion: 9)),
             .awaitingPairedDevice(token: token, .discard), .saved(watchCopy), .saved(ownCopy),
-            .deletingWithWorkout(ownCopy), .deletedWithWorkout(watchCopy), .removedInHealth(.thisDevice),
-            .abandoned(.pairedDevice(token: token)), .abandoned(nil),
+            // Build 212 stored a writer in the terminal states; it's ignored now.
+            .deletingWithWorkout(ownCopy), .deletedWithWorkout(watchCopy), .removedInHealth,
+            .abandoned, .abandoned,
         ]
     }
 
@@ -76,6 +77,30 @@ final class AppleHealthLedgerFormatTests: XCTestCase {
         for (index, expected) in Self.expectedStates.enumerated() {
             XCTAssertEqual(ledger.entry(for: Self.id(index + 1))?.state, expected, "Entry \(index + 1)")
         }
+    }
+
+    func testTerminalStatesAreWrittenWithoutAWriter() throws {
+        let ledger = AppleHealthLedgerStore(defaults: defaults)
+        ledger.save(AppleHealthLedgerEntry(workoutID: Self.id(1), state: .removedInHealth))
+        ledger.save(AppleHealthLedgerEntry(workoutID: Self.id(2), state: .abandoned))
+
+        let data = try XCTUnwrap(defaults.data(forKey: AppleHealthLedgerStore.standardKey))
+        let stored = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        // Build 212 reads `abandoned` like this (its writer was optional). It can't read this
+        // `removedInHealth` and drops it, which leaves that completed workout untracked: the same result.
+        XCTAssertEqual(stored.map { $0["state"] as? NSDictionary }, [
+            ["removedInHealth": [String: Any]()] as NSDictionary,
+            ["abandoned": [String: Any]()] as NSDictionary,
+        ])
+        XCTAssertEqual(AppleHealthLedgerStore(defaults: defaults).entries, ledger.entries)
+    }
+
+    func testSyncIdentifierMatchesCopiesAlreadyInHealth() {
+        // Every installed build, on the iPhone and the Watch, tagged copies like this.
+        let workoutID = UUID(uuidString: "0A1B2C3D-4E5F-4061-8273-94A5B6C7D8E9")!
+        XCTAssertEqual(AppleHealthSyncIdentifier.make(for: workoutID), "0a1b2c3d-4e5f-4061-8273-94a5b6c7d8e9")
+        XCTAssertEqual(AppleHealthSyncIdentifier.workoutID(from: "0a1b2c3d-4e5f-4061-8273-94a5b6c7d8e9"), workoutID)
+        XCTAssertNil(AppleHealthSyncIdentifier.workoutID(from: "another-app"))
     }
 
     func testAnEntryThisBuildCantReadCostsOnlyThatEntry() {

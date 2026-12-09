@@ -38,7 +38,7 @@ public enum AppleHealthWorkoutPolicy {
         let discardLive: AppleHealthWorkoutAction? = hasLiveSession ? .discardSession(workoutID: workoutID) : nil
 
         let isNewlyObserved = existingEntry == nil
-        guard var entry = existingEntry ?? observedEntry(for: snapshot) else {
+        guard let entry = existingEntry ?? observedEntry(for: snapshot) else {
             // Not started on this device, for example a workout that arrived by sync.
             return AppleHealthWorkoutDecision(entry: nil, action: discardLive)
         }
@@ -65,10 +65,11 @@ public enum AppleHealthWorkoutPolicy {
         }
 
         // A missing row (local-data reset, account deletion), a tombstone, or a discard: no Health copy.
-        guard let snapshot, !snapshot.isDeleted, snapshot.status != .discarded else {
-            entry.state = .abandoned(entry.writer)
-            return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
-        }
+        let abandoned = AppleHealthWorkoutDecision(
+            entry: AppleHealthLedgerEntry(workoutID: entry.workoutID, state: .abandoned),
+            action: discardLive
+        )
+        guard let snapshot, !snapshot.isDeleted else { return abandoned }
 
         switch snapshot.status {
         case .active:
@@ -82,7 +83,7 @@ public enum AppleHealthWorkoutPolicy {
         case .completed:
             return decideCompleted(snapshot, entry: entry, hasLiveSession: hasLiveSession, environment: environment)
         case .discarded:
-            preconditionFailure("Handled above")
+            return abandoned
         }
     }
 
@@ -193,7 +194,7 @@ public enum AppleHealthWorkoutPolicy {
         case .recording, .sessionLost:
             // Setting turned off, or write permission revoked, after recording began: write nothing.
             guard environment.allowsWriting else {
-                entry.state = .abandoned(nil)
+                entry.state = .abandoned
                 return AppleHealthWorkoutDecision(entry: entry, action: hasLiveSession ? .discardSession(workoutID: id) : nil)
             }
             if hasLiveSession, !endsLiveSession {
@@ -258,7 +259,7 @@ public enum AppleHealthWorkoutPolicy {
         guard environment.allowsWriting, let endedAt = snapshot.endedAt else {
             // Finished while the setting is off or permission is missing: this workout is never written,
             // even if the setting is turned on later.
-            entry.state = .abandoned(nil)
+            entry.state = .abandoned
             return AppleHealthWorkoutDecision(entry: entry, action: hasLiveSession ? .discardSession(workoutID: id) : nil)
         }
 

@@ -188,7 +188,7 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         let builder = session.associatedWorkoutBuilder()
         guard
             let identifier = builder.metadata[HKMetadataKeySyncIdentifier] as? String,
-            let workoutID = UUID(uuidString: identifier),
+            let workoutID = AppleHealthSyncIdentifier.workoutID(from: identifier),
             liveSessions[workoutID] == nil
         else {
             session.end()
@@ -210,19 +210,15 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         NSCompoundPredicate(andPredicateWithSubpredicates: [
             HKQuery.predicateForObjects(
                 withMetadataKey: HKMetadataKeySyncIdentifier,
-                allowedValues: [syncIdentifier(for: workoutID)]
+                allowedValues: [AppleHealthSyncIdentifier.make(for: workoutID)]
             ),
             HKQuery.predicateForObjects(from: HKSource.default()),
         ])
     }
 
-    static func syncIdentifier(for workoutID: UUID) -> String {
-        workoutID.uuidString.lowercased()
-    }
-
     private static func metadata(workoutID: UUID, syncVersion: Int64) -> [String: Any] {
         [
-            HKMetadataKeySyncIdentifier: syncIdentifier(for: workoutID),
+            HKMetadataKeySyncIdentifier: AppleHealthSyncIdentifier.make(for: workoutID),
             HKMetadataKeySyncVersion: NSNumber(value: syncVersion),
         ]
     }

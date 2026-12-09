@@ -76,6 +76,42 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .liveSession, isConfirmed: true)], "Reported once")
     }
 
+    func testOutcomesNameTheDeviceTheReconcilerRunsOn() async {
+        // A Watch that records its own workouts runs the same reconciler: "this device" is the Watch.
+        let reconciler = AppleHealthWorkoutReconciler(
+            recorder: recorder,
+            ledger: ledger,
+            snapshotSource: source,
+            isSettingEnabled: { true },
+            now: { [unowned self] in now },
+            outcomeReporter: outcomes,
+            thisDevice: .watch
+        )
+        source.snapshots = [snapshot(.active)]
+        await reconciler.requestReconciliation().value
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .watch, method: .liveSession, isConfirmed: true)])
+    }
+
+    func testDeleteConfirmationSaysWhatHappensToTheHealthCopy() {
+        let reconciler = makeReconciler()
+        XCTAssertEqual(reconciler.copyDeletion(for: id), .noCopy)
+
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .recording(nil)))
+        XCTAssertEqual(reconciler.copyDeletion(for: id), .noCopy, "Nothing saved yet")
+
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .saved(confirmedCopy)))
+        XCTAssertEqual(reconciler.copyDeletion(for: id), .deletesCopy)
+
+        recorder.authorizationStatus = .denied
+        XCTAssertEqual(reconciler.copyDeletion(for: id), .keepsCopyWithoutAccess)
+
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .removedInHealth))
+        XCTAssertEqual(reconciler.copyDeletion(for: id), .noCopy, "Already deleted in Health")
+    }
+
     func testTransientFinishFailureFallsBackWithoutDuplicating() async {
         let reconciler = makeReconciler()
         source.snapshots = [snapshot(.active)]
