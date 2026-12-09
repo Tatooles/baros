@@ -14,13 +14,16 @@ final class WatchWorkoutManager {
 
     /// How long a new launch waits for the previous session to finish saving or closing.
     private static let previousSessionTimeout: Duration = .seconds(5)
-    /// When this Watch build was made, to tell from the diagnostics whether the Watch app updated.
+    #if DEBUG
+    /// When this Watch build was made, to tell from the diagnostics whether the Watch app updated. Debug
+    /// only, like the diagnostics: release builds don't read file timestamps (a required-reason API).
     private static let buildStamp: String = {
         guard let url = Bundle.main.executableURL,
               let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         else { return "unknown" }
         return date.formatted(.iso8601)
     }()
+    #endif
 
     private var state: WatchWorkoutState
     /// Debug builds' `--uitest-watch-recording` screen, shown until something happens.
@@ -69,7 +72,9 @@ final class WatchWorkoutManager {
         // A kept claim's session may still be running, and starting a session would end it. Recovering it
         // first keeps that workout, and this launch then finds no room.
         if state.isAwaitingRecovery { await recoverNow() }
+        #if DEBUG
         WatchDiagnostics.log("launch: start, phase \(phase), build \(Self.buildStamp), reachable \(messaging.isReachable)")
+        #endif
         uiTestRecording = nil
         // A session that's saving or setting up gets a moment to finish first.
         let clock = ContinuousClock()
