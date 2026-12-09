@@ -26,7 +26,7 @@ Preconditions:
 
 - **Start blank.** Run `"$AD" press id=StartWorkoutButton`. The Start Workout sheet lists `Blank Workout`, `Use Past Workout` (disabled, "None yet"), and `Templates`. Then run `"$AD" press id=StartBlankWorkoutButton` and `"$AD" wait id=WorkoutTitle 5000`. The active workout opens titled `Workout`, with today's date and a running clock.
 - **Add Bench Press.** Run `"$AD" press id=AddExerciseButton`, then `"$AD" press 'id="ExercisePickerRow-Bench Press-Barbell"'`, then `"$AD" press id=ExercisePickerAddSelectedButton`. Finally run `"$AD" wait id=SetWeightField-0-0 8000`. A Bench Press card (Barbell • Chest) appears with set 1 empty.
-- **Enter the set.** Run `"$AD" fill id=SetWeightField-0-0 "185"` and `"$AD" fill id=SetRepsField-0-0 "5"`. Then run `"$AD" press id=RPEToolbarButton` and `"$AD" press id=RPEChip-8`. `"$AD" get attrs id=SetWeightField-0-0` shows `"value": "185"`. The set row shows `185`, `5`, and `@8` with a check, and a rest-timer bar starts under it.
+- **Enter the set.** Run `"$AD" fill id=SetWeightField-0-0 "185"` and `"$AD" fill id=SetRepsField-0-0 "5"`. Then run `"$AD" press id=RPEToolbarButton`, then `"$AD" wait id=RPEChip-8 2000 || { "$AD" press id=RPEToolbarButton; "$AD" wait id=RPEChip-8 5000; }`, then `"$AD" press id=RPEChip-8`. `"$AD" get attrs id=SetWeightField-0-0` shows `"value": "185"`. The set row shows `185`, `5`, and `@8` with a check, and a rest-timer bar starts under it.
 - **Finish.** Run `"$AD" press id=FinishWorkoutButton` and `"$AD" wait id=SaveWorkoutButton 8000`. The Finish sheet shows the save action. For `log-keep-going`, press `id=KeepGoingButton` instead and `wait id=WorkoutTitle`.
 - **Save.** Run `"$AD" press id=SaveWorkoutButton`, then `"$AD" wait id=HomeTitle 8000` and `"$AD" wait absent id=ActiveWorkoutAccessory 5000`. Home now reads `1 workout in the past 30 days.` with a `Today` entry.
 - **Confirm in History.** Run `"$AD" press 'role=button label=History' -s "Tab Bar"` and `"$AD" wait id=WorkoutHistoryButton-0 8000`. `get attrs` on that ID shows a label like `Dec 5, 2026, Workout, 01:10, 1 exercise, 1 set`. Then run `"$AD" press id=WorkoutHistoryButton-0` and `"$AD" wait id=WorkoutHistorySetSummary-0-0 8000`. `get attrs` shows the label `Set 1, 185 pounds, 5 reps, RPE 8`.
@@ -35,6 +35,7 @@ Preconditions:
 ## Gotchas
 
 - `--settle` never settles on the active workout screen, because the elapsed clock and rest timer keep changing. Press, then `wait` for the next ID.
+- A press on `id=RPEToolbarButton` right after `fill` can land while the keyboard toolbar is still sliding up, and the chips never appear. Wait for `id=RPEChip-8` and press once more if it is missing, as the Enter the set step does.
 - Choosing an RPE chip dismisses the keyboard, so `id=DismissKeyboardButton` no longer exists. Pressing it then fails with `Selector did not match`.
 - The exercise row ID contains spaces. Quote the whole selector: `'id="ExercisePickerRow-Bench Press-Barbell"'`.
 - `log-minimize` has no button. You drag the `Sheet Grabber` to near the bottom of the screen, which is what the UI test helper `minimizeActiveWorkout` does. Take a screenshot, then use `"$AD" gesture` (`"$AD" help gestures`) from the grabber's position. This path hasn't been driven with agent-device yet.

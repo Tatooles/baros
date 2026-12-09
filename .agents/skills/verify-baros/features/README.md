@@ -13,7 +13,7 @@ This directory is the maintained source for verifying Baros's user-facing behavi
 ## Driving conventions
 
 - Start every recipe from a fresh baseline launch, plus that recipe's extra `--launch-args`. Relaunching with the in-memory store resets all data, so recipes need no data cleanup.
-- Find targets by accessibility identifier (`id=...`), then by label. Use coordinates only for the sheet-grabber drag.
+- Find targets by accessibility identifier (`id=...`), then by label. Use coordinates only for gestures that have no element to target: the sheet-grabber drag, a swipe to reveal a row's Remove, `gesture pan` on the active workout sheet, and the pull-down that reveals a list's hidden search field.
 - Press tabs scoped to the tab bar: `"$AD" press 'role=button label=History' -s "Tab Bar"`. The labels are `Home`, `History`, and `Settings`. A bare label can hit a back button with the same name.
 - On the active workout screen, press and then `wait` for the next control. `--settle` never settles there because of the ticking timer.
 - Treat every command as literal, and keep quotes around IDs that contain spaces.
@@ -45,5 +45,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Templates](./templates.md) | Create a template, start from it, save a workout as one | Not yet. IDs come from the passing `BarosUITests` |
 | [Settings and preferences](./settings.md) | Weight unit, RPE toggle, appearance, environment badge | Not yet. IDs come from the passing `BarosUITests` |
 | [Delete local data](./delete-local-data.md) | Signed-out local reset, a data-safety flow | 2026-12-05 (`reset-confirm-gate`, `reset-success`), iPhone 17 (iOS 27 slot 1), iOS 27.2 |
+| [Edit a workout and its supersets](./edit-workout.md) | Menu link and unlink, the Edit Workout sheet (joints, Undo, swipe to remove, grip reorder, add, save and cancel), and add, swap, or remove on a completed workout | 2026-12-05, iPhone 17 (iOS 27 slot 1), iOS 27.2 |
+| [Exercise picker and library](./exercise-picker.md) | Multi-select, sort, bottom search, Add as Superset, create from a search with no match, swap, cancel, and the Settings exercise library | 2026-12-05, iPhone 17 (iOS 27 slot 1), iOS 27.2 |
 
 When you first drive a "Not yet" recipe, fix whatever it gets wrong and fill in the date and device.
