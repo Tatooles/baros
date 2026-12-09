@@ -47,8 +47,9 @@ public enum AppleHealthWatchLaunchResult: Equatable, Sendable {
 public protocol AppleHealthWatchLinking: AnyObject {
     /// The Baros Watch app is paired and installed.
     var isWatchAvailable: Bool { get }
-    /// Launches the Watch app into a workout and waits briefly for its mirrored session. A failure is
-    /// definite or timed out, before any claim, so the iPhone records the workout itself.
+    /// Launches the Watch app into a workout and waits for its mirrored session to report ready
+    /// (`WatchLaunchHandshake`). A failure is definite or timed out, before any claim, so the iPhone records
+    /// the workout itself. The reconciler doesn't hold up other Health work while this waits.
     func prepareWatchSession(workoutID: UUID) async -> AppleHealthWatchLaunchResult
     /// The workout ended while `prepareWatchSession` waits: stop waiting, fail, and tell the
     /// Watch to end the session this launch started.
