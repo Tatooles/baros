@@ -346,6 +346,8 @@ public final class AppleHealthWorkoutReconciler {
                     }
                     return
                 }
+                // Deleted during the lookup: the next pass deletes the copy instead of replacing it first.
+                guard isStillSavable(workoutID) else { return }
                 let version = max(syncVersion, (existing.syncVersion ?? 0) + 1)
                 let confirmation = try await recorder.saveWorkout(
                     workoutID: workoutID,
@@ -402,6 +404,8 @@ public final class AppleHealthWorkoutReconciler {
 
         case let .discardSession(workoutID):
             recorder.discardSession(workoutID: workoutID)
+            // A late session for a saved workout was ended first; apply any edit or delete it held up now.
+            if ledger.entry(for: workoutID)?.copy != nil { requestReconciliation() }
 
         case let .saveWorkout(workoutID, startedAt, endedAt, syncVersion):
             // The fallback saves this device's copy. A restore saves a deleted copy again, under its writer.

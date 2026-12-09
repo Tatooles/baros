@@ -260,6 +260,37 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .liveSession, isConfirmed: true), .abandoned(.writingOff)])
     }
 
+    func testWorkoutDeletedDuringTheReplacementLookupIsNotReplaced() async {
+        saveConfirmed()
+        recorder.savedIDs = [id]
+        source.snapshots = [completed(endedAfter: 65, updatedAfter: 120)]
+        recorder.onLookup = { [unowned self] in
+            source.snapshots = [completed(endedAfter: 65, updatedAfter: 130, isDeleted: true)]
+        }
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+        recorder.onLookup = nil
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.saveAttempts, 0, "No brief replace-then-delete")
+        XCTAssertEqual(recorder.deletedIDs, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
+    }
+
+    func testADeleteHeldUpByALateSessionRunsRightAfterItIsDiscarded() async {
+        saveConfirmed()
+        recorder.savedIDs = [id]
+        recorder.liveIDs = [id]
+        source.snapshots = [completed(endedAfter: 50, updatedAfter: 60, isDeleted: true)]
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.discardedIDs, [id])
+        XCTAssertEqual(recorder.deletedIDs, [id], "Without waiting for another app event")
+    }
+
     func testWorkoutDeletedDuringTheFallbackLookupIsNotSaved() async {
         ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(nil)))
         source.snapshots = [snapshot(.completed, endedAfter: 50)]
@@ -770,22 +801,32 @@ private final class FakeAppleHealthRecorder: AppleHealthWorkoutRecording {
 @MainActor
 private final class ManualSleeper {
     private(set) var requested: [Duration] = []
-    private var sleepers: [CheckedContinuation<Void, Never>] = []
+    private var sleepers: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     func sleep(_ duration: Duration) async {
         requested.append(duration)
-        await withCheckedContinuation {
-            sleepers.append($0)
-            onSleep?()
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { return continuation.resume() }
+                sleepers[id] = continuation
+                onSleep?()
+            }
+        } onCancel: {
+            Task { @MainActor in self.wake(id) }
         }
+    }
+
+    private func wake(_ id: UUID) {
+        sleepers.removeValue(forKey: id)?.resume()
     }
 
     var isAsleep: Bool { !sleepers.isEmpty }
     var onSleep: (() -> Void)?
 
     func wakeAll() {
-        let sleepers = sleepers
-        self.sleepers = []
+        let sleepers = sleepers.values
+        self.sleepers = [:]
         sleepers.forEach { $0.resume() }
     }
 }
