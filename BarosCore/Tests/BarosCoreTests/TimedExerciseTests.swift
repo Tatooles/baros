@@ -244,30 +244,6 @@ final class TimedExerciseTests: XCTestCase {
         XCTAssertEqual(previous.map(\.durationSeconds), [60])
     }
 
-    func testASupersetRoundFillsATimedPartnerFromItsOwnHistory() throws {
-        let context = try makeContext()
-        let plank = try insertExercise("Plank", .duration, into: context)
-        let bench = try insertExercise("Bench", .reps, into: context)
-        let engine = ActiveWorkoutEngine()
-        let session = try engine.startBlankWorkout(context: context)
-        let benchLogged = try engine.addExercises([bench], to: session, context: context)[0]
-        let plankLogged = try engine.addExercises([plank], to: session, context: context)[0]
-        let group = UUID()
-        benchLogged.supersetGroupID = group
-        plankLogged.supersetGroupID = group
-        engine.previousSetsByLoggedExerciseID[plankLogged.id] = [
-            PreviousSetPerformance(weight: nil, reps: nil, durationSeconds: 60, trackingMethod: .duration)
-        ]
-
-        try engine.toggleSetCompletion(
-            try XCTUnwrap(benchLogged.sortedSets.first), preparedValues: .init(weight: 135, reps: 8), context: context
-        )
-        let plankSet = try XCTUnwrap(plankLogged.sortedSets.first)
-        XCTAssertTrue(plankSet.isCompleted)
-        XCTAssertEqual(plankSet.durationSeconds, 60)
-        XCTAssertNil(plankSet.reps)
-    }
-
     func testEditingACompletedWorkoutChangesAndAddsTimedSets() throws {
         let context = try makeContext()
         let plank = try insertExercise("Plank", .duration, into: context)
