@@ -49,7 +49,17 @@ Actions checks. Pushes to `main` use the same path boundaries. The checks are:
 
 The three app jobs report as skipped on support-site-only or unrelated pull
 requests, which preserves their required-check results without reserving a
-macOS runner. Changes to `convex/auth.config.ts` are app-relevant because the
+macOS runner. `convex-checks` and `support-site-checks` take about a minute, so
+they run on every pull request and are required too; their pushes to `main`
+keep the path filters.
+
+Dependabot opens one grouped PR per ecosystem for minor and patch updates:
+weekly on Monday morning for root npm and Swift packages, monthly for the
+support site and GitHub Actions. Major updates arrive as separate PRs.
+`.github/workflows/dependabot-auto-merge.yml` auto-merges the root npm dev
+tools, support-site, and GitHub Actions groups once required checks pass. Swift
+packages, root npm runtime dependencies such as `convex`, and every major update
+wait for review. Changes to `convex/auth.config.ts` are app-relevant because the
 Swift unit suite validates that file's Clerk audience and OIDC contract.
 
 The UI smoke job intentionally selects only the four tests below instead of making the full `BarosUITests` target part of the required PR gate. Each selected test uses the UI suite's deterministic reset and in-memory launch helper. If an app job fails, first inspect the GitHub Actions log. A failed iOS job also uploads its `.xcresult` bundle and test log for local Xcode inspection; a failed `baros-core-tests` job uploads its `swift test` log.

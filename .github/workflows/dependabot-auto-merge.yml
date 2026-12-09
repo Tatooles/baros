@@ -1,0 +1,33 @@
+name: Dependabot auto-merge
+
+# Turns on auto-merge for grouped minor/patch updates that can't reach user data
+# or production Convex code. GitHub merges once the required checks pass.
+# Swift packages (auth, sync, crash reporting), root npm runtime dependencies
+# (merging them deploys Convex), and every major update wait for a person.
+on:
+  pull_request:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    name: dependabot-auto-merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Read Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Enable auto-merge for low-risk groups
+        if: >-
+          steps.meta.outputs.update-type != 'version-update:semver-major' &&
+          contains(fromJSON('["root-npm-dev", "support-site", "github-actions"]'), steps.meta.outputs.dependency-group)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
