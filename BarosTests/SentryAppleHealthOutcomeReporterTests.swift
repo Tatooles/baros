@@ -1,0 +1,52 @@
+import Sentry
+import XCTest
+@testable import Baros
+@testable import BarosCore
+
+@MainActor
+final class SentryAppleHealthOutcomeReporterTests: XCTestCase {
+    func testUnitTestOutcomesCannotSendEvenWithProductionSentryEnabled() {
+        let info: [String: Any] = ["SentryDSN": "https://public@example.com/1",
+                                   "SentryEnabled": "YES", "BarosEnvironment": "Production"]
+        XCTAssertTrue(SentryRuntimeConfiguration(info: info).isEnabled)
+        let reporter = SentryAppleHealthOutcomeReporter(info: info, send: { _ in
+            XCTFail("A unit-test outcome must not reach Sentry")
+        })
+        reporter.record(.watchAcknowledgementFailed)
+    }
+
+    func testScrubberKeepsOnlyTheOutcomeTagsAndDropsAnythingPersonal() throws {
+        let event = SentryAppleHealthEvent.make(.saved(by: .watch, method: .liveSession, isConfirmed: false))
+        event.tags?["distribution_channel"] = "testflight"
+        // The scope's screen tag and context, which the SDK adds to every event while a screen is known.
+        event.tags?["ui_surface"] = "active_workout"
+        event.context = ["os": ["name": "iOS"], "workout": ["heart_rate": 150], "trace": ["trace_id": "private-trace"],
+                         "ui": ["surface": "active_workout"]]
+        event.user = User(userId: "private-user")
+        event.extra = ["workout_id": "private-id"]
+        event.breadcrumbs = [SentryUIHangContextSink.makeBreadcrumb(.addExercisePresented)]
+
+        let scrubbed = try XCTUnwrap(SentryEventScrubber.scrub(event))
+
+        XCTAssertEqual(scrubbed.level, .warning, "An unconfirmed save is where a missing copy starts")
+        XCTAssertEqual(scrubbed.message?.formatted, "Apple Health Outcome")
+        XCTAssertEqual(scrubbed.tags, ["component": "apple_health", "schema_version": "1", "outcome": "saved",
+                                      "writer": "watch", "detail": "live_session", "save_confirmed": "false",
+                                      "distribution_channel": "testflight"])
+        XCTAssertEqual(scrubbed.fingerprint, ["baros-apple-health-v1", "saved", "watch", "live_session"])
+        XCTAssertEqual(Set(scrubbed.context?.keys ?? Dictionary<String, [String: Any]>().keys), ["os"])
+        XCTAssertNil(scrubbed.user)
+        XCTAssertNil(scrubbed.extra)
+        XCTAssertNil(scrubbed.breadcrumbs)
+    }
+
+    func testScrubberRejectsAnEventWithAnUnknownTagOrValue() {
+        let extraTag = SentryAppleHealthEvent.make(.abandoned(.writingOff))
+        extraTag.tags?["workout_id"] = UUID().uuidString
+        XCTAssertNil(SentryEventScrubber.scrub(extraTag))
+
+        let unknownValue = SentryAppleHealthEvent.make(.watchLaunchFellBack(.timedOut))
+        unknownValue.tags?["detail"] = "2026-12-05T10:00:00Z"
+        XCTAssertNil(SentryEventScrubber.scrub(unknownValue))
+    }
+}
