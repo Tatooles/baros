@@ -99,7 +99,9 @@ public enum AppleHealthWorkoutPolicy {
         let id = entry.workoutID
         // The same for either writer: Health files the Watch app's copy under the iPhone app, so the
         // iPhone replaces or deletes it directly (#464 device check).
-        guard let snapshot, environment.authorization == .authorized else {
+        // A session for a workout that already has a copy: HealthKit handed it back after its recovery
+        // timed out and the fallback saved. End it unsaved; edits and deletes wait for the next pass.
+        guard discardLive == nil, let snapshot, environment.authorization == .authorized else {
             return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
         }
         let isDeleted = snapshot.isDeleted || snapshot.status == .discarded

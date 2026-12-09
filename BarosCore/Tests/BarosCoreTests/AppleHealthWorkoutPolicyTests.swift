@@ -282,6 +282,12 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
         XCTAssertEqual(decision.action, .finishSession(workoutID: id, endedAt: start.addingTimeInterval(50 * 60)))
     }
 
+    func testSessionRecoveredAfterTheFallbackSavedIsDiscarded() {
+        let edited = snapshot(.completed, endedAfter: 65, updatedAfter: 120)
+
+        XCTAssertEqual(decide(edited, entry: saved(), live: true, environment()).action, .discardSession(workoutID: id))
+    }
+
     func testDurationEditReplacesTheSavedCopyWithAHigherVersion() {
         let edited = snapshot(.completed, endedAfter: 65, updatedAfter: 120)
         let decision = decide(edited, entry: saved(version: 9_999_999_999_999), environment(minutesAfterStart: 121))

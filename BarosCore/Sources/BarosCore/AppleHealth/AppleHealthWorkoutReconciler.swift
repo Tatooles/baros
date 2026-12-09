@@ -15,6 +15,7 @@ public final class AppleHealthWorkoutReconciler {
     private let outcomeReporter: (any AppleHealthOutcomeReporting)?
     /// The device this reconciler runs on, for outcome reports. The ledger's roles are relative to it.
     private let thisDevice: AppleHealthOutcome.Writer
+    private let sleep: @MainActor (Duration) async -> Void
 
     private var isPaused = false
     /// Bumped on every local-data reset, so a pass that started before the reset can't write the ledger.
@@ -28,6 +29,16 @@ public final class AppleHealthWorkoutReconciler {
     /// The workout whose Watch launch the current pass is waiting on.
     private var launchingWorkoutID: UUID?
     private var expiryTasks: [UUID: Task<Void, Never>] = [:]
+    /// A pass after a transient HealthKit failure, so the save isn't left waiting for the next app event.
+    private var retryTask: Task<Void, Never>?
+    /// Retries since the last pass without a transient failure. Each one waits twice as long, up to a cap.
+    private var consecutiveRetries = 0
+    private var hadTransientFailureThisPass = false
+
+    /// The first retry's delay. A locked phone's Health data stays unreadable until it's unlocked.
+    static let retryDelay: Duration = .seconds(30)
+    /// How long launch waits for HealthKit to hand back a session kept across a relaunch.
+    static let recoveryTimeout: Duration = .seconds(10)
 
     public init(
         recorder: any AppleHealthWorkoutRecording,
@@ -37,7 +48,8 @@ public final class AppleHealthWorkoutReconciler {
         isSettingEnabled: @escaping () -> Bool,
         now: @escaping () -> Date = Date.init,
         outcomeReporter: (any AppleHealthOutcomeReporting)? = nil,
-        thisDevice: AppleHealthOutcome.Writer = .iPhone
+        thisDevice: AppleHealthOutcome.Writer = .iPhone,
+        sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.recorder = recorder
         self.watchLink = watchLink
@@ -47,6 +59,7 @@ public final class AppleHealthWorkoutReconciler {
         self.now = now
         self.outcomeReporter = outcomeReporter
         self.thisDevice = thisDevice
+        self.sleep = sleep
     }
 
     /// Asks for a pass. Requests made while a pass runs are coalesced into one more pass.
@@ -66,13 +79,53 @@ public final class AppleHealthWorkoutReconciler {
 
     /// Reattaches a session HealthKit kept alive across a relaunch before any pass runs: a pass would
     /// mistake it for a lost one. Call it at launch, before anything can ask for a pass. Passes asked for
-    /// meanwhile run once it's done.
+    /// meanwhile run once it's done, or once HealthKit has kept them waiting `recoveryTimeout`.
     public func recoverActiveSession() {
-        recovery = Task { [weak self, recorder] in
-            await recorder.recoverActiveSession()
+        let attempt = Task { [recorder] in await recorder.recoverActiveSession() }
+        recovery = Task { [weak self, sleep] in
+            let isRecovered = await Self.firstToFinish(attempt, orAfter: Self.recoveryTimeout, sleep: sleep)
             guard let self else { return }
             recovery = nil
+            if !isRecovered {
+                // Passes go ahead without the session. If it comes back later, a pass adopts it, or discards
+                // it if the fallback saved the workout meanwhile, so there's still one copy.
+                Task { [weak self] in
+                    await attempt.value
+                    self?.requestReconciliation()
+                }
+            }
             if isReconciliationPending { await requestReconciliation().value }
+        }
+    }
+
+    /// Whether `task` finished before `timeout`. It isn't cancelled: HealthKit's call can't be.
+    private static func firstToFinish(
+        _ task: Task<Void, Never>,
+        orAfter timeout: Duration,
+        sleep: @escaping @MainActor (Duration) async -> Void
+    ) async -> Bool {
+        let race = Race()
+        return await withCheckedContinuation { continuation in
+            race.continuation = continuation
+            let timer = Task {
+                await sleep(timeout)
+                race.finish(false)
+            }
+            Task {
+                await task.value
+                timer.cancel()
+                race.finish(true)
+            }
+        }
+    }
+
+    @MainActor
+    private final class Race {
+        var continuation: CheckedContinuation<Bool, Never>?
+
+        func finish(_ result: Bool) {
+            continuation?.resume(returning: result)
+            continuation = nil
         }
     }
 
@@ -150,28 +203,29 @@ public final class AppleHealthWorkoutReconciler {
             return
         }
         let snapshotsByID = Dictionary(snapshots.map { ($0.workoutID, $0) }, uniquingKeysWith: { first, _ in first })
-        let environment = AppleHealthEnvironment(
-            isSettingEnabled: isSettingEnabled(),
-            authorization: recorder.authorization(),
-            now: now(),
-            isWatchAvailable: watchLink?.isWatchAvailable ?? false
-        )
+        hadTransientFailureThisPass = false
+        defer {
+            if !hadTransientFailureThisPass { consecutiveRetries = 0 }
+        }
 
         // A session recovered after a relaunch lost its age-limit timer: arm it for the time left.
+        let passStart = now()
         for workoutID in liveIDs where expiryTasks[workoutID] == nil {
             guard let startedAt = ledger.entry(for: workoutID)?.session?.startedAt else { continue }
-            let elapsed = environment.now.timeIntervalSince(startedAt)
+            let elapsed = passStart.timeIntervalSince(startedAt)
             scheduleExpiryPass(for: workoutID, after: max(0, AppleHealthEnvironment.maximumSessionAge - elapsed))
         }
 
         for workoutID in trackedIDs.union(snapshotsByID.keys).sorted(by: { $0.uuidString < $1.uuidString }) {
             guard isCurrent(passGeneration) else { return }
+            // Read for each workout: an earlier workout's HealthKit call can take seconds, and the setting or
+            // permission may change meanwhile.
             let decision = AppleHealthWorkoutPolicy.decide(
                 workoutID: workoutID,
                 snapshot: snapshotsByID[workoutID],
                 entry: ledger.entry(for: workoutID),
-                hasLiveSession: liveIDs.contains(workoutID),
-                environment: environment
+                hasLiveSession: recorder.liveSessionWorkoutIDs().contains(workoutID),
+                environment: currentEnvironment()
             )
             if let entry = decision.entry {
                 let previous = ledger.entry(for: workoutID)
@@ -189,6 +243,15 @@ public final class AppleHealthWorkoutReconciler {
             guard let action = decision.action else { continue }
             await perform(action, snapshot: snapshotsByID[workoutID], passGeneration: passGeneration)
         }
+    }
+
+    private func currentEnvironment() -> AppleHealthEnvironment {
+        AppleHealthEnvironment(
+            isSettingEnabled: isSettingEnabled(),
+            authorization: recorder.authorization(),
+            now: now(),
+            isWatchAvailable: watchLink?.isWatchAvailable ?? false
+        )
     }
 
     private func perform(
@@ -253,10 +316,11 @@ public final class AppleHealthWorkoutReconciler {
                 }
             } catch {
                 update(workoutID, passGeneration, reporting: error == .terminal ? .abandoned(.healthKitRefused) : nil) { entry in
-                    // After a transient failure the session has ended. The next pass checks Health, then
+                    // After a transient failure the session has ended. The retry pass checks Health, then
                     // saves with the fallback.
                     entry.state = error == .terminal ? .abandoned : .sessionLost(entry.session)
                 }
+                if error == .transient { scheduleRetryPass() }
             }
 
         case let .replaceSavedWorkout(workoutID, startedAt, endedAt, syncVersion):
@@ -363,8 +427,10 @@ public final class AppleHealthWorkoutReconciler {
                     }
                     return
                 }
-                // The lookup can wait; the setting, permission, or a reset may have changed meanwhile.
+                // The lookup can wait; the setting, permission, the workout, or a reset may have changed
+                // meanwhile.
                 guard isCurrent(passGeneration) else { return }
+                guard isStillSavable(workoutID) else { return } // The next pass abandons or keeps it deleted.
                 guard isSettingEnabled(), recorder.authorization() == .authorized else {
                     // Finished while writing was off: never written, as in the policy.
                     update(workoutID, passGeneration, reporting: .abandoned(.writingOff)) { $0.state = .abandoned }
@@ -391,9 +457,35 @@ public final class AppleHealthWorkoutReconciler {
                     ))
                 }
             } catch {
-                guard error == .terminal else { return } // Retried on the next pass.
+                guard error == .terminal else {
+                    scheduleRetryPass()
+                    return
+                }
                 update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned }
             }
+        }
+    }
+
+    /// Whether the workout is still a finished, undeleted workout. Unknown counts as no: the next pass
+    /// decides from a fresh read.
+    private func isStillSavable(_ workoutID: UUID) -> Bool {
+        guard let snapshot = try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID])
+            .first(where: { $0.workoutID == workoutID }) else { return false }
+        return !snapshot.isDeleted && snapshot.status == .completed
+    }
+
+    /// One pass after a transient failure, waiting longer after each consecutive one. Passes are
+    /// idempotent, so a retry that finds nothing to do changes nothing.
+    private func scheduleRetryPass() {
+        hadTransientFailureThisPass = true
+        guard retryTask == nil else { return }
+        let delay = Self.retryDelay * (1 << min(consecutiveRetries, 5))
+        consecutiveRetries += 1
+        retryTask = Task { [weak self, sleep] in
+            await sleep(delay)
+            guard let self else { return }
+            retryTask = nil
+            requestReconciliation()
         }
     }
 

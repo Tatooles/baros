@@ -10,6 +10,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
     private var source: FakeSnapshotSource!
     private var ledger: AppleHealthLedgerStore!
     private var outcomes: RecordingAppleHealthOutcomeReporter!
+    private var sleeper: ManualSleeper!
     private var settingEnabled = true
     private var now = Date(timeIntervalSince1970: 1_800_000_060)
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -26,6 +27,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         source = FakeSnapshotSource()
         ledger = AppleHealthLedgerStore(defaults: defaults)
         outcomes = RecordingAppleHealthOutcomeReporter()
+        sleeper = ManualSleeper()
         settingEnabled = true
     }
 
@@ -40,7 +42,8 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
             snapshotSource: source,
             isSettingEnabled: { [unowned self] in settingEnabled },
             now: { [unowned self] in now },
-            outcomeReporter: outcomes
+            outcomeReporter: outcomes,
+            sleep: { [unowned self] in await sleeper.sleep($0) }
         )
     }
 
@@ -148,6 +151,131 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(recorder.finishedIDs, [id], "The kept session saves, with the heart rate and energy it collected")
         XCTAssertTrue(recorder.fallbackSaves.isEmpty)
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+    }
+
+    func testTransientFinishFailureRetriesWithoutWaitingForAnotherEvent() async {
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        await reconciler.requestReconciliation().value
+        recorder.finishFailure = .transient
+        recorder.saveFailure = .transient
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        await reconciler.requestReconciliation().value
+        await waitUntilAsleep()
+        XCTAssertEqual(sleeper.requested, [.seconds(30)])
+
+        // The retry runs on its own, and failing again waits longer.
+        sleeper.wakeAll()
+        await waitUntilAsleep()
+        XCTAssertEqual(recorder.saveAttempts, 1)
+        XCTAssertEqual(sleeper.requested, [.seconds(30), .seconds(60)])
+
+        recorder.saveFailure = nil
+        await runRetryPass(reconciler)
+
+        XCTAssertEqual(recorder.fallbackSaves, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+        XCTAssertEqual(sleeper.requested.count, 2, "Nothing left to retry")
+    }
+
+    /// Waits, for a bounded time, until a timer has started.
+    private func waitUntilAsleep() async {
+        guard !sleeper.isAsleep else { return }
+        let asleep = expectation(description: "A timer started")
+        sleeper.onSleep = { asleep.fulfill() }
+        await fulfillment(of: [asleep], timeout: 5)
+        sleeper.onSleep = nil
+    }
+
+    /// Waits, for a bounded time, until `task` finishes, so a regression fails instead of hanging.
+    private func finish(_ task: Task<Void, Never>) async {
+        let finished = expectation(description: "The pass finished")
+        Task {
+            await task.value
+            finished.fulfill()
+        }
+        await fulfillment(of: [finished], timeout: 5)
+    }
+
+    /// Wakes the scheduled retry and waits until its pass, not one the test asked for, has run.
+    private func runRetryPass(_ reconciler: AppleHealthWorkoutReconciler) async {
+        let lookedUp = expectation(description: "The retry pass looked the workout up")
+        recorder.onLookup = { [unowned self] in
+            recorder.onLookup = nil
+            lookedUp.fulfill()
+        }
+        sleeper.wakeAll()
+        await fulfillment(of: [lookedUp], timeout: 5)
+        await reconciler.requestReconciliation().value
+    }
+
+    func testPassesGoAheadIfHealthKitNeverReturnsTheKeptSession() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .recording(.init(startedAt: start, syncVersion: 1))))
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        recorder.recoverableIDs = [id]
+        let reconciler = makeReconciler()
+
+        reconciler.recoverActiveSession()
+        let pass = reconciler.requestReconciliation()
+        await waitUntilAsleep()
+        XCTAssertEqual(sleeper.requested, [.seconds(10)])
+        sleeper.wakeAll()
+        await finish(pass)
+        XCTAssertEqual(recorder.fallbackSaves, [id], "Saved without the session")
+
+        // HealthKit hands the session back late: it's ended, not saved a second time.
+        let discarded = expectation(description: "The late session was discarded")
+        recorder.onDiscard = { discarded.fulfill() }
+        recorder.finishRecovery()
+        await fulfillment(of: [discarded], timeout: 5)
+
+        XCTAssertEqual(recorder.discardedIDs, [id])
+        XCTAssertTrue(recorder.finishedIDs.isEmpty)
+        XCTAssertEqual(recorder.fallbackSaves, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+    }
+
+    func testTurningTheSettingOffDuringAnotherWorkoutsFinishSavesNothingMore() async {
+        // Two workouts recorded on this iPhone finish together; passes handle them in ID order.
+        let first = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let second = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+        for workoutID in [first, second] {
+            ledger.save(AppleHealthLedgerEntry(workoutID: workoutID, state: .recording(.init(startedAt: start, syncVersion: 1))))
+        }
+        recorder.liveIDs = [first, second]
+        source.snapshots = [first, second].map {
+            AppleHealthWorkoutSnapshot(
+                workoutID: $0, status: .completed, startedAt: start, endedAt: start.addingTimeInterval(50 * 60),
+                updatedAt: start.addingTimeInterval(50 * 60), isDeleted: false, isVisible: true
+            )
+        }
+        recorder.onFinish = { [unowned self] in settingEnabled = false }
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.finishedIDs, [first])
+        XCTAssertEqual(recorder.discardedIDs, [second])
+        XCTAssertEqual(ledger.entry(for: second)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .liveSession, isConfirmed: true), .abandoned(.writingOff)])
+    }
+
+    func testWorkoutDeletedDuringTheFallbackLookupIsNotSaved() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(nil)))
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        recorder.onLookup = { [unowned self] in
+            source.snapshots = [completed(endedAfter: 50, updatedAfter: 60, isDeleted: true)]
+        }
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+        recorder.onLookup = nil
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.saveAttempts, 0, "No brief save-then-delete")
+        XCTAssertTrue(recorder.deletedIDs.isEmpty)
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertEqual(outcomes.recorded, [.abandoned(.workoutRemoved)])
     }
 
     func testTransientFallbackFailureRetriesOnTheNextPass() async {
@@ -557,6 +685,8 @@ private final class FakeAppleHealthRecorder: AppleHealthWorkoutRecording {
     var saveConfirmation: AppleHealthSaveConfirmation = .visible
     var existingCopies: [UUID: AppleHealthSavedCopy] = [:]
     var onLookup: (() -> Void)?
+    var onFinish: (() -> Void)?
+    var onDiscard: (() -> Void)?
 
     func authorization() -> AppleHealthAuthorization { authorizationStatus }
 
@@ -589,6 +719,7 @@ private final class FakeAppleHealthRecorder: AppleHealthWorkoutRecording {
         // The session always ends after one attempt, even when the save fails.
         liveIDs.remove(workoutID)
         finishedIDs.append(workoutID)
+        onFinish?()
         if let finishFailure {
             if finishSavesDespiteFailure { savedIDs.insert(workoutID) }
             throw finishFailure
@@ -612,6 +743,7 @@ private final class FakeAppleHealthRecorder: AppleHealthWorkoutRecording {
     func discardSession(workoutID: UUID) {
         liveIDs.remove(workoutID)
         discardedIDs.append(workoutID)
+        onDiscard?()
     }
 
     func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy? {
@@ -631,5 +763,29 @@ private final class FakeAppleHealthRecorder: AppleHealthWorkoutRecording {
         fallbackSaves.append(workoutID)
         savedIDs.insert(workoutID)
         return saveConfirmation
+    }
+}
+
+/// Stands in for the reconciler's timers: a sleep lasts until the test wakes it.
+@MainActor
+private final class ManualSleeper {
+    private(set) var requested: [Duration] = []
+    private var sleepers: [CheckedContinuation<Void, Never>] = []
+
+    func sleep(_ duration: Duration) async {
+        requested.append(duration)
+        await withCheckedContinuation {
+            sleepers.append($0)
+            onSleep?()
+        }
+    }
+
+    var isAsleep: Bool { !sleepers.isEmpty }
+    var onSleep: (() -> Void)?
+
+    func wakeAll() {
+        let sleepers = sleepers
+        self.sleepers = []
+        sleepers.forEach { $0.resume() }
     }
 }
