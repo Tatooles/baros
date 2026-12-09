@@ -379,6 +379,7 @@ private final class WatchTestRecorder: AppleHealthWorkoutRecording {
 
     func authorization() -> AppleHealthAuthorization { .authorized }
     func liveSessionWorkoutIDs() -> Set<UUID> { liveIDs }
+    func recoverActiveSession() async {}
     func startSession(workoutID: UUID, startedAt: Date, syncVersion: Int64) async throws(AppleHealthRecordingFailure) {
         liveIDs.insert(workoutID)
     }

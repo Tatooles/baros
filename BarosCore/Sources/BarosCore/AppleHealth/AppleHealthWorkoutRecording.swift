@@ -35,6 +35,9 @@ public struct AppleHealthSavedCopy: Equatable, Sendable {
 public protocol AppleHealthWorkoutRecording: AnyObject {
     func authorization() -> AppleHealthAuthorization
     func liveSessionWorkoutIDs() -> Set<UUID>
+    /// Reattaches a session HealthKit kept alive across a crash or relaunch, if there is one, so it's
+    /// reported by `liveSessionWorkoutIDs()`.
+    func recoverActiveSession() async
     func startSession(workoutID: UUID, startedAt: Date, syncVersion: Int64) async throws(AppleHealthRecordingFailure)
     func finishSession(
         workoutID: UUID,

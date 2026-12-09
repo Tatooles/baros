@@ -90,6 +90,25 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
     }
 
+    func testNoPassRunsUntilASessionKeptAcrossARelaunchIsReattached() async {
+        // Recording on this iPhone when the app quit. The workout finished meanwhile, and HealthKit kept the
+        // session alive.
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .recording(.init(startedAt: start, syncVersion: 1))))
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        recorder.recoverableIDs = [id]
+        let reconciler = makeReconciler()
+
+        reconciler.recoverActiveSession()
+        // A Watch message, a foreground or an edit asks for a pass before the session is back.
+        let pass = reconciler.requestReconciliation()
+        Task { recorder.finishRecovery() }
+        await pass.value
+
+        XCTAssertEqual(recorder.finishedIDs, [id], "The kept session saves, with the heart rate and energy it collected")
+        XCTAssertTrue(recorder.fallbackSaves.isEmpty)
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+    }
+
     func testTransientFallbackFailureRetriesOnTheNextPass() async {
         ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(nil)))
         source.snapshots = [snapshot(.completed, endedAfter: 50)]
@@ -453,6 +472,24 @@ private final class FakeAppleHealthRecorder: AppleHealthWorkoutRecording {
     func authorization() -> AppleHealthAuthorization { authorizationStatus }
 
     func liveSessionWorkoutIDs() -> Set<UUID> { liveIDs }
+
+    /// Sessions HealthKit kept alive, reattached once `finishRecovery()` is called.
+    var recoverableIDs: Set<UUID> = []
+    private var isRecoveryFinished = false
+    private var recoveryWaiter: CheckedContinuation<Void, Never>?
+
+    func recoverActiveSession() async {
+        if !isRecoveryFinished {
+            await withCheckedContinuation { recoveryWaiter = $0 }
+        }
+        liveIDs.formUnion(recoverableIDs)
+    }
+
+    func finishRecovery() {
+        isRecoveryFinished = true
+        recoveryWaiter?.resume()
+        recoveryWaiter = nil
+    }
 
     func startSession(workoutID: UUID, startedAt: Date, syncVersion: Int64) async throws(AppleHealthRecordingFailure) {
         if let startFailure { throw startFailure }
