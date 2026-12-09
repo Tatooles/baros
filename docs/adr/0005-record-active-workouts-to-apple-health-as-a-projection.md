@@ -131,7 +131,11 @@ save. The other device never saves that workout, even as a fallback.
   counts as success.
 - **Errors.** Only authorization-denied and invalid-input errors are terminal.
   Others, such as `HKErrorDatabaseInaccessible` on a locked phone, retry on the next
-  unlock or foreground.
+  unlock or foreground. A failed finish or fallback save also schedules a pass of its
+  own after 30 seconds, doubling after each consecutive failure up to 16 minutes.
+- **Re-checks after a lookup.** A HealthKit call can take seconds, so a pass reads
+  the setting and permission again for each workout, and again after a lookup. It
+  saves or replaces only a workout that is still finished and not deleted.
 - **Maximum session age.** Both writers have one. Past it, the session is
   discarded. An iPhone-writer workout can then still be saved by the fallback at
   finish.
@@ -149,6 +153,9 @@ save. The other device never saves that workout, even as a fallback.
     the iPhone for the status.
   - The iPhone registers `workoutSessionMirroringStartHandler` at launch.
   - Force-quit behavior *(spike)*.
+  - Passes wait at most 10 seconds for the iPhone's recovery. A session HealthKit
+    hands back later is finished if no copy was saved yet, or discarded if the
+    fallback already saved one.
 
 ### Edits and deletes of saved workouts
 

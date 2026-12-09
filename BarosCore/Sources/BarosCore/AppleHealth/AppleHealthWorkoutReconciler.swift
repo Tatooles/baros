@@ -205,7 +205,12 @@ public final class AppleHealthWorkoutReconciler {
         let snapshotsByID = Dictionary(snapshots.map { ($0.workoutID, $0) }, uniquingKeysWith: { first, _ in first })
         hadTransientFailureThisPass = false
         defer {
-            if !hadTransientFailureThisPass { consecutiveRetries = 0 }
+            if !hadTransientFailureThisPass {
+                // Nothing is left to retry, so a later failure starts again from the first delay.
+                consecutiveRetries = 0
+                retryTask?.cancel()
+                retryTask = nil
+            }
         }
 
         // A session recovered after a relaunch lost its age-limit timer: arm it for the time left.
@@ -327,7 +332,7 @@ public final class AppleHealthWorkoutReconciler {
             guard let copy = ledger.entry(for: workoutID)?.copy else { return }
             do {
                 let existing = try await recorder.savedWorkout(workoutID: workoutID)
-                guard isCurrent(passGeneration), isSettingEnabled() else { return }
+                guard isCurrent(passGeneration), isSettingEnabled(), recorder.authorization() == .authorized else { return }
                 guard let existing else {
                     // After a confirmed save, a missing copy means the person deleted it in Health.
                     // Otherwise (saved while locked) it may not be readable yet: retry later.
@@ -374,7 +379,8 @@ public final class AppleHealthWorkoutReconciler {
                     // Confirm the copy exists before deleting, and record the pending delete, so a delete
                     // interrupted by a crash is never mistaken for one the person made in Health.
                     let existing = try await recorder.savedWorkout(workoutID: workoutID)
-                    guard isCurrent(passGeneration) else { return }
+                    // Without access the delete fails as refused, which would forget the copy for good.
+                    guard isCurrent(passGeneration), recorder.authorization() == .authorized else { return }
                     guard existing != nil else {
                         // Already gone: the person deleted it in Health first. Never bring it back.
                         // A copy saved while locked may not be readable yet: retry on a later pass.
@@ -435,6 +441,12 @@ public final class AppleHealthWorkoutReconciler {
                 // meanwhile.
                 guard isCurrent(passGeneration) else { return }
                 guard isStillSavable(workoutID) else { return } // The next pass abandons or keeps it deleted.
+                guard !recorder.liveSessionWorkoutIDs().contains(workoutID) else {
+                    // HealthKit handed back a kept session meanwhile: the next pass finishes it, with the heart
+                    // rate and energy it collected, instead of saving without them.
+                    requestReconciliation()
+                    return
+                }
                 guard isSettingEnabled(), recorder.authorization() == .authorized else {
                     // Finished while writing was off: never written, as in the policy.
                     update(workoutID, passGeneration, reporting: .abandoned(.writingOff)) { $0.state = .abandoned }
@@ -470,11 +482,14 @@ public final class AppleHealthWorkoutReconciler {
         }
     }
 
-    /// Whether the workout is still a finished, undeleted workout. Unknown counts as no: the next pass
+    /// Whether the workout is still a finished, undeleted workout. Unknown counts as no: a retry pass
     /// decides from a fresh read.
     private func isStillSavable(_ workoutID: UUID) -> Bool {
-        guard let snapshot = try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID])
-            .first(where: { $0.workoutID == workoutID }) else { return false }
+        guard let snapshots = try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID]) else {
+            scheduleRetryPass()
+            return false
+        }
+        guard let snapshot = snapshots.first(where: { $0.workoutID == workoutID }) else { return false }
         return !snapshot.isDeleted && snapshot.status == .completed
     }
 
@@ -487,7 +502,7 @@ public final class AppleHealthWorkoutReconciler {
         consecutiveRetries += 1
         retryTask = Task { [weak self, sleep] in
             await sleep(delay)
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             retryTask = nil
             requestReconciliation()
         }

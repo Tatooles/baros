@@ -209,6 +209,73 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         await reconciler.requestReconciliation().value
     }
 
+    func testARetryLeftOverFromAFixedFailureDoesNotDelayTheNextOne() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(nil)))
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        recorder.saveFailure = .transient
+        let reconciler = makeReconciler()
+        await reconciler.requestReconciliation().value
+        await waitUntilAsleep()
+
+        // The next app event saves it before the timer fires.
+        recorder.saveFailure = nil
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+
+        // Another workout's fallback then fails: it gets the first delay, not the old timer.
+        let other = UUID()
+        ledger.save(AppleHealthLedgerEntry(workoutID: other, state: .sessionLost(nil)))
+        source.snapshots.append(AppleHealthWorkoutSnapshot(
+            workoutID: other, status: .completed, startedAt: start, endedAt: start.addingTimeInterval(50 * 60),
+            updatedAt: start.addingTimeInterval(50 * 60), isDeleted: false, isVisible: true
+        ))
+        recorder.saveFailure = .transient
+        let retried = expectation(description: "A new retry timer started")
+        sleeper.onSleep = { retried.fulfill() }
+        await reconciler.requestReconciliation().value
+        await fulfillment(of: [retried], timeout: 5)
+        sleeper.onSleep = nil
+
+        XCTAssertEqual(sleeper.requested, [.seconds(30), .seconds(30)])
+    }
+
+    func testAStoreReadFailingAfterTheLookupKeepsThePendingRetry() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(nil)))
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        recorder.saveFailure = .transient
+        let reconciler = makeReconciler()
+        await reconciler.requestReconciliation().value
+        await waitUntilAsleep()
+
+        // Another event's pass can't read the workout again after its lookup.
+        recorder.saveFailure = nil
+        recorder.onLookup = { [unowned self] in source.error = FakeSnapshotSource.Failure() }
+        await reconciler.requestReconciliation().value
+        source.error = nil
+
+        await runRetryPass(reconciler)
+
+        XCTAssertEqual(recorder.fallbackSaves, [id], "Saved by the retry, without another app event")
+    }
+
+    func testASessionHandedBackDuringTheFallbackLookupIsFinishedNotDiscarded() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(.init(startedAt: start, syncVersion: 1))))
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        // HealthKit returns the session kept across a relaunch after recovery timed out.
+        recorder.onLookup = { [unowned self] in
+            recorder.onLookup = nil
+            recorder.liveIDs.insert(id)
+        }
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+
+        XCTAssertTrue(recorder.fallbackSaves.isEmpty)
+        XCTAssertTrue(recorder.discardedIDs.isEmpty)
+        XCTAssertEqual(recorder.finishedIDs, [id], "Saved with the heart rate and energy it collected")
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+    }
+
     func testPassesGoAheadIfHealthKitNeverReturnsTheKeptSession() async {
         ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .recording(.init(startedAt: start, syncVersion: 1))))
         source.snapshots = [snapshot(.completed, endedAfter: 50)]
@@ -530,6 +597,38 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(recorder.fallbackSaves, [id])
         XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt,start.addingTimeInterval(65 * 60))
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+    }
+
+    func testHealthAccessRevokedDuringTheReplacementLookupKeepsTheCopyLinked() async {
+        saveConfirmed()
+        recorder.savedIDs = [id]
+        source.snapshots = [completed(endedAfter: 65, updatedAfter: 120)]
+        recorder.onLookup = { [unowned self] in
+            recorder.authorizationStatus = .denied
+            recorder.saveFailure = .terminal // HealthKit refuses a save without access.
+        }
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.saveAttempts, 0)
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved, "Access given back later still reaches this copy")
+    }
+
+    func testHealthAccessRevokedDuringTheDeleteLookupKeepsTheCopyLinked() async {
+        saveConfirmed()
+        recorder.savedIDs = [id]
+        source.snapshots = [completed(endedAfter: 50, updatedAfter: 60, isDeleted: true)]
+        recorder.onLookup = { [unowned self] in
+            recorder.authorizationStatus = .denied
+            recorder.deleteFailure = .terminal // HealthKit refuses a delete without access.
+        }
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+
+        XCTAssertTrue(recorder.deletedIDs.isEmpty)
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved, "Access given back later still deletes this copy")
     }
 
     func testEditAfterTheCopyWasDeletedInHealthNeverRestoresIt() async {
