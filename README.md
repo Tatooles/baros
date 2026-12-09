@@ -93,7 +93,7 @@ A failed run uploads its `.xcresult` and log as the `BarosUIFull-xcresult` artif
 
 GitHub starts scheduled runs on a best-effort basis and can delay them by hours when it is busy, so a "nightly" failure email may arrive in the afternoon.
 
-Before any macOS job, a cheap `nightly-change-detection` job on `ubuntu-latest` compares `main`'s HEAD SHA with the head SHA of the last completed scheduled run of this workflow (cancelled runs are ignored). If they match, the scheduled run skips `ios-ui-full` and never reserves a macOS runner, and the tracking issue is left as it is. A manual `workflow_dispatch` always runs the suite. If the run history can't be read, the gate runs the suite rather than skipping it.
+Before any macOS job, a cheap `nightly-change-detection` job on `ubuntu-latest` checks whether an `ios-ui-full` job has already run the suite on `main`'s HEAD commit, meaning its check run ended `success`, `failure`, or `timed_out`. If one has, the scheduled run skips `ios-ui-full` and never reserves a macOS runner, and the tracking issue is left as it is. A job that no macOS runner picked up ends `cancelled` (its run still reports `failure`), and a gated-off job ends `skipped` (its run reports `success`). Neither counts, so the next night retries the same commit. A manual `workflow_dispatch` always runs the suite. If the run history can't be read, the gate runs the suite rather than skipping it.
 
 Runs on `main` keep one tracking issue, **Nightly full UI suite is failing**, in sync. A failed run opens the issue, or comments on it if it is already open, with the run link and the failed test names. The next passing run closes it. Runs on other branches leave the issue alone.
 
