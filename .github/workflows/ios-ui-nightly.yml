@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: read
+      checks: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
     env:
@@ -30,9 +30,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
       EVENT_NAME: ${{ github.event_name }}
       HEAD_SHA: ${{ github.sha }}
+      RUN_ATTEMPT: ${{ github.run_attempt }}
 
     steps:
-      - name: Skip scheduled runs when main has not changed
+      - name: Skip scheduled runs when the suite already ran on this commit
         id: decide
         run: |
           if [[ "${EVENT_NAME}" != "schedule" ]]; then
@@ -41,23 +42,35 @@ jobs:
             exit 0
           fi
 
-          if ! last_sha="$(
-            gh run list --workflow ios-ui-nightly.yml --event schedule --branch main \
-              --status completed --limit 20 --json headSha,conclusion \
-              --jq 'map(select(.conclusion != "cancelled")) | first | .headSha // empty'
-          )"; then
-            echo "::warning::Could not read previous scheduled runs, so running the suite."
+          # A re-run keeps this run's earlier ios-ui-full check runs on the commit, so without this
+          # it would skip the suite it was started to repeat.
+          if [[ "${RUN_ATTEMPT}" != "1" ]]; then
+            echo "Re-run attempt ${RUN_ATTEMPT} always runs the suite."
             echo "run=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
-          if [[ -n "${last_sha}" && "${last_sha}" == "${HEAD_SHA}" ]]; then
-            message="Skipped: main is still at ${HEAD_SHA}, which the last scheduled run already tested."
+          # Ask whether an ios-ui-full job actually ran the tests on this commit, not whether a
+          # run finished. When no macOS runner picks the job up, the job is cancelled but the run
+          # still ends as "failure", and a skipped job ends its run as "success"; neither tested
+          # anything. timed_out is listed defensively; the test step's own timeout ends the job as
+          # failure. The query matches ios-ui-full's job name, so keep the two in step.
+          if ! tested="$(
+            gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/check-runs?check_name=ios-ui-full&filter=all&per_page=100" \
+              --jq 'any(.check_runs[]; .conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out")'
+          )"; then
+            echo "::warning::Could not read this commit's earlier ios-ui-full jobs, so running the suite."
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if [[ "${tested}" == "true" ]]; then
+            message="Skipped: an earlier ios-ui-full job already ran the suite on ${HEAD_SHA}."
             echo "${message}"
             echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
             echo "run=false" >> "${GITHUB_OUTPUT}"
           else
-            echo "main is at ${HEAD_SHA}; the last scheduled run tested ${last_sha:-nothing yet}."
+            echo "No ios-ui-full job has run the suite on ${HEAD_SHA} yet."
             echo "run=true" >> "${GITHUB_OUTPUT}"
           fi
 
