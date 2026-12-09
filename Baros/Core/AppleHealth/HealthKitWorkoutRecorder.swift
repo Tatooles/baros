@@ -26,6 +26,11 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
 
     private let healthStore: HKHealthStore
     private var liveSessions: [UUID: LiveSession] = [:]
+    /// Called on the main actor with each new heart rate a live session collects (from AirPods Pro 3,
+    /// Powerbeats Pro 2, or a Bluetooth strap). Nothing is reported without a sensor.
+    var onHeartRate: ((UUID, LiveHeartRate) -> Void)?
+    /// Called on the main actor when a live session ends for any reason, so its reading disappears at once.
+    var onSessionEnded: ((UUID) -> Void)?
 
     init(healthStore: HKHealthStore = HKHealthStore()) {
         self.healthStore = healthStore
@@ -48,6 +53,20 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         }
     }
 
+    /// The one Health permission sheet (ADR 0005): save workouts, heart rate, and active energy (the
+    /// builder saves those samples), and read heart rate. Returns the resulting write authorization.
+    func requestAuthorization() async -> AppleHealthAuthorization {
+        guard HKHealthStore.isHealthDataAvailable() else { return .unavailable }
+        let share: Set<HKSampleType> = [
+            HKObjectType.workoutType(),
+            HKQuantityType(.heartRate),
+            HKQuantityType(.activeEnergyBurned),
+        ]
+        let read: Set<HKObjectType> = [HKQuantityType(.heartRate)]
+        try? await healthStore.requestAuthorization(toShare: share, read: read)
+        return authorization()
+    }
+
     func liveSessionWorkoutIDs() -> Set<UUID> {
         Set(liveSessions.keys)
     }
@@ -68,6 +87,7 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         let builder = session.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: configuration)
         session.delegate = self
+        builder.delegate = self
         let live = LiveSession(session: session, builder: builder)
         liveSessions[workoutID] = live
 
@@ -102,19 +122,13 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         }
     }
 
-    func discardSession(workoutID: UUID) async {
+    func discardSession(workoutID: UUID) {
         guard let live = liveSessions[workoutID] else { return }
         end(live, workoutID: workoutID, discarding: true)
     }
 
     func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy? {
-        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-            HKQuery.predicateForObjects(
-                withMetadataKey: HKMetadataKeySyncIdentifier,
-                allowedValues: [Self.syncIdentifier(for: workoutID)]
-            ),
-            HKQuery.predicateForObjects(from: HKSource.default()),
-        ])
+        let predicate = Self.ownCopyPredicate(for: workoutID)
         let descriptor = HKSampleQueryDescriptor(
             predicates: [.workout(predicate)],
             sortDescriptors: [],
@@ -157,7 +171,50 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         }
     }
 
+    func deleteSavedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> Int {
+        do {
+            return try await healthStore.deleteObjects(of: HKObjectType.workoutType(), predicate: Self.ownCopyPredicate(for: workoutID))
+        } catch {
+            throw Self.failure(for: error)
+        }
+    }
+
+    /// Reattaches to a session HealthKit kept alive across a crash or relaunch (ADR 0005, "Recovery").
+    /// The builder's sync identifier names the Baros workout; a session without one is ended.
+    func recoverActiveSession() async {
+        guard HKHealthStore.isHealthDataAvailable(), let session = try? await healthStore.recoverActiveWorkoutSession() else {
+            return
+        }
+        let builder = session.associatedWorkoutBuilder()
+        guard
+            let identifier = builder.metadata[HKMetadataKeySyncIdentifier] as? String,
+            let workoutID = UUID(uuidString: identifier),
+            liveSessions[workoutID] == nil
+        else {
+            session.end()
+            builder.discardWorkout()
+            return
+        }
+        builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: session.workoutConfiguration)
+        session.delegate = self
+        builder.delegate = self
+        let live = LiveSession(session: session, builder: builder)
+        live.isStopped = session.state == .stopped
+        liveSessions[workoutID] = live
+    }
+
     // MARK: - Helpers
+
+    /// This app's own copy of a workout, by sync identifier.
+    private static func ownCopyPredicate(for workoutID: UUID) -> NSPredicate {
+        NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForObjects(
+                withMetadataKey: HKMetadataKeySyncIdentifier,
+                allowedValues: [syncIdentifier(for: workoutID)]
+            ),
+            HKQuery.predicateForObjects(from: HKSource.default()),
+        ])
+    }
 
     static func syncIdentifier(for workoutID: UUID) -> String {
         workoutID.uuidString.lowercased()
@@ -199,6 +256,7 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         }
         if liveSessions[workoutID] === live {
             liveSessions[workoutID] = nil
+            onSessionEnded?(workoutID)
         }
     }
 
@@ -207,6 +265,17 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         if state == .stopped {
             live.isStopped = true
         }
+    }
+
+    private func handleCollectedHeartRate(from builder: HKLiveWorkoutBuilder) {
+        guard
+            let workoutID = liveSessions.first(where: { $0.value.builder === builder })?.key,
+            let statistics = builder.statistics(for: HKQuantityType(.heartRate)),
+            let quantity = statistics.mostRecentQuantity()
+        else { return }
+        let beatsPerMinute = quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
+        let measuredAt = statistics.mostRecentQuantityDateInterval()?.end ?? .now
+        onHeartRate?(workoutID, LiveHeartRate(beatsPerMinute: Int(beatsPerMinute.rounded()), measuredAt: measuredAt))
     }
 
     private func handleFailure(of session: HKWorkoutSession) {
@@ -234,4 +303,15 @@ extension HealthKitWorkoutRecorder: HKWorkoutSessionDelegate {
             self.handleFailure(of: workoutSession)
         }
     }
+}
+
+extension HealthKitWorkoutRecorder: HKLiveWorkoutBuilderDelegate {
+    nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
+        guard collectedTypes.contains(HKQuantityType(.heartRate)) else { return }
+        Task { @MainActor in
+            self.handleCollectedHeartRate(from: workoutBuilder)
+        }
+    }
+
+    nonisolated func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}
 }

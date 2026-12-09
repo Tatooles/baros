@@ -13,7 +13,7 @@ packages:
     path: BarosCore
   Clerk:
     url: https://github.com/clerk/clerk-ios
-    from: 1.7.3
+    from: 1.7.4
   ClerkConvex:
     url: https://github.com/clerk/clerk-convex-swift
     from: 0.1.0
@@ -110,6 +110,7 @@ targets:
         script: |
           set -euo pipefail
 
+          # A normal Release build does not require upload credentials. Archives do.
           if [ "${CONFIGURATION}" != "Release" ] || [ "${ACTION}" != "install" ]; then
             exit 0
           fi
@@ -198,8 +199,11 @@ targets:
       ProvisioningStyle: Automatic
     sources:
       - path: BarosWatch
+      - path: Baros/Shared/WatchLink
       - path: Baros/AppIcon.icon
         buildPhase: resources
+    dependencies:
+      - package: BarosCore
     settings:
       base:
         PRODUCT_NAME: BarosWatch

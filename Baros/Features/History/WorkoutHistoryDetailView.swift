@@ -1,4 +1,5 @@
 import BarosCore
+import HealthKit
 import SwiftData
 import SwiftUI
 
@@ -160,7 +161,7 @@ struct WorkoutHistoryDetailView: View {
                 deleteWorkout()
             }
         } message: {
-            Text("This removes it from your history. This can't be undone.")
+            Text(deleteConfirmationMessage)
         }
         .alert(
             "Couldn't Delete Workout",
@@ -176,6 +177,21 @@ struct WorkoutHistoryDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(deleteErrorMessage ?? "Try deleting again.")
+        }
+    }
+
+    /// Says what happens to this workout's Apple Health copy, if it has one (ADR 0005).
+    private var deleteConfirmationMessage: String {
+        switch AppleHealthLedgerStore().entry(for: session.id)?.phase {
+        case .saved:
+            // The same whichever device recorded it: Baros history is the source of truth. Without Health
+            // access the delete can't reach Health (ADR 0005), so don't promise it.
+            guard HKHealthStore().authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else {
+                return "This removes it from your history. Its copy in Apple Health stays, because Baros no longer has Health access. This can't be undone."
+            }
+            return "This removes it from your history and from Apple Health. This can't be undone."
+        default:
+            return "This removes it from your history. This can't be undone."
         }
     }
 

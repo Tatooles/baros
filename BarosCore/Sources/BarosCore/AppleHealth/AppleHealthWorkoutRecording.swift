@@ -35,12 +35,16 @@ public struct AppleHealthSavedCopy: Equatable, Sendable {
 public protocol AppleHealthWorkoutRecording: AnyObject {
     func authorization() -> AppleHealthAuthorization
     func liveSessionWorkoutIDs() -> Set<UUID>
+    /// Reattaches a session HealthKit kept alive across a crash or relaunch, if there is one, so it's
+    /// reported by `liveSessionWorkoutIDs()`.
+    func recoverActiveSession() async
     func startSession(workoutID: UUID, startedAt: Date, syncVersion: Int64) async throws(AppleHealthRecordingFailure)
     func finishSession(
         workoutID: UUID,
         endedAt: Date
     ) async throws(AppleHealthRecordingFailure) -> AppleHealthSaveConfirmation
-    func discardSession(workoutID: UUID) async
+    /// Ends the session and discards its builder immediately, so no later save can follow.
+    func discardSession(workoutID: UUID)
     /// This device's Health copy, matched by sync identifier, if one exists. Called before any retry or
     /// fallback save, so a save that succeeded without being recorded isn't repeated.
     func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy?
@@ -50,6 +54,9 @@ public protocol AppleHealthWorkoutRecording: AnyObject {
         endedAt: Date,
         syncVersion: Int64
     ) async throws(AppleHealthRecordingFailure) -> AppleHealthSaveConfirmation
+    /// Deletes this device's Health copy (matched by sync identifier) and returns how many objects were
+    /// deleted. Zero means there was nothing to delete.
+    func deleteSavedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> Int
 }
 
 /// Committed Baros state for the recorder. Implementations read only saved records.

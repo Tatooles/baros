@@ -44,10 +44,15 @@ Each one must save exactly one Health workout per finished Baros workout.
   reset rolls back.
 - **The ledger.** A device-local file or `UserDefaults` entry, not a SwiftData model.
   Per workout it holds:
-  - the writer (`iPhone`, `Watch`, or `none`) and its state;
-  - the Watch attempt token;
+  - the writer and its state. The writer is named relative to the device that runs
+    the recorder: this device, the paired device, or none until one is chosen. The
+    same recorder can then run on the Watch for workouts started there;
+  - the paired device's claim token;
   - the last written sync version, start, and end;
   - whether a save was confirmed visible on this device.
+
+  Each state holds only the fields valid in it: a paired-device writer always has
+  its claim token, and only a paired-device writer has a pending command.
 - **"Started here."** Active Workouts never sync (ADR 0004), so any workout the
   recorder sees active in the local store was started on this device. The recorder
   writes a "started here" ledger entry the first time it sees one, even while the
@@ -74,7 +79,8 @@ save. The other device never saves that workout, even as a fallback.
   installed (`isPaired && isWatchAppInstalled`). `startWatchApp(toHandle:)` reports
   only that the launch request went out, so the start takes two phases:
   1. The Watch starts its session and mirroring, then waits.
-  2. Before sending a claim, the iPhone records **Watch** as the writer.
+  2. Before sending a claim, the iPhone records the Watch, its paired device, as
+     the writer.
   3. It then sends `{workoutID, startedAt, attempt token}` over the mirrored
      session.
 
@@ -87,8 +93,8 @@ save. The other device never saves that workout, even as a fallback.
 
   If the Watch isn't ready for a claim within a short launch timeout, the iPhone
   becomes the writer and runs its own session. This covers a Watch that is out of
-  range, slow to launch, or failed to start. The iPhone records **iPhone** as the
-  writer and declines any Watch that shows up later, and the Watch ends and
+  range, slow to launch, or failed to start. The iPhone records itself (this device)
+  as the writer and declines any Watch that shows up later, and the Watch ends and
   discards. A Watch without a claim can never save, so this can't produce a second
   Baros copy. Slice 5 tunes the timeout on Kevin's Watch so a Watch left at home
   falls back quickly. The iPhone never calls builder APIs on a `.mirrored` session.
@@ -105,7 +111,7 @@ save. The other device never saves that workout, even as a fallback.
 | Completed | Stop, `endCollection(at: endedAt)`, `finishWorkout()` | Durable `finish(workoutID, token, endedAt)` |
 | Discarded, missing row, or setting turned off | `discardWorkout()` and end: no workout is saved | Durable `discard(workoutID)` |
 | Hidden by sign-out (ADR 0004) | End and discard the live session; the fallback writes it if the original owner finishes later | Discard; no Health copy |
-| Write permission revoked | Stop and discard; the workout's writer becomes `none` | Same |
+| Write permission revoked | Stop and discard; the workout is abandoned with no writer | Same |
 
 - **The Watch saves only on a `finish` that names its attempt token.** Every other
   ending discards: the End button without a reply, the maximum session age, or a
@@ -133,8 +139,8 @@ save. The other device never saves that workout, even as a fallback.
   session at finish: a failed start, a reboot, the setting turned on mid-workout, a
   hidden owner, the age limit, or another app's session taking over. The iPhone
   saves the workout with an offline `HKWorkoutBuilder` from `startedAt` to
-  `endedAt`, with the same metadata. It never runs for writer `none` (revoked
-  permission).
+  `endedAt`, with the same metadata. It never runs for a workout abandoned with no
+  writer (revoked permission).
 - **Recovery.**
   - An iPhone-owned session reattaches through
     `UIScene.ConnectionOptions.shouldHandleActiveWorkoutRecovery`, or a
@@ -153,19 +159,24 @@ save. The other device never saves that workout, even as a fallback.
   the copy is now gone, the person deleted it: it is marked removed and never
   restored. Otherwise the replacement stays pending and retries.
 - **Delete.** A tombstone deletes the Health copy with `deleteObjects(of:predicate:)`
-  on the sync identifier. Heart-rate samples from the workout stay in Health, and
-  the delete copy says so.
-- **iPhone-recorded workouts.** A replacement re-adds the old workout's heart-rate
-  samples inside the new interval. The spike also confirms which sample types need
-  write permission *(spike)*.
-- **Watch-recorded workouts.** Propagation happens only if the spike shows the
-  iPhone app can replace or delete the Watch app's workout. Otherwise edits and
-  deletes aren't propagated in 1.6, and the copy says so.
+  on the sync identifier. Heart-rate samples from the workout stay in Health. If
+  the delete is reverted (for example, by sync), the workout is saved again with a
+  higher version.
+- **iPhone-recorded workouts.** A replacement saves the new times only. It doesn't
+  copy heart-rate samples, because copying would duplicate them in Health. The #462
+  device check records whether HealthKit keeps the old samples attached to the
+  replacement *(spike)*.
+- **Watch-recorded workouts.** Edited and deleted like iPhone-recorded ones, by the
+  iPhone. Health files the Watch app's workouts under the iPhone app's source, so
+  the iPhone's own-copy predicate finds them (the #464 device check deleted one).
+  The copy reaches the iPhone's Health store through Health's sync, so the
+  Watch's save isn't a confirmed save on the iPhone. Until the iPhone has read the
+  copy, a missing one means "not here yet", and the edit or delete retries.
 
 ### Boundaries
 
-- Only the device that recorded a workout writes it. Workouts that arrive by sync
-  from another device are never written.
+- Only the device that recorded a workout writes it, and its iPhone edits and
+  deletes it. Workouts that arrive by sync from another device are never written.
 - Nothing read from HealthKit is uploaded to Convex.
 - Baros never makes up values. Only the session's sensors write samples (heart rate,
   system-measured energy).
