@@ -32,10 +32,12 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case recording(Session, WatchClaim)
         /// Saving after a finish. Nothing else may end the session until the outcome is known.
         case ending(Session, WatchClaim)
+        /// No session: the iPhone gave up waiting for this Watch and records the workout itself (#553).
+        case iPhoneRecording
 
         public var session: Session? {
             switch self {
-            case .idle: nil
+            case .idle, .iPhoneRecording: nil
             case let .waitingForClaim(session), let .settingUp(session, _), let .recording(session, _),
                  let .ending(session, _): session
             }
@@ -43,7 +45,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
 
         var claim: WatchClaim? {
             switch self {
-            case .idle, .waitingForClaim: nil
+            case .idle, .waitingForClaim, .iPhoneRecording: nil
             case let .settingUp(_, claim), let .recording(_, claim), let .ending(_, claim): claim
             }
         }
@@ -51,6 +53,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         func replacing(_ session: Session) -> Phase {
             switch self {
             case .idle: .idle
+            case .iPhoneRecording: .iPhoneRecording
             case .waitingForClaim: .waitingForClaim(session)
             case let .settingUp(_, claim): .settingUp(session, claim)
             case let .recording(_, claim): .recording(session, claim)
@@ -72,6 +75,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case waitingForClaim
         case recording
         case ending
+        /// The iPhone records this workout instead of the Watch.
+        case recordingOnIPhone
     }
 
     /// Without a claim by then, the session ends and discards (the iPhone has given up on the Watch).
@@ -87,6 +92,9 @@ public struct WatchWorkoutState: Equatable, Sendable {
     static let heartRateInterval: TimeInterval = 5
     /// Allows for clock differences between iPhone and Watch.
     static let clockTolerance: TimeInterval = 5
+    /// How long the Watch says the iPhone is recording before showing its idle screen again. The Watch
+    /// isn't told when the workout ends, so this outlasts a typical workout; OK clears it sooner.
+    static let iPhoneRecordingNotice: TimeInterval = 3 * 60 * 60
     static let sessionTimers: Set<WatchWorkoutTimer> = [.readiness, .claimDeadline, .ageLimit, .endReply]
 
     public internal(set) var phase: Phase = .idle
@@ -112,6 +120,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case .waitingForClaim: .waitingForClaim
         case .settingUp, .recording: .recording
         case .ending: .ending
+        case .iPhoneRecording: .recordingOnIPhone
         }
     }
 
@@ -126,7 +135,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
     public var isSavingOrSettingUp: Bool {
         switch phase {
         case .settingUp, .ending: true
-        case .idle, .waitingForClaim, .recording: false
+        case .idle, .waitingForClaim, .recording, .iPhoneRecording: false
         }
     }
 
@@ -137,6 +146,9 @@ public struct WatchWorkoutState: Equatable, Sendable {
             switch phase {
             case .idle:
                 break
+            case .iPhoneRecording:
+                phase = .idle
+                effects.append(.cancelTimers([.iPhoneRecordingNotice]))
             case .waitingForClaim:
                 // It can never be saved, so the new launch replaces it.
                 discard(acknowledging: nil, &effects)
@@ -184,7 +196,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case let .sessionFailed(failedAt):
             // For example, another workout app took over the Watch: nothing from this session is saved.
             switch phase {
-            case .idle, .ending:
+            case .idle, .ending, .iPhoneRecording:
                 break
             case .waitingForClaim:
                 discard(acknowledging: nil, &effects)
@@ -206,9 +218,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 // Ended before the iPhone claimed it: the iPhone records the workout itself.
                 discard(acknowledging: nil, &effects)
                 effects.append(.sendNow(.launchFailed(attemptedAt: tappedAt)))
-            case .idle:
+            case .idle, .iPhoneRecording:
                 discard(acknowledging: nil, &effects)
             }
+        case .noticeDismissed:
+            guard case .iPhoneRecording = phase else { break }
+            phase = .idle
+            effects.append(.cancelTimers([.iPhoneRecordingNotice]))
         case let .heartRateCollected(beatsPerMinute, measuredAt, collectedAt):
             guard var session = phase.session else { break }
             session.heartRate = beatsPerMinute
@@ -273,12 +289,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case let .command(command):
             effects.append(.log("\(command.isFinish ? "finish" : "discard") received"))
             handle(command, &effects)
-        case let .declineClaim(sessionID):
+        case let .declineClaim(sessionID, isIPhoneRecording):
             // The iPhone isn't waiting for this session (for example, its launch timed out).
             guard case let .waitingForClaim(session) = phase, session.id == sessionID else { return }
-            effects.append(.log("declined by iPhone: ending"))
+            effects.append(.log("declined by iPhone: ending\(isIPhoneRecording == true ? ", iPhone records" : "")"))
             discard(acknowledging: nil, &effects)
-        case let .abandonLaunch(requestedAt, abandonedAt):
+            if isIPhoneRecording == true { showIPhoneRecording(&effects) }
+        case let .abandonLaunch(requestedAt, abandonedAt, isIPhoneRecording):
             // The iPhone gave up on this launch before hearing from this session, and records it itself.
             guard
                 case let .waitingForClaim(session) = phase,
@@ -288,8 +305,9 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 effects.append(.log("abandonLaunch ignored: phase \(screenPhase), claimed \(phase.claim != nil)"))
                 return
             }
-            effects.append(.log("abandonLaunch: ending"))
+            effects.append(.log("abandonLaunch: ending\(isIPhoneRecording == true ? ", iPhone records" : "")"))
             discard(acknowledging: nil, &effects)
+            if isIPhoneRecording == true { showIPhoneRecording(&effects) }
         case let .continueRecording(workoutID):
             guard phase.claim?.workoutID == workoutID else { return }
             effects.append(.cancelTimers([.endReply]))
@@ -342,7 +360,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
             discard(acknowledging: nil, &effects)
         case .ageLimit:
             switch phase {
-            case .idle, .ending: break // Cancelled when the finish began.
+            case .idle, .ending, .iPhoneRecording: break // Cancelled when the finish began.
             case .waitingForClaim, .settingUp, .recording: discard(acknowledging: .discarded, &effects)
             }
         case .endReply:
@@ -355,7 +373,17 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 effects.append(.clearStoredClaim)
             }
             finishAwaitingRecovery(&effects)
+        case .iPhoneRecordingNotice:
+            guard case .iPhoneRecording = phase else { return }
+            phase = .idle
         }
+    }
+
+    /// After the session ended: say the iPhone records this workout, instead of the idle screen that asks
+    /// the person to start one there.
+    private mutating func showIPhoneRecording(_ effects: inout [WatchWorkoutEffect]) {
+        phase = .iPhoneRecording
+        effects.append(.armTimer(.iPhoneRecordingNotice, after: Self.iPhoneRecordingNotice))
     }
 
     private func announceReadiness(_ effects: inout [WatchWorkoutEffect]) {
@@ -412,6 +440,8 @@ public enum WatchWorkoutTimer: Hashable, Sendable {
     case endReply
     case recoveryWait
     case ageLimit
+    /// Ends the "Recording on your iPhone" screen.
+    case iPhoneRecordingNotice
 }
 
 public enum WatchWorkoutEvent: Equatable, Sendable {
@@ -427,6 +457,8 @@ public enum WatchWorkoutEvent: Equatable, Sendable {
     case sessionFinished(WatchClaim, AppleHealthWatchOutcome)
     case sessionFailed(at: Date)
     case endTapped(at: Date)
+    /// OK on the "Recording on your iPhone" screen.
+    case noticeDismissed
     case heartRateCollected(beatsPerMinute: Int, measuredAt: Date?, at: Date)
     case timerFired(WatchWorkoutTimer)
     /// Crash recovery found no session to reattach.

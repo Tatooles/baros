@@ -163,6 +163,36 @@ final class WatchWorkoutStateTests: XCTestCase {
         ])
     }
 
+    /// #553: the iPhone gave up waiting and records the workout itself. The Watch says so, instead of the
+    /// idle screen that asks the person to start the workout they already started.
+    func testRecordingOnIPhone() {
+        let notice: [WatchWorkoutEffect] = [.armTimer(.iPhoneRecordingNotice, after: 3 * 60 * 60)]
+        let onIPhone = State(phase: .iPhoneRecording)
+        func abandon(isIPhoneRecording: Bool) -> WatchWorkoutEvent {
+            .received(.abandonLaunch(
+                requestedAt: now.addingTimeInterval(-90), abandonedAt: now.addingTimeInterval(1), isIPhoneRecording: isIPhoneRecording
+            ))
+        }
+        let declined = WatchWorkoutEvent.received(.declineClaim(sessionID: sessionID, isIPhoneRecording: true))
+        check([
+            row("declined because the iPhone records: ends and says so", waiting, declined, onIPhone, discarded + notice),
+            row("abandoned because the iPhone records: ends and says so", waiting, abandon(isIPhoneRecording: true), onIPhone, discarded + notice),
+            row(
+                "declined because the workout ended: idle",
+                waiting, .received(.declineClaim(sessionID: sessionID, isIPhoneRecording: false)), idle, discarded
+            ),
+            row("abandoned because the workout ended: idle", waiting, abandon(isIPhoneRecording: false), idle, discarded),
+            row("a decline from a build without the flag: idle", waiting, .received(.declineClaim(sessionID: sessionID)), idle, discarded),
+            row("a claimed session isn't declined", recording, declined, recording, []),
+            row("OK returns to the idle screen", onIPhone, .noticeDismissed, idle, [.cancelTimers([.iPhoneRecordingNotice])]),
+            row("after a while it returns to the idle screen", onIPhone, .timerFired(.iPhoneRecordingNotice), idle, []),
+            row("a stale notice timer is ignored", waiting, .timerFired(.iPhoneRecordingNotice), waiting, []),
+            row("OK is ignored elsewhere", waiting, .noticeDismissed, waiting, []),
+            row("a new launch replaces it", onIPhone, .launchRequested(at: now), idle, [.cancelTimers([.iPhoneRecordingNotice])]),
+            row("a session failure leaves it", onIPhone, .sessionFailed(at: now), onIPhone, []),
+        ])
+    }
+
     /// The waiting session started at `now`.
     func testAbandonLaunch() {
         func abandon(requestedAfter requested: TimeInterval, abandonedAfter abandoned: TimeInterval) -> WatchWorkoutEvent {
@@ -432,6 +462,7 @@ final class WatchWorkoutStateTests: XCTestCase {
             (settingUp, .recording, workoutStart, nil),
             (State(phase: .recording(withHeartRate, claim)), .recording, workoutStart, 140),
             (ending, .ending, workoutStart, nil),
+            (State(phase: .iPhoneRecording), .recordingOnIPhone, nil, nil),
         ]
         for (state, phase, startDate, heartRate) in cases {
             XCTAssertEqual(state.screenPhase, phase)

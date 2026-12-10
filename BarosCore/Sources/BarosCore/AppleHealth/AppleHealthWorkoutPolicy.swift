@@ -33,6 +33,7 @@ public enum AppleHealthWorkoutPolicy {
         snapshot: AppleHealthWorkoutSnapshot?,
         entry existingEntry: AppleHealthLedgerEntry?,
         hasLiveSession: Bool,
+        isWatchLaunchPending: Bool = false,
         environment: AppleHealthEnvironment
     ) -> AppleHealthWorkoutDecision {
         let discardLive: AppleHealthWorkoutAction? = hasLiveSession ? .discardSession(workoutID: workoutID) : nil
@@ -44,6 +45,10 @@ public enum AppleHealthWorkoutPolicy {
         }
 
         switch entry.state {
+        case .launchingPairedDevice where isWatchLaunchPending:
+            // The launch's result decides the writer; until it comes back, nothing changes. A workout that
+            // ended meanwhile has already cut the launch short.
+            return AppleHealthWorkoutDecision(entry: entry, action: nil)
         case .removedInHealth, .abandoned:
             return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
         case let .saved(copy), let .deletingWithWorkout(copy), let .deletedWithWorkout(copy):

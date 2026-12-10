@@ -23,8 +23,13 @@ public final class AppleHealthWorkoutReconciler {
     /// Ledger entries a local-data reset gives back if it rolls back.
     private var entriesKeptIfResetFails: [AppleHealthLedgerEntry] = []
     private var drainTask: Task<Void, Never>?
-    /// The workout whose Watch launch the current pass is waiting on.
-    private var launchingWorkoutID: UUID?
+    /// A Watch launch in flight. Passes keep running while it waits, so a slow Watch doesn't hold up other
+    /// Health work; its result comes back as an event that the next pass handles.
+    private var watchLaunch: WatchLaunch?
+    /// The result of `watchLaunch`, waiting for the next pass.
+    private var watchLaunchResult: AppleHealthWatchLaunchResult?
+    /// Waits for the current launch and the pass that handles it. Tests wait on it.
+    private(set) var watchLaunchTask: Task<Void, Never>?
     private var expiryTasks: [UUID: Task<Void, Never>] = [:]
 
     public init(
@@ -77,6 +82,8 @@ public final class AppleHealthWorkoutReconciler {
     public func prepareForLocalDataReset() {
         isPaused = true
         generation += 1
+        // The launch's workout is about to go: tell its Watch session, if any, to end.
+        if watchLaunch != nil { watchLink?.cancelLaunch() }
         for id in recorder.liveSessionWorkoutIDs() {
             recorder.discardSession(workoutID: id)
         }
@@ -105,15 +112,12 @@ public final class AppleHealthWorkoutReconciler {
         requestReconciliation()
     }
 
-    /// A pass waiting on a Watch launch can't see changes until the wait ends, so a workout finished or
-    /// discarded meanwhile would leave the Watch running for the whole launch timeout. Stop the wait now.
+    /// A workout finished or discarded during its Watch launch would otherwise leave the Watch waiting for
+    /// the whole launch timeout. Stop the wait now.
     private func cancelLaunchIfWorkoutEnded() {
-        guard let launchingWorkoutID else { return }
-        guard let snapshot = try? snapshotSource.snapshots(includingWorkoutIDs: [launchingWorkoutID])
-            .first(where: { $0.workoutID == launchingWorkoutID }) else { return }
-        if snapshot.isDeleted || snapshot.status != .active {
-            watchLink?.cancelLaunch()
-        }
+        guard let watchLaunch, watchLaunchResult == nil else { return }
+        guard !isStillActive(watchLaunch.workoutID) else { return }
+        watchLink?.cancelLaunch()
     }
 
     private func isStillActive(_ workoutID: UUID) -> Bool {
@@ -134,6 +138,11 @@ public final class AppleHealthWorkoutReconciler {
 
     private func runPass() async {
         guard !isPaused else { return }
+        if let launch = watchLaunch, let result = watchLaunchResult {
+            watchLaunch = nil
+            watchLaunchResult = nil
+            await finishWatchLaunch(launch, result)
+        }
         let passGeneration = generation
         let liveIDs = recorder.liveSessionWorkoutIDs()
         let trackedIDs = Set(ledger.entries.keys).union(liveIDs)
@@ -167,6 +176,7 @@ public final class AppleHealthWorkoutReconciler {
                 snapshot: snapshotsByID[workoutID],
                 entry: ledger.entry(for: workoutID),
                 hasLiveSession: liveIDs.contains(workoutID),
+                isWatchLaunchPending: watchLaunch?.workoutID == workoutID,
                 environment: environment
             )
             if let entry = decision.entry {
@@ -194,32 +204,21 @@ public final class AppleHealthWorkoutReconciler {
     ) async {
         switch action {
         case let .launchWatch(workoutID, startedAt, syncVersion):
-            guard case let .launchingPairedDevice(session)? = ledger.entry(for: workoutID)?.state else { return }
-            launchingWorkoutID = workoutID
-            let launch = await watchLink?.prepareWatchSession(workoutID: workoutID) ?? .failed(.launchFailed)
-            let isReady = launch == .ready
-            launchingWorkoutID = nil
-            guard isCurrent(passGeneration) else { return }
-            if case let .failed(failure) = launch {
-                outcomeReporter?.record(.watchLaunchFellBack(isStillActive(workoutID) ? failure : .workoutEnded))
-            }
-            if !isReady, !isStillActive(workoutID) {
-                // Finished or discarded during the launch: start no session. The next pass saves a finished
-                // workout with the fallback and abandons a discarded one.
-                update(workoutID, passGeneration) { $0.state = .sessionLost(session) }
+            guard case .launchingPairedDevice? = ledger.entry(for: workoutID)?.state, watchLaunch == nil else { return }
+            let launch = WatchLaunch(workoutID: workoutID, startedAt: startedAt, syncVersion: syncVersion, generation: passGeneration)
+            watchLaunch = launch
+            guard let watchLink else {
+                watchLaunchResult = .failed(.launchFailed)
+                requestReconciliation()
                 return
             }
-            guard isReady, let watchLink else {
-                // A definite or timed-out failure before any claim: the iPhone records it instead.
-                update(workoutID, passGeneration) { $0.state = .recording(session) }
-                await perform(.startSession(workoutID: workoutID, startedAt: startedAt, syncVersion: syncVersion),
-                              snapshot: snapshot, passGeneration: passGeneration)
-                return
+            // Not awaited here: the result comes back as an event, and the pass moves on.
+            watchLaunchTask = Task { [weak self, watchLink] in
+                let result = await watchLink.prepareWatchSession(workoutID: workoutID)
+                guard let self, watchLaunch == launch else { return }
+                watchLaunchResult = result
+                await requestReconciliation().value
             }
-            // Record the Watch as the writer before the claim leaves, so the iPhone can never also save it.
-            let token = UUID()
-            update(workoutID, passGeneration) { $0.state = .pairedDeviceRecording(token: token, session) }
-            await watchLink.sendClaim(workoutID: workoutID, startedAt: startedAt, token: token, syncVersion: syncVersion)
 
         case let .sendWatchCommand(command):
             watchLink?.send(command)
@@ -393,6 +392,40 @@ public final class AppleHealthWorkoutReconciler {
         }
     }
 
+    /// Acts on a Watch launch's result, at the start of a pass, so nothing else touches the workout meanwhile.
+    private func finishWatchLaunch(_ launch: WatchLaunch, _ result: AppleHealthWatchLaunchResult) async {
+        let workoutID = launch.workoutID
+        let passGeneration = launch.generation
+        guard isCurrent(passGeneration), case let .launchingPairedDevice(session)? = ledger.entry(for: workoutID)?.state
+        else { return }
+        let isReady = result == .ready
+        if case let .failed(failure) = result {
+            outcomeReporter?.record(.watchLaunchFellBack(isStillActive(workoutID) ? failure : .workoutEnded))
+        }
+        if !isReady, !isStillActive(workoutID) {
+            // Finished or discarded during the launch: start no session. The pass that follows saves a
+            // finished workout with the fallback and abandons a discarded one.
+            update(workoutID, passGeneration) { $0.state = .sessionLost(session) }
+            return
+        }
+        guard isReady, let watchLink else {
+            // A definite or timed-out failure before any claim: the iPhone records it instead.
+            update(workoutID, passGeneration) { $0.state = .recording(session) }
+            await perform(
+                .startSession(workoutID: workoutID, startedAt: launch.startedAt, syncVersion: launch.syncVersion),
+                snapshot: nil,
+                passGeneration: passGeneration
+            )
+            return
+        }
+        // Record the Watch as the writer before the claim leaves, so the iPhone can never also save it.
+        let token = UUID()
+        update(workoutID, passGeneration) { $0.state = .pairedDeviceRecording(token: token, session) }
+        await watchLink.sendClaim(
+            workoutID: workoutID, startedAt: launch.startedAt, token: token, syncVersion: launch.syncVersion
+        )
+    }
+
     /// The Watch carried out a command. Only an acknowledgement for the pending command counts.
     public func handleWatchAcknowledgement(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome) {
         // Only a live claim's acknowledgement counts. One for an old claim, or a late duplicate after the copy
@@ -495,6 +528,13 @@ public final class AppleHealthWorkoutReconciler {
     private func isCurrent(_ passGeneration: Int) -> Bool {
         !isPaused && generation == passGeneration
     }
+}
+
+private struct WatchLaunch: Equatable {
+    let workoutID: UUID
+    let startedAt: Date
+    let syncVersion: Int64
+    let generation: Int
 }
 
 extension AppleHealthWorkoutReconciler: LocalDataResetObserving {
