@@ -221,6 +221,7 @@ public final class AppleHealthWorkoutReconciler {
             scheduleExpiryPass(for: workoutID, after: max(0, AppleHealthEnvironment.maximumSessionAge - elapsed))
         }
 
+        var settledIDs: [UUID] = []
         for workoutID in trackedIDs.union(snapshotsByID.keys).sorted(by: { $0.uuidString < $1.uuidString }) {
             guard isCurrent(passGeneration) else { return }
             // Read for each workout: an earlier workout's HealthKit call can take seconds, and the setting or
@@ -244,10 +245,15 @@ public final class AppleHealthWorkoutReconciler {
                     let isRemoved = snapshot.map { $0.isDeleted || $0.status == .discarded } ?? true
                     outcomeReporter?.record(.abandoned(isRemoved ? .workoutRemoved : .writingOff))
                 }
+            } else {
+                settledIDs.append(workoutID)
             }
             guard let action = decision.action else { continue }
             await perform(action, snapshot: snapshotsByID[workoutID], passGeneration: passGeneration)
         }
+        // Removed together: each ledger write stores every entry.
+        guard isCurrent(passGeneration) else { return }
+        ledger.remove(settledIDs)
     }
 
     private func currentEnvironment() -> AppleHealthEnvironment {
@@ -334,17 +340,14 @@ public final class AppleHealthWorkoutReconciler {
                 let existing = try await recorder.savedWorkout(workoutID: workoutID)
                 guard isCurrent(passGeneration), isSettingEnabled(), recorder.authorization() == .authorized else { return }
                 guard let existing else {
-                    // After a confirmed save, a missing copy means the person deleted it in Health.
-                    // Otherwise (saved while locked) it may not be readable yet: retry later.
-                    if copy.isSaveConfirmed {
-                        update(workoutID, passGeneration) { $0.state = .removedInHealth }
-                    }
+                    handleMissingCopy(workoutID, copy, passGeneration)
                     return
                 }
                 if existing.startedAt == startedAt, existing.endedAt == endedAt {
                     // The replacement already landed (for example, before a crash): adopt it.
                     updateSavedCopy(workoutID, passGeneration) { saved in
                         saved.isSaveConfirmed = true
+                        saved.missingSince = nil
                         saved.syncVersion = existing.syncVersion ?? saved.syncVersion
                         saved.startedAt = startedAt
                         saved.endedAt = endedAt
@@ -362,6 +365,7 @@ public final class AppleHealthWorkoutReconciler {
                 )
                 updateSavedCopy(workoutID, passGeneration) { saved in
                     saved.isSaveConfirmed = confirmation == .visible
+                    saved.missingSince = nil
                     saved.syncVersion = version
                     saved.startedAt = startedAt
                     saved.endedAt = endedAt
@@ -383,10 +387,7 @@ public final class AppleHealthWorkoutReconciler {
                     guard isCurrent(passGeneration), recorder.authorization() == .authorized else { return }
                     guard existing != nil else {
                         // Already gone: the person deleted it in Health first. Never bring it back.
-                        // A copy saved while locked may not be readable yet: retry on a later pass.
-                        if copy.isSaveConfirmed {
-                            update(workoutID, passGeneration) { $0.state = .removedInHealth }
-                        }
+                        handleMissingCopy(workoutID, copy, passGeneration)
                         return
                     }
                     update(workoutID, passGeneration) { $0.state = .deletingWithWorkout(copy) }
@@ -479,6 +480,23 @@ public final class AppleHealthWorkoutReconciler {
                 }
                 update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned }
             }
+        }
+    }
+
+    /// A lookup didn't find the saved copy: record what that means.
+    private func handleMissingCopy(
+        _ workoutID: UUID,
+        _ copy: AppleHealthLedgerEntry.HealthCopy,
+        _ passGeneration: Int
+    ) {
+        switch AppleHealthWorkoutPolicy.stateAfterMissingCopy(copy, now: now()) {
+        case nil:
+            return
+        case let .saved(waiting)?:
+            // Only the wait's start changes, and only while the entry is still saved.
+            updateSavedCopy(workoutID, passGeneration) { $0.missingSince = waiting.missingSince }
+        case let state?:
+            update(workoutID, passGeneration) { $0.state = state }
         }
     }
 

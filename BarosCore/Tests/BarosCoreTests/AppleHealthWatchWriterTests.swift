@@ -301,6 +301,43 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
     }
 
+    func testAWatchCopyThatNeverReachesTheIPhoneIsLookedForOnlyForTwoWeeks() async {
+        let reconciler = makeReconciler()
+        await saveOnWatch(reconciler)
+        source.snapshots = [snapshot(.completed, endedAfter: 50, isDeleted: true)]
+
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.copy?.missingSince, now, "The wait starts at the first miss")
+
+        now = now.addingTimeInterval(13 * 24 * 60 * 60)
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved, "Still waiting for Health to sync it")
+
+        now = now.addingTimeInterval(2 * 24 * 60 * 60)
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .removedInHealth)
+
+        let lookups = recorder.lookups
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(recorder.lookups, lookups, "No lookup on every pass forever")
+        XCTAssertTrue(recorder.deletedIDs.isEmpty)
+    }
+
+    func testAnUnconfirmedCopyFoundDuringTheWaitIsConfirmed() async {
+        let reconciler = makeReconciler()
+        await saveOnWatch(reconciler)
+        source.snapshots = [snapshot(.completed, endedAfter: 65)]
+        await reconciler.requestReconciliation().value
+        XCTAssertNotNil(ledger.entry(for: id)?.copy?.missingSince)
+
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.saveAttempts, 1, "The edit replaced it")
+        XCTAssertNil(ledger.entry(for: id)?.copy?.missingSince)
+        XCTAssertEqual(ledger.entry(for: id)?.copy?.isSaveConfirmed, true)
+    }
+
     func testAnEditMadeWhileWaitingOnTheWatchReachesTheHealthCopyWhenItSaves() async {
         let reconciler = makeReconciler()
         await finishOnWatchThenChange(reconciler, to: snapshot(.completed, endedAfter: 65))
@@ -395,6 +432,7 @@ private final class WatchTestRecorder: AppleHealthWorkoutRecording {
     var saveAttempts = 0
     var savedCopy: AppleHealthSavedCopy?
     var deletedIDs: [UUID] = []
+    var lookups = 0
     /// Called after each save or delete reaches Health.
     var onWrite: (() -> Void)?
 
@@ -409,7 +447,10 @@ private final class WatchTestRecorder: AppleHealthWorkoutRecording {
         return .visible
     }
     func discardSession(workoutID: UUID) { liveIDs.remove(workoutID) }
-    func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy? { savedCopy }
+    func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy? {
+        lookups += 1
+        return savedCopy
+    }
     func saveWorkout(
         workoutID: UUID, startedAt: Date, endedAt: Date, syncVersion: Int64
     ) async throws(AppleHealthRecordingFailure) -> AppleHealthSaveConfirmation {

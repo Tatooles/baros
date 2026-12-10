@@ -400,11 +400,10 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         let reconciler = makeReconciler()
 
         await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
         await reconciler.requestReconciliation().value
 
         XCTAssertEqual(recorder.saveAttempts, 1)
-        XCTAssertNil(ledger.entry(for: id)?.writer)
-        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
         XCTAssertEqual(outcomes.recorded, [.abandoned(.healthKitRefused)])
     }
 
@@ -445,9 +444,9 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         settingEnabled = false
         source.snapshots = [snapshot(.completed, endedAfter: 50)]
         await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
         await reconciler.requestReconciliation().value
 
-        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
         XCTAssertEqual(outcomes.recorded, [.abandoned(.writingOff)], "Reported once")
     }
 
@@ -462,6 +461,46 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
 
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
         XCTAssertTrue(outcomes.recorded.isEmpty, "Health was never tried for it, so there is no outcome to report")
+    }
+
+    func testATerminalEntryIsKeptWhileItsWorkoutIsActiveAndForgottenOnceItEnds() async {
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        await reconciler.requestReconciliation().value
+        settingEnabled = false
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+
+        settingEnabled = true
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned, "Kept: without it, the fallback would save the workout")
+
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        await reconciler.requestReconciliation().value
+        await reconciler.requestReconciliation().value
+
+        XCTAssertTrue(ledger.entries.isEmpty)
+        XCTAssertTrue(AppleHealthLedgerStore(defaults: defaults).entries.isEmpty, "Forgotten on disk too")
+        XCTAssertEqual(recorder.saveAttempts, 0)
+        XCTAssertEqual(outcomes.recorded, [.abandoned(.writingOff)], "Reported once")
+    }
+
+    func testOnlyTheEntriesThatLinkACopyOutliveTheirWorkout() async {
+        let removed = UUID(), abandonedAndGone = UUID(), savedAndGone = UUID()
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .saved(confirmedCopy)))
+        ledger.save(AppleHealthLedgerEntry(workoutID: removed, state: .removedInHealth))
+        ledger.save(AppleHealthLedgerEntry(workoutID: abandonedAndGone, state: .abandoned))
+        ledger.save(AppleHealthLedgerEntry(workoutID: savedAndGone, state: .saved(confirmedCopy)))
+        source.snapshots = [AppleHealthWorkoutSnapshot(
+            workoutID: removed, status: .completed, startedAt: start, endedAt: start.addingTimeInterval(50 * 60),
+            updatedAt: start, isDeleted: false, isVisible: true
+        )]
+
+        let reconciler = makeReconciler()
+        await reconciler.requestReconciliation().value
+
+        // A missing row never deletes a Health copy, and its link is kept in case the row comes back.
+        XCTAssertEqual(Set(ledger.entries.keys), [id, savedAndGone])
     }
 
     func testFailedSnapshotFetchChangesNothing() async {
@@ -550,12 +589,12 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         let reconciler = makeReconciler()
 
         await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
         recorder.onLookup = nil
         settingEnabled = true
         await reconciler.requestReconciliation().value
 
         XCTAssertEqual(recorder.saveAttempts, 0, "Turning the setting back on later must not export it")
-        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
         XCTAssertEqual(outcomes.recorded, [.abandoned(.writingOff)])
     }
 
@@ -637,11 +676,12 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         let reconciler = makeReconciler()
 
         await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .removedInHealth)
         source.snapshots = [completed(endedAfter: 70, updatedAfter: 130)]
         await reconciler.requestReconciliation().value
 
         XCTAssertEqual(recorder.saveAttempts, 0)
-        XCTAssertEqual(ledger.entry(for: id)?.phase, .removedInHealth)
+        XCTAssertNil(ledger.entry(for: id), "Settled, so forgotten: a finished workout without an entry isn't saved either")
     }
 
     func testEditOfACopySavedWhileLockedWaitsUntilItIsReadable() async {

@@ -95,6 +95,48 @@ final class AppleHealthLedgerFormatTests: XCTestCase {
         XCTAssertEqual(AppleHealthLedgerStore(defaults: defaults).entries, ledger.entries)
     }
 
+    /// `HealthCopy` as build 212 declared it.
+    private struct Build212HealthCopy: Decodable, Equatable {
+        let writer: AppleHealthLedgerEntry.Writer
+        let syncVersion: Int64?
+        let startedAt: Date?
+        let endedAt: Date?
+        let isSaveConfirmed: Bool
+    }
+
+    func testAMissingCopysWaitIsStoredAndBuild212StillReadsTheCopy() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var waiting = AppleHealthLedgerEntry.HealthCopy(
+            writer: .thisDevice, syncVersion: 8, startedAt: start, endedAt: start.addingTimeInterval(3000), isSaveConfirmed: false
+        )
+        waiting.missingSince = start.addingTimeInterval(10_000)
+        let notWaiting = AppleHealthLedgerEntry.HealthCopy(
+            writer: .thisDevice, syncVersion: 8, startedAt: start, endedAt: start.addingTimeInterval(3000), isSaveConfirmed: false
+        )
+        let ledger = AppleHealthLedgerStore(defaults: defaults)
+        ledger.save(AppleHealthLedgerEntry(workoutID: Self.id(1), state: .saved(waiting)))
+        ledger.save(AppleHealthLedgerEntry(workoutID: Self.id(2), state: .saved(notWaiting)))
+
+        XCTAssertEqual(AppleHealthLedgerStore(defaults: defaults).entries, ledger.entries, "Survives a relaunch")
+
+        let data = try XCTUnwrap(defaults.data(forKey: AppleHealthLedgerStore.standardKey))
+        let stored = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let copies = try stored.map { entry in
+            let state = try XCTUnwrap(entry["state"] as? [String: Any])
+            let saved = try XCTUnwrap(state["saved"] as? [String: Any])
+            return try XCTUnwrap(saved["_0"] as? [String: Any])
+        }
+        XCTAssertEqual(copies[0]["missingSince"] as? Double, 800_010_000)
+        XCTAssertNil(copies[1]["missingSince"], "A copy that isn't waiting is stored exactly as before")
+        let expected = Build212HealthCopy(
+            writer: .thisDevice, syncVersion: 8, startedAt: start, endedAt: start.addingTimeInterval(3000), isSaveConfirmed: false
+        )
+        for copy in copies {
+            let json = try JSONSerialization.data(withJSONObject: copy)
+            XCTAssertEqual(try JSONDecoder().decode(Build212HealthCopy.self, from: json), expected, "Build 212 ignores the new field")
+        }
+    }
+
     func testSyncIdentifierMatchesCopiesAlreadyInHealth() {
         // Every installed build, on the iPhone and the Watch, tagged copies like this.
         let workoutID = UUID(uuidString: "0A1B2C3D-4E5F-4061-8273-94A5B6C7D8E9")!
