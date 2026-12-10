@@ -18,7 +18,7 @@ public enum AppleHealthWorkoutAction: Equatable, Sendable {
 
 public struct AppleHealthWorkoutDecision: Equatable, Sendable {
     /// The entry to store before the action runs, so the writer is recorded before any save.
-    /// `nil` means this device doesn't track the workout.
+    /// `nil` means this device doesn't track the workout, and any entry it had is dropped.
     public let entry: AppleHealthLedgerEntry?
     public let action: AppleHealthWorkoutAction?
 }
@@ -38,14 +38,17 @@ public enum AppleHealthWorkoutPolicy {
         let discardLive: AppleHealthWorkoutAction? = hasLiveSession ? .discardSession(workoutID: workoutID) : nil
 
         let isNewlyObserved = existingEntry == nil
-        guard var entry = existingEntry ?? observedEntry(for: snapshot) else {
+        guard let entry = existingEntry ?? observedEntry(for: snapshot) else {
             // Not started on this device, for example a workout that arrived by sync.
             return AppleHealthWorkoutDecision(entry: nil, action: discardLive)
         }
 
         switch entry.state {
         case .removedInHealth, .abandoned:
-            return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
+            // A terminal entry matters only while its workout is active: it stops a later pass from recording
+            // it. Once the workout has ended or is gone, a pass leaves it alone without one, so it's dropped.
+            let isSettled = !hasLiveSession && (snapshot.map { $0.isDeleted || $0.status != .active } ?? true)
+            return AppleHealthWorkoutDecision(entry: isSettled ? nil : entry, action: discardLive)
         case let .saved(copy), let .deletingWithWorkout(copy), let .deletedWithWorkout(copy):
             return decideSaved(snapshot, entry: entry, copy: copy, environment: environment, discardLive: discardLive)
         case let .pairedDeviceRecording(token, session):
@@ -65,10 +68,11 @@ public enum AppleHealthWorkoutPolicy {
         }
 
         // A missing row (local-data reset, account deletion), a tombstone, or a discard: no Health copy.
-        guard let snapshot, !snapshot.isDeleted, snapshot.status != .discarded else {
-            entry.state = .abandoned(entry.writer)
-            return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
-        }
+        let abandoned = AppleHealthWorkoutDecision(
+            entry: AppleHealthLedgerEntry(workoutID: entry.workoutID, state: .abandoned),
+            action: discardLive
+        )
+        guard let snapshot, !snapshot.isDeleted else { return abandoned }
 
         switch snapshot.status {
         case .active:
@@ -82,8 +86,28 @@ public enum AppleHealthWorkoutPolicy {
         case .completed:
             return decideCompleted(snapshot, entry: entry, hasLiveSession: hasLiveSession, environment: environment)
         case .discarded:
-            preconditionFailure("Handled above")
+            return abandoned
         }
+    }
+
+    /// What a lookup that didn't find the saved copy means (ADR 0005, "Copy missing from Health"). `nil`
+    /// means keep waiting for it.
+    ///
+    /// After a confirmed save, the person deleted it in Health. An unconfirmed copy may not be readable
+    /// here yet, so it's looked for again on later passes, but only for `unconfirmedCopyWait`: one that
+    /// never arrives must not be looked up forever.
+    static func stateAfterMissingCopy(
+        _ copy: AppleHealthLedgerEntry.HealthCopy,
+        now: Date
+    ) -> AppleHealthLedgerEntry.State? {
+        if copy.isSaveConfirmed { return .removedInHealth }
+        guard let missingSince = copy.missingSince else {
+            var copy = copy
+            copy.missingSince = now
+            return .saved(copy)
+        }
+        let hasWaited = now.timeIntervalSince(missingSince) > AppleHealthLedgerEntry.HealthCopy.unconfirmedCopyWait
+        return hasWaited ? .removedInHealth : nil
     }
 
     /// A workout this device already saved (ADR 0005, "Edits and deletes"). Only the stored start and end
@@ -98,7 +122,9 @@ public enum AppleHealthWorkoutPolicy {
         let id = entry.workoutID
         // The same for either writer: Health files the Watch app's copy under the iPhone app, so the
         // iPhone replaces or deletes it directly (#464 device check).
-        guard let snapshot, environment.authorization == .authorized else {
+        // A session for a workout that already has a copy: HealthKit handed it back after its recovery
+        // timed out and the fallback saved. End it unsaved; the reconciler runs another pass for edits and deletes.
+        guard discardLive == nil, let snapshot, environment.authorization == .authorized else {
             return AppleHealthWorkoutDecision(entry: entry, action: discardLive)
         }
         let isDeleted = snapshot.isDeleted || snapshot.status == .discarded
@@ -193,7 +219,7 @@ public enum AppleHealthWorkoutPolicy {
         case .recording, .sessionLost:
             // Setting turned off, or write permission revoked, after recording began: write nothing.
             guard environment.allowsWriting else {
-                entry.state = .abandoned(nil)
+                entry.state = .abandoned
                 return AppleHealthWorkoutDecision(entry: entry, action: hasLiveSession ? .discardSession(workoutID: id) : nil)
             }
             if hasLiveSession, !endsLiveSession {
@@ -258,7 +284,7 @@ public enum AppleHealthWorkoutPolicy {
         guard environment.allowsWriting, let endedAt = snapshot.endedAt else {
             // Finished while the setting is off or permission is missing: this workout is never written,
             // even if the setting is turned on later.
-            entry.state = .abandoned(nil)
+            entry.state = .abandoned
             return AppleHealthWorkoutDecision(entry: entry, action: hasLiveSession ? .discardSession(workoutID: id) : nil)
         }
 

@@ -246,11 +246,14 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testWriterNoneIsTerminal() {
-        let abandoned = entry(.abandoned(nil))
-        let decision = decide(snapshot(.completed, endedAfter: 50), entry: abandoned, environment(minutesAfterStart: 51))
+        let abandoned = entry(.abandoned)
+        let active = decide(snapshot(.active), entry: abandoned, environment(minutesAfterStart: 2))
+        XCTAssertNil(active.action)
+        XCTAssertEqual(active.entry, abandoned, "Kept while active, so no later pass records it")
 
-        XCTAssertNil(decision.action)
-        XCTAssertEqual(decision.entry, abandoned)
+        let finished = decide(snapshot(.completed, endedAfter: 50), entry: abandoned, environment(minutesAfterStart: 51))
+        XCTAssertNil(finished.action)
+        XCTAssertNil(finished.entry, "Dropped once it ended: a finished workout without an entry is never recorded")
     }
 
     // MARK: Recovery, edits, and deletes (#462)
@@ -280,6 +283,12 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
         let decision = decide(snapshot(.completed, endedAfter: 50), entry: lost, live: true, environment(minutesAfterStart: 51))
 
         XCTAssertEqual(decision.action, .finishSession(workoutID: id, endedAt: start.addingTimeInterval(50 * 60)))
+    }
+
+    func testSessionRecoveredAfterTheFallbackSavedIsDiscarded() {
+        let edited = snapshot(.completed, endedAfter: 65, updatedAfter: 120)
+
+        XCTAssertEqual(decide(edited, entry: saved(), live: true, environment()).action, .discardSession(workoutID: id))
     }
 
     func testDurationEditReplacesTheSavedCopyWithAHigherVersion() {
@@ -318,7 +327,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testCopyDeletedInHealthIsNeverRestored() {
-        let removed = entry(.removedInHealth(.thisDevice))
+        let removed = entry(.removedInHealth)
 
         XCTAssertNil(decide(snapshot(.completed, endedAfter: 65, updatedAfter: 200), entry: removed, environment()).action)
     }
