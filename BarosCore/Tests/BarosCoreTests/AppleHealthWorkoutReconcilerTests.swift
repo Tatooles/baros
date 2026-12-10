@@ -258,6 +258,27 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(recorder.fallbackSaves, [id], "Saved by the retry, without another app event")
     }
 
+    func testARetryThatCannotReadTheStoreKeepsRetrying() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(nil)))
+        source.snapshots = [snapshot(.completed, endedAfter: 50)]
+        recorder.saveFailure = .transient
+        let reconciler = makeReconciler()
+        await reconciler.requestReconciliation().value
+        await waitUntilAsleep()
+
+        // The retry's pass can't read the store.
+        source.error = FakeSnapshotSource.Failure()
+        sleeper.wakeAll()
+        await waitUntilAsleep()
+        XCTAssertEqual(sleeper.requested, [.seconds(30), .seconds(60)])
+
+        source.error = nil
+        recorder.saveFailure = nil
+        await runRetryPass(reconciler)
+
+        XCTAssertEqual(recorder.fallbackSaves, [id], "Saved by the retry, without another app event")
+    }
+
     func testASessionHandedBackDuringTheFallbackLookupIsFinishedNotDiscarded() async {
         ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(.init(startedAt: start, syncVersion: 1))))
         source.snapshots = [snapshot(.completed, endedAfter: 50)]

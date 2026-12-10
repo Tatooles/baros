@@ -199,7 +199,9 @@ public final class AppleHealthWorkoutReconciler {
         do {
             snapshots = try snapshotSource.snapshots(includingWorkoutIDs: trackedIDs)
         } catch {
-            // Unknown state isn't "missing": leave every session and entry as it is.
+            // Unknown state isn't "missing": leave every session and entry as it is. A retry still owed keeps
+            // its timer, or the failure it retries would wait for another app event.
+            if consecutiveRetries > 0 { scheduleRetryPass() }
             return
         }
         let snapshotsByID = Dictionary(snapshots.map { ($0.workoutID, $0) }, uniquingKeysWith: { first, _ in first })
