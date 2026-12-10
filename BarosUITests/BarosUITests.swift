@@ -540,7 +540,7 @@ final class BarosUITests: XCTestCase {
 
         minimizeActiveWorkout(in: app)
         tapTab(.settings, in: app)
-        XCTAssertTrue(toggle.waitToExist(timeout: 3))
+        app.revealSettingsRow(toggle)
         toggle.switches.firstMatch.tap()
         XCTAssertEqual(toggle.value as? String, "1")
         XCTAssertTrue(stepper.waitToExist(timeout: 3))
@@ -5365,7 +5365,7 @@ extension XCUIApplication {
         }
         XCTAssertTrue(
             waitUntil(timeout: 10) { row.exists && row.isHittable },
-            "Expected Settings row \(row.identifier) to be revealed",
+            "Expected Settings row \(row.description) to be revealed",
             file: file,
             line: line
         )
