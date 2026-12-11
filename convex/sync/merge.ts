@@ -161,12 +161,17 @@ export function decideScopedUpsert(
     otherFieldsMatch: boolean;
   },
 ): UpsertDecision {
-  const { scope, otherFieldsMatch, ...upsertContext } = context;
-  const decision = decideUpsert(
-    stored === null ? null : scopedStoredVersion(stored, scope, context.nowSeconds),
-    incoming,
-    upsertContext,
-  );
+  const { scope, otherFieldsMatch, sameContent, nowSeconds, parentDeletedAt } = context;
+  const version = stored === null ? null : scopedStoredVersion(stored, scope, nowSeconds);
+  // The other group may have set the row's updatedAt. Even matching fields
+  // must advance their own group's clock before they count as a retry.
+  const advancesScope =
+    scope !== undefined && version !== null && incoming.updatedAt > storedSyncOrder(version, nowSeconds);
+  const decision = decideUpsert(version, incoming, {
+    nowSeconds,
+    parentDeletedAt,
+    sameContent: sameContent && !advancesScope,
+  });
   if (scope === undefined || otherFieldsMatch || decision.action !== "patch" || !decision.takeIncomingFields) {
     return decision;
   }

@@ -838,6 +838,29 @@ describe("#480 field-scoped logged exercise uploads", () => {
     expect((await storedLoggedExercise(client)).orderIndex).toBe(2);
   });
 
+  test("a matching reorder at the note's timestamp still outranks an older conflicting reorder", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+    const reorder = (updatedAt: number, orderIndex: number) =>
+      client.mutation(api.sync.upsertLoggedExercise, {
+        record: loggedExercise(updatedAt, { orderIndex, baseUpdatedAt: pulled, fieldScope: "layout" }),
+      });
+
+    // B reorders, then edits its note. Only the note has the later timestamp.
+    const first = await reorder(now - 450, 1);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, {
+        orderIndex: 1, notes: "Pause reps", baseUpdatedAt: first.updatedAt, fieldScope: "content",
+      }),
+    });
+
+    // A independently chooses the same layout at the time of B's note.
+    // C reconnects last with a conflicting reorder made before A's.
+    await reorder(now - 300, 1);
+    await reorder(now - 400, 2);
+    expect(await storedLoggedExercise(client)).toMatchObject({ orderIndex: 1, notes: "Pause reps" });
+  });
+
   test("a retried reorder cannot undo the reorder that replaced it", async () => {
     const client = convexTest(schema, modules).withIdentity(owner);
     const pulled = await seedPulledWorkout(client);
