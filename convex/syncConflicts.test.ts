@@ -816,6 +816,31 @@ describe("#480 field-scoped logged exercise uploads", () => {
     expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Newer", orderIndex: expectedOrder });
   });
 
+  test("a 1.5.1 pull during a pending create cannot turn a reorder timestamp into a note edit", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const base = await seedPulledWorkout(client);
+    // A lost the create reply, pulled B's reorder, then failed to push again.
+    const pulled = await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 200, { orderIndex: 1, baseUpdatedAt: base, fieldScope: "layout" }),
+    });
+    // C's offline note arrives after that pull but predates B's reorder.
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { notes: "Keep", baseUpdatedAt: base, fieldScope: "content" }),
+    });
+    const record = loggedExercise(now - 60, {
+      orderIndex: 2, baseUpdatedAt: null, fieldScope: "layout", pendingCreateUpdatedAt: pulled.updatedAt,
+    });
+    const result = await client.mutation(api.sync.upsertLoggedExercise, { record });
+    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Keep", orderIndex: 2 });
+    expect(result.status).toBe("ignored_stale");
+    // Another layout can advance the clock again before A retries.
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 10, { orderIndex: 3, baseUpdatedAt: base, fieldScope: "layout" }),
+    });
+    await client.mutation(api.sync.upsertLoggedExercise, { record });
+    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Keep", orderIndex: 3 });
+  });
+
   test("an ungrouped note editor must pull a concurrent superset even when the order is unchanged", async () => {
     const client = convexTest(schema, modules).withIdentity(owner);
     const pulled = await seedPulledWorkout(client);

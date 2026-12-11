@@ -142,6 +142,8 @@ export default defineSchema({
     // Conflict-ordering time for orderIndex and supersetGroupID (sync/merge.ts,
     // FieldScope). Absent until a scoped upload is accepted.
     layoutSyncOrder: v.optional(v.number()),
+    // A legacy pending create that echoed a pulled layout, remembered for retries.
+    pulledLayoutAt: v.optional(v.number()),
   })
     .index("by_ownerTokenIdentifier_and_clientId", [
       "ownerTokenIdentifier",

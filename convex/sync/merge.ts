@@ -44,6 +44,7 @@ export type StoredVersion = {
   // A logged exercise's ordering time for its layout fields. Absent until a
   // scoped upload is accepted; until then it is `syncOrder`.
   layoutSyncOrder?: number;
+  pulledLayoutAt?: number;
 };
 
 export type IncomingVersion = {
@@ -134,10 +135,13 @@ export function mergeUpload(
 
   const content = storedSyncOrder(stored, context.nowSeconds);
   const orders = { content, layout: stored.layoutSyncOrder ?? content };
-  // History in 1.5.1 could only edit the note on a logged exercise. A lost
-  // create reply can hide that edit under a later reorder after upgrading.
-  const pendingNoteWins = scope === "layout" && pendingCreateUpdatedAt !== undefined &&
+  // A pending 1.5.1 create could contain a History note or a pulled reorder.
+  // On a tie with a known layout version, keep the server note.
+  const pending = scope === "layout" && pendingCreateUpdatedAt !== undefined &&
     pendingCreateUpdatedAt > content + sameTimeToleranceSeconds && pendingCreateUpdatedAt < incoming.updatedAt;
+  const pulledLayout = pending && (sameTime(pendingCreateUpdatedAt, orders.layout) ||
+    (stored.pulledLayoutAt !== undefined && sameTime(pendingCreateUpdatedAt, stored.pulledLayoutAt)));
+  const pendingNoteWins = pending && !pulledLayout;
   const { written, preserved } = scope
     ? loggedExerciseFields(fields, scope, pendingNoteWins)
     : { written: fields, preserved: {} };
@@ -173,7 +177,9 @@ export function mergeUpload(
     decision.accepted = false;
     decision.updatedAt = Math.max(decision.updatedAt, incoming.updatedAt + versionStepSeconds);
   }
-  return { fields: written, decision };
+  // Remember a pulled timestamp so retries still recognize it after later reorders.
+  const patch = pulledLayout ? { ...written, pulledLayoutAt: pendingCreateUpdatedAt } : written;
+  return { fields: patch, decision };
 }
 
 // The ordering time an accepted upload gives the row: its own, and never
