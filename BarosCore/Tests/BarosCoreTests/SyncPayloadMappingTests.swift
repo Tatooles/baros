@@ -144,17 +144,14 @@ final class SyncPayloadMappingTests: XCTestCase {
         XCTAssertEqual(payload.createdAt, 60)
         XCTAssertEqual(payload.updatedAt, 70)
         XCTAssertEqual(payload.deletedAt, 80)
-        XCTAssertNil(payload.fieldScope)
     }
 
-    func testLoggedExercisePayloadNamesItsFieldScopeOnlyWithABase() {
+    func testLoggedExercisePayloadNamesItsFieldScopeEvenWithoutABase() {
+        // A device upgraded from a build that kept no base still scopes its edit.
         let loggedExercise = LoggedExercise(orderIndex: 1, exerciseSnapshotName: "Bench Press")
 
-        XCTAssertNil(SyncPayloadMapper.loggedExercisePayload(from: loggedExercise, fieldScope: .layout).fieldScope,
-                     "A record never synced sends the whole record.")
-        loggedExercise.syncBaseUpdatedAt = 500
+        XCTAssertNil(loggedExercise.syncBaseUpdatedAt)
         XCTAssertEqual(SyncPayloadMapper.loggedExercisePayload(from: loggedExercise, fieldScope: .layout).fieldScope, "layout")
-        XCTAssertNil(SyncPayloadMapper.loggedExercisePayload(from: loggedExercise).fieldScope)
     }
 
     func testLoggedSetPayloadMapsParentAndLiftFields() throws {

@@ -186,22 +186,9 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         try save(draft, session, context)
 
         let scopes = try fieldScopes(context)
-        XCTAssertNil(scopes[ids[0]] ?? nil, "Order and note changed: the whole record.")
+        XCTAssertNil(try XCTUnwrap(scopes[ids[0]]), "Order and note changed: the whole record.")
         XCTAssertEqual(scopes[ids[1]], .layout)
         XCTAssertEqual(scopes[ids[2]], .content)
-    }
-
-    func testMenuSupersetChangeUploadsOnlyLayout() throws {
-        let (context, session) = try makeWorkout(names: ["Bench", "Row"])
-        let ids = session.sortedLoggedExercises.map(\.id)
-        var draft = CompletedWorkoutEditDraft(session: session)
-
-        draft.changeSuperset(.joinNext, forExerciseID: ids[0])
-        try save(draft, session, context)
-
-        let scopes = try fieldScopes(context)
-        XCTAssertEqual(scopes[ids[0]], .layout)
-        XCTAssertEqual(scopes[ids[1]], .layout)
     }
 
     func testReorderIgnoresAnIncompleteOrder() throws {
@@ -235,6 +222,9 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertEqual(entries[ids[0]], .update)
         XCTAssertEqual(entries[ids[1]], .update)
         XCTAssertNil(entries[ids[2]])
+        let scopes = try fieldScopes(context)
+        XCTAssertEqual(scopes[ids[0]], .layout)
+        XCTAssertEqual(scopes[ids[1]], .layout)
     }
 
     func testSplitAndRejoinedSupersetIsNotAChange() throws {

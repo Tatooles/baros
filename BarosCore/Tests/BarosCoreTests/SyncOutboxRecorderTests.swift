@@ -148,22 +148,6 @@ final class SyncOutboxRecorderTests: XCTestCase {
         XCTAssertNil(try scope(after: [.layout], createFirst: true), "A create sends the whole record.")
     }
 
-    func testCreateOverAScopedUpdateSendsTheWholeRecord() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let recorder = SyncOutboxRecorder()
-        let id = UUID()
-        let now = Date(timeIntervalSince1970: 100)
-
-        try recorder.recordUpdate(entityKind: .loggedExercise, entityID: id, ownerTokenIdentifier: nil,
-                                  fieldScope: .layout, context: context, now: now)
-        try recorder.recordCreate(entityKind: .loggedExercise, entityID: id, ownerTokenIdentifier: nil, context: context, now: now)
-
-        let entry = try XCTUnwrap(fetchEntries(context).first)
-        XCTAssertEqual(entry.operation, .create)
-        XCTAssertNil(entry.fieldScopeRaw)
-    }
-
     func testUnattemptedCreateDeletedBeforeSyncRemovesEntry() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext

@@ -112,7 +112,6 @@ struct SyncOutboxRecorder {
             if entry.operation != .delete {
                 entry.operation = .create
             }
-            entry.fieldScope = nil
             entry.refreshPending(now: now)
             return entry
         }

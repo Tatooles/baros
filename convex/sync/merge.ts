@@ -1,5 +1,6 @@
 // The server's conflict rule for every synced record. Pure, so the same rule
-// can be tested directly and mirrored by the client test harness.
+// can be tested directly and mirrored by the client test harness. That mirror
+// leaves out field scopes (rule 4): its simulated devices send whole records.
 //
 // 1. Deletes win. A tombstone is terminal: no later upload revives it, and
 //    deleting a workout or logged exercise deletes everything under it. A
@@ -41,7 +42,7 @@ export type StoredVersion = {
   // it orders the content fields.
   syncOrder?: number;
   // A logged exercise's ordering time for its layout fields. Absent until a
-  // layout-scoped upload is accepted; until then it is `syncOrder`.
+  // scoped upload is accepted; until then it is `syncOrder`.
   layoutSyncOrder?: number;
 };
 
@@ -99,14 +100,15 @@ export function storedSyncOrder(stored: StoredVersion, nowSeconds: number): numb
 // as stored.
 export type FieldScope = "layout" | "content";
 
-// The scope a scoped upload is merged under. A record the device has never
-// synced, and a placeholder tombstone holding no fields yet, take the whole
-// upload.
+// The scope a scoped upload is merged under. Only current builds send a
+// scope. A record the server lacks, and a placeholder tombstone holding no
+// fields yet, take the whole upload. A device with no base yet, as after an
+// upgrade, still scopes its edit: its group is ordered by time alone.
 export function effectiveFieldScope(
   stored: StoredVersion | null,
   incoming: { baseUpdatedAt?: number | null; fieldScope?: FieldScope },
 ): FieldScope | undefined {
-  if (stored === null || isPlaceholder(stored) || incoming.baseUpdatedAt == null) {
+  if (stored === null || isPlaceholder(stored) || incoming.baseUpdatedAt === undefined) {
     return undefined;
   }
   return incoming.fieldScope;

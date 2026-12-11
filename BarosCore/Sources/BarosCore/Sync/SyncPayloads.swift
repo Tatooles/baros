@@ -202,9 +202,7 @@ enum SyncPayloadMapper {
             sendsSupersetGroupID: loggedExercise.supersetGroupID != nil || loggedExercise.hasLocalSupersetChange,
             trackingMethodRaw: loggedExercise.trackingMethodRaw,
             baseUpdatedAt: loggedExercise.syncBaseUpdatedAt,
-            // A scope means nothing without a base; the server stores the
-            // whole record either way.
-            fieldScope: loggedExercise.syncBaseUpdatedAt == nil ? nil : fieldScope?.rawValue
+            fieldScope: fieldScope?.rawValue
         )
     }
 

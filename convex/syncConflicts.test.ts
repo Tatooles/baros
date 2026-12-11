@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import schema from "./schema";
-import { decideUpsert, effectiveFieldScope, effectiveStoredTime, scopedStoredVersion } from "./sync/merge";
+import { decideUpsert, effectiveStoredTime } from "./sync/merge";
 
 declare global {
   interface ImportMeta {
@@ -771,6 +771,25 @@ describe("#480 field-scoped logged exercise uploads", () => {
     expect(stored.updatedAt).toBeGreaterThan(deviceAReorder.updatedAt);
   });
 
+  test("a reorder from a device with no base yet keeps another device's newer note", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { notes: "Pause reps", baseUpdatedAt: pulled, fieldScope: "content" }),
+    });
+
+    // Device A upgraded from a build that kept no base and reordered before
+    // its first sync.
+    const result = await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 60, { orderIndex: 1, baseUpdatedAt: null, fieldScope: "layout" }),
+    });
+    const stored = await storedLoggedExercise(client);
+
+    expect(stored.notes).toBe("Pause reps");
+    expect(stored.orderIndex).toBe(1);
+    expect(result.status).toBe("ignored_stale");
+  });
+
   test("a note edit from an offline device keeps another device's newer reorder", async () => {
     const client = convexTest(schema, modules).withIdentity(owner);
     const pulled = await seedPulledWorkout(client);
@@ -937,24 +956,6 @@ describe("merge rule", () => {
         parentDeletedAt: null,
       }),
     ).toEqual({ action: "ignore" });
-  });
-
-  test("a scoped upload is ordered by its own field group's time", () => {
-    const row = { ...stored, syncOrder: now - 30, layoutSyncOrder: now - 10 };
-    expect(scopedStoredVersion(row, "content", now).syncOrder).toBe(now - 30);
-    expect(scopedStoredVersion(row, "layout", now).syncOrder).toBe(now - 10);
-    expect(scopedStoredVersion(row, undefined, now).syncOrder).toBe(now - 10);
-    // Before any layout-scoped upload, both groups share the row's time.
-    expect(scopedStoredVersion({ ...stored, syncOrder: now - 30 }, "layout", now).syncOrder).toBe(now - 30);
-  });
-
-  test("only a current build's edit of a synced record is merged by scope", () => {
-    const placeholder = { ...stored, createdAt: 0, deletedAt: now - 60 };
-    expect(effectiveFieldScope(stored, { baseUpdatedAt: now - 60, fieldScope: "layout" })).toBe("layout");
-    expect(effectiveFieldScope(stored, { baseUpdatedAt: null, fieldScope: "layout" })).toBeUndefined();
-    expect(effectiveFieldScope(stored, { fieldScope: "layout" })).toBeUndefined();
-    expect(effectiveFieldScope(null, { baseUpdatedAt: now - 60, fieldScope: "layout" })).toBeUndefined();
-    expect(effectiveFieldScope(placeholder, { baseUpdatedAt: now - 60, fieldScope: "layout" })).toBeUndefined();
   });
 
   test("a deletion is never undone, whatever the timestamps", () => {

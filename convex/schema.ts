@@ -140,7 +140,7 @@ export default defineSchema({
     supersetGroupID: v.optional(nullableString),
     trackingMethodRaw: v.optional(v.string()),
     // Conflict-ordering time for orderIndex and supersetGroupID (sync/merge.ts,
-    // FieldScope). Absent until a layout-scoped upload is accepted.
+    // FieldScope). Absent until a scoped upload is accepted.
     layoutSyncOrder: v.optional(v.number()),
   })
     .index("by_ownerTokenIdentifier_and_clientId", [
