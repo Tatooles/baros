@@ -52,6 +52,7 @@ export type IncomingVersion = {
   // Sent by current builds only: the stored updatedAt of the version this
   // edit started from, or null for a record the device has never synced.
   baseUpdatedAt?: number | null;
+  fieldScope?: FieldScope;
 };
 
 export type UpsertDecision =
@@ -66,6 +67,7 @@ export type UpsertDecision =
       deletedAt: number | null;
       // Set when the upload's fields win.
       syncOrder?: number;
+      layoutSyncOrder?: number;
       // The upload took effect as sent: its fields and its deletion state.
       accepted: boolean;
     }
@@ -96,94 +98,65 @@ export function storedSyncOrder(stored: StoredVersion, nowSeconds: number): numb
   return stored.syncOrder ?? effectiveStoredTime(stored, nowSeconds);
 }
 
-// A logged exercise's field groups. An upload scoped to one leaves the other
-// as stored.
-export type FieldScope = "layout" | "content";
+type FieldScope = "layout" | "content";
+type Fields = Record<string, unknown>;
 
-// The scope a scoped upload is merged under. Only current builds send a
-// scope. A record the server lacks, and a placeholder tombstone holding no
-// fields yet, take the whole upload. A device with no base yet, as after an
-// upgrade, still scopes its edit: its group is ordered by time alone.
-export function effectiveFieldScope(
-  stored: StoredVersion | null,
-  incoming: { baseUpdatedAt?: number | null; fieldScope?: FieldScope },
-): FieldScope | undefined {
-  if (stored === null || isPlaceholder(stored) || incoming.baseUpdatedAt === undefined) {
-    return undefined;
+function sameSyncedFields(stored: Fields, fields: Fields): boolean {
+  return Object.entries(fields).every(
+    ([key, value]) => key === "updatedAt" || syncedContentEquals(stored[key] ?? null, value ?? null),
+  );
+}
+
+// Only logged exercises have a scope. Keep sync metadata out of both groups.
+function loggedExerciseFields(fields: Fields, scope: FieldScope) {
+  const { clientId, createdAt, updatedAt, deletedAt, orderIndex, supersetGroupID, ...content } = fields;
+  const layout = { orderIndex, supersetGroupID };
+  return scope === "layout"
+    ? { written: layout, preserved: content }
+    : { written: content, preserved: layout };
+}
+
+export function mergeUpload(
+  stored: (StoredVersion & Fields) | null,
+  incoming: IncomingVersion & Fields,
+  context: { nowSeconds: number; parentDeletedAt: number | null },
+): { fields: Fields; decision: UpsertDecision } {
+  // Neither the base nor the scope is stored. Inserts and placeholder
+  // tombstones need the full row. A null base still allows a scoped edit.
+  const { baseUpdatedAt, fieldScope, ...fields } = incoming;
+  const scope = stored && !isPlaceholder(stored) && baseUpdatedAt !== undefined ? fieldScope : undefined;
+  if (!stored || (!scope && stored.layoutSyncOrder === undefined)) {
+    const sameContent = stored !== null && sameSyncedFields(stored, fields);
+    return { fields, decision: decideUpsert(stored, incoming, { ...context, sameContent }) };
   }
-  return incoming.fieldScope;
-}
 
-// The stored version as an upload of `scope` sees it: ordered by that field
-// group's time. A whole-record upload must beat the later of both groups.
-export function scopedStoredVersion(
-  stored: StoredVersion,
-  scope: FieldScope | undefined,
-  nowSeconds: number,
-): StoredVersion {
-  const content = storedSyncOrder(stored, nowSeconds);
-  const layout = stored.layoutSyncOrder ?? content;
-  const syncOrder =
-    scope === "layout" ? layout : scope === "content" ? content : Math.max(content, layout);
-  return { ...stored, syncOrder };
-}
-
-// The ordering times a row takes when an upload's fields win. A scoped upload
-// moves only its group's time and pins the other group's, which would
-// otherwise follow the row's. A whole record moves every group the row tracks.
-export function acceptedSyncOrders(
-  stored: StoredVersion,
-  scope: FieldScope | undefined,
-  syncOrder: number,
-  nowSeconds: number,
-): { syncOrder: number; layoutSyncOrder?: number } {
-  switch (scope) {
-    case "layout":
-      return { syncOrder: storedSyncOrder(stored, nowSeconds), layoutSyncOrder: syncOrder };
-    case "content":
-      return { syncOrder, layoutSyncOrder: stored.layoutSyncOrder ?? storedSyncOrder(stored, nowSeconds) };
-    case undefined:
-      return stored.layoutSyncOrder === undefined ? { syncOrder } : { syncOrder, layoutSyncOrder: syncOrder };
-  }
-}
-
-// Upsert decision for an upload that may be scoped to one field group.
-// `sameContent` compares only the fields the upload writes; `otherFieldsMatch`
-// says whether the stored fields outside its scope already equal the upload's.
-export function decideScopedUpsert(
-  stored: StoredVersion | null,
-  incoming: IncomingVersion,
-  context: {
-    nowSeconds: number;
-    sameContent: boolean;
-    parentDeletedAt: number | null;
-    scope: FieldScope | undefined;
-    otherFieldsMatch: boolean;
-  },
-): UpsertDecision {
-  const { scope, otherFieldsMatch, sameContent, nowSeconds, parentDeletedAt } = context;
-  const version = stored === null ? null : scopedStoredVersion(stored, scope, nowSeconds);
-  // The other group may have set the row's updatedAt. Even matching fields
-  // must advance their own group's clock before they count as a retry.
-  const advancesScope =
-    scope !== undefined && version !== null && incoming.updatedAt > storedSyncOrder(version, nowSeconds);
-  const decision = decideUpsert(version, incoming, {
-    nowSeconds,
-    parentDeletedAt,
-    sameContent: sameContent && !advancesScope,
+  const { written, preserved } = scope
+    ? loggedExerciseFields(fields, scope)
+    : { written: fields, preserved: {} };
+  const content = storedSyncOrder(stored, context.nowSeconds);
+  const orders = { content, layout: stored.layoutSyncOrder ?? content };
+  // Whole records must beat both groups and advance both clocks.
+  const order = scope ? orders[scope] : Math.max(orders.content, orders.layout);
+  // A matching edit can still advance its group when the other group set updatedAt.
+  const advancesScope = scope !== undefined && incoming.updatedAt > order;
+  const decision = decideUpsert({ ...stored, syncOrder: order }, incoming, {
+    ...context,
+    sameContent: !advancesScope && sameSyncedFields(stored, written),
   });
-  if (scope === undefined || otherFieldsMatch || decision.action !== "patch" || !decision.takeIncomingFields) {
-    return decision;
+  if (decision.action !== "patch" || decision.syncOrder === undefined) {
+    return { fields: written, decision };
   }
-  // The scope's fields win, but the record keeps another device's values for
-  // the rest, so it is not the record the device sent. The device pulls it
-  // as for any upload not taken as sent, and the stored version stays above
-  // the upload's.
-  return {
-    ...decision,
-    accepted: false,
-    updatedAt: Math.max(decision.updatedAt, incoming.updatedAt + versionStepSeconds),
-  };
+
+  // Pin the untouched clock, even on the first scoped edit.
+  const nextOrder = decision.syncOrder;
+  decision.syncOrder = scope === "layout" ? orders.content : nextOrder;
+  decision.layoutSyncOrder = scope === "content" ? orders.layout : nextOrder;
+  if (!sameSyncedFields(stored, preserved)) {
+    // The device needs to pull the merged row, which must outrank its upload.
+    decision.accepted = false;
+    decision.updatedAt = Math.max(decision.updatedAt, incoming.updatedAt + versionStepSeconds);
+  }
+  return { fields: written, decision };
 }
 
 // The ordering time an accepted upload gives the row: its own, and never
