@@ -25,6 +25,7 @@ import {
   cascadedChildVersion,
   decideTombstone,
   mergeUpload,
+  priorRowVersions,
   type IncomingVersion,
   type UpsertDecision,
 } from "./sync/merge";
@@ -274,8 +275,9 @@ function normalizeLoggedExercisePayload(
 function normalizeLoggedExerciseRecord(
   record: Doc<"loggedExercises">,
 ): NormalizedLoggedExerciseRecord {
+  const { priorRowVersions: _versions, ...fields } = record;
   return {
-    ...record,
+    ...fields,
     exerciseSnapshotEquipmentRaw:
       record.exerciseSnapshotEquipmentRaw ?? defaultExerciseSnapshotEquipmentRaw,
     exerciseSnapshotPrimaryMuscleGroupRaw:
@@ -700,6 +702,7 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
         serverUpdatedAt,
         ...(decision.syncOrder === undefined ? {} : { syncOrder: decision.syncOrder }),
         ...(decision.layoutSyncOrder === undefined ? {} : { layoutSyncOrder: decision.layoutSyncOrder }),
+        ...(table === "loggedExercises" ? { priorRowVersions: priorRowVersions(existing!, decision.syncOrder) } : {}),
       });
       if (decision.deletedAt !== null) {
         // Also on a row that was already deleted: children an older server

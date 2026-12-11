@@ -816,30 +816,45 @@ describe("#480 field-scoped logged exercise uploads", () => {
     expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Newer", orderIndex: expectedOrder });
   });
 
-  test("a 1.5.1 pull during a pending create cannot turn a reorder timestamp into a note edit", async () => {
-    const client = convexTest(schema, modules).withIdentity(owner);
-    const base = await seedPulledWorkout(client);
-    // A lost the create reply, pulled B's reorder, then failed to push again.
-    const pulled = await client.mutation(api.sync.upsertLoggedExercise, {
-      record: loggedExercise(now - 200, { orderIndex: 1, baseUpdatedAt: base, fieldScope: "layout" }),
-    });
-    // C's offline note arrives after that pull but predates B's reorder.
-    await client.mutation(api.sync.upsertLoggedExercise, {
-      record: loggedExercise(now - 300, { notes: "Keep", baseUpdatedAt: base, fieldScope: "content" }),
-    });
-    const record = loggedExercise(now - 60, {
-      orderIndex: 2, baseUpdatedAt: null, fieldScope: "layout", pendingCreateUpdatedAt: pulled.updatedAt,
-    });
-    const result = await client.mutation(api.sync.upsertLoggedExercise, { record });
-    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Keep", orderIndex: 2 });
-    expect(result.status).toBe("ignored_stale");
-    // Another layout can advance the clock again before A retries.
-    await client.mutation(api.sync.upsertLoggedExercise, {
-      record: loggedExercise(now - 10, { orderIndex: 3, baseUpdatedAt: base, fieldScope: "layout" }),
-    });
-    await client.mutation(api.sync.upsertLoggedExercise, { record });
-    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Keep", orderIndex: 3 });
-  });
+  test.each(["reorder", "merged reorder", "superseded reorder"])(
+    "a pending 1.5.1 create cannot replay a note pulled with a %s", async (scenario) => {
+      const client = convexTest(schema, modules).withIdentity(owner);
+      const base = await seedPulledWorkout(client);
+      const notes = scenario === "merged reorder" ? "Old" : "";
+      if (notes) {
+        await client.mutation(api.sync.upsertLoggedExercise, {
+          record: loggedExercise(now - 400, { notes, baseUpdatedAt: base, fieldScope: "content" }),
+        });
+      }
+      // A lost the create reply, pulled B's reorder, then failed to push again.
+      const pulled = await client.mutation(api.sync.upsertLoggedExercise, {
+        record: loggedExercise(now - 200, { orderIndex: 1, baseUpdatedAt: base, fieldScope: "layout" }),
+      });
+      // C's offline note arrives after that pull but predates B's reorder.
+      await client.mutation(api.sync.upsertLoggedExercise, {
+        record: loggedExercise(now - 300, { notes: "Keep", baseUpdatedAt: base, fieldScope: "content" }),
+      });
+      if (scenario === "superseded reorder") {
+        await client.mutation(api.sync.upsertLoggedExercise, {
+          record: loggedExercise(now - 100, { orderIndex: 4, baseUpdatedAt: base, fieldScope: "layout" }),
+        });
+      }
+      const record = loggedExercise(now - 60, {
+        orderIndex: 2, notes, baseUpdatedAt: null, fieldScope: "layout", pendingCreateUpdatedAt: pulled.updatedAt,
+      });
+      const result = await client.mutation(api.sync.upsertLoggedExercise, { record });
+      const merged = await storedLoggedExercise(client);
+      expect(merged).toMatchObject({ notes: "Keep", orderIndex: 2 });
+      expect(merged).not.toHaveProperty("priorRowVersions");
+      expect(result.status).toBe("ignored_stale");
+      // Another layout can advance the clock again before A retries.
+      await client.mutation(api.sync.upsertLoggedExercise, {
+        record: loggedExercise(now - 10, { orderIndex: 3, baseUpdatedAt: base, fieldScope: "layout" }),
+      });
+      await client.mutation(api.sync.upsertLoggedExercise, { record });
+      expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Keep", orderIndex: 3 });
+    },
+  );
 
   test("an ungrouped note editor must pull a concurrent superset even when the order is unchanged", async () => {
     const client = convexTest(schema, modules).withIdentity(owner);

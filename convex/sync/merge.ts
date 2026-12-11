@@ -44,7 +44,7 @@ export type StoredVersion = {
   // A logged exercise's ordering time for its layout fields. Absent until a
   // scoped upload is accepted; until then it is `syncOrder`.
   layoutSyncOrder?: number;
-  pulledLayoutAt?: number;
+  priorRowVersions?: number[];
 };
 
 export type IncomingVersion = {
@@ -119,6 +119,25 @@ function loggedExerciseFields(fields: Fields, scope: FieldScope, includeNote: bo
   return { written: { ...layout, notes }, preserved: rest };
 }
 
+// 1.5.1 could pull while a create was pending. It copied the published
+// updatedAt, which can advance independently of either conflict clock.
+const maxPriorVersions = 64;
+
+export function priorRowVersions(stored: StoredVersion, nextContentOrder: number | undefined) {
+  const content = nextContentOrder ?? stored.syncOrder ?? stored.updatedAt;
+  if (stored.updatedAt <= content) return undefined;
+  const prior = (stored.priorRowVersions ?? []).filter(time => time > content);
+  if (prior.at(-1) !== stored.updatedAt) prior.push(stored.updatedAt);
+  return prior.slice(-maxPriorVersions);
+}
+
+function wasPublished(stored: StoredVersion, time: number): boolean {
+  const prior = stored.priorRowVersions ?? [];
+  // Once full, older timestamps are ambiguous. Favor the server note.
+  if (prior.length === maxPriorVersions && time <= prior[0]) return true;
+  return sameTime(stored.updatedAt, time) || prior.some(version => sameTime(version, time));
+}
+
 export function mergeUpload(
   stored: (StoredVersion & Fields) | null,
   incoming: IncomingVersion & Fields,
@@ -135,13 +154,11 @@ export function mergeUpload(
 
   const content = storedSyncOrder(stored, context.nowSeconds);
   const orders = { content, layout: stored.layoutSyncOrder ?? content };
-  // A pending 1.5.1 create could contain a History note or a pulled reorder.
-  // On a tie with a known layout version, keep the server note.
-  const pending = scope === "layout" && pendingCreateUpdatedAt !== undefined &&
-    pendingCreateUpdatedAt > content + sameTimeToleranceSeconds && pendingCreateUpdatedAt < incoming.updatedAt;
-  const pulledLayout = pending && (sameTime(pendingCreateUpdatedAt, orders.layout) ||
-    (stored.pulledLayoutAt !== undefined && sameTime(pendingCreateUpdatedAt, stored.pulledLayoutAt)));
-  const pendingNoteWins = pending && !pulledLayout;
+  // History in 1.5.1 could edit only notes. Replay a pending note at its
+  // own time, unless that time could have come from a pull.
+  const pendingNoteWins = scope === "layout" && pendingCreateUpdatedAt !== undefined &&
+    pendingCreateUpdatedAt > content + sameTimeToleranceSeconds && pendingCreateUpdatedAt < incoming.updatedAt &&
+    !wasPublished(stored, pendingCreateUpdatedAt);
   const { written, preserved } = scope
     ? loggedExerciseFields(fields, scope, pendingNoteWins)
     : { written: fields, preserved: {} };
@@ -177,9 +194,7 @@ export function mergeUpload(
     decision.accepted = false;
     decision.updatedAt = Math.max(decision.updatedAt, incoming.updatedAt + versionStepSeconds);
   }
-  // Remember a pulled timestamp so retries still recognize it after later reorders.
-  const patch = pulledLayout ? { ...written, pulledLayoutAt: pendingCreateUpdatedAt } : written;
-  return { fields: patch, decision };
+  return { fields: written, decision };
 }
 
 // The ordering time an accepted upload gives the row: its own, and never
