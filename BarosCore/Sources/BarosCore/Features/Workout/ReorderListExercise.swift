@@ -8,7 +8,3 @@ public protocol ReorderListExercise: Identifiable where ID == UUID {
     var isNew: Bool { get }
     var accessibilityValue: String { get }
 }
-
-extension WorkoutExerciseListSnapshot.ExerciseState: ReorderListExercise {
-    public var trailingDetail: String? { progressText }
-}

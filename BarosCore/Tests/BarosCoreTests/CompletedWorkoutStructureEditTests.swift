@@ -61,7 +61,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertNil(draft.exercises[0].supersetGroupID)
         XCTAssertNotNil(draft.exercises[1].supersetGroupID)
         XCTAssertEqual(draft.exercises[1].supersetGroupID, draft.exercises[2].supersetGroupID)
-        XCTAssertEqual(draft.exerciseIDs, [bench.id, curl.id, pushdown.id])
+        XCTAssertEqual(draft.list.exerciseIDs, [bench.id, curl.id, pushdown.id])
     }
 
     func testAddedExerciseGetsSetKindsFromItsLastPerformanceBeforeThisWorkout() throws {
@@ -122,7 +122,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let rowSetIDs = row.sortedSets.map(\.id)
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.removeExercises([row.id])
+        draft.list.remove([row.id])
         try save(draft, session, context)
 
         XCTAssertEqual(session.sortedLoggedExercises.map(\.exerciseSnapshotName), ["Bench", "Squat"])
@@ -141,7 +141,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let (context, session) = try makeWorkout(names: ["Bench", "Row", "Squat"], groups: [0, 0, nil])
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.removeExercises([session.sortedLoggedExercises[1].id])
+        draft.list.remove([session.sortedLoggedExercises[1].id])
         try save(draft, session, context)
 
         XCTAssertEqual(session.sortedLoggedExercises.map(\.supersetGroupID), [nil, nil])
@@ -158,7 +158,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         session.sortedLoggedExercises[0].syncBaseUpdatedAt = serverVersion
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.reorderExercises([ids[1], ids[0], ids[2]])
+        draft.list.reorder([ids[1], ids[0], ids[2]])
         try save(draft, session, context)
 
         XCTAssertEqual(session.sortedLoggedExercises.map(\.exerciseSnapshotName), ["Row", "Bench", "Squat"])
@@ -174,7 +174,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let (_, session) = try makeWorkout(names: ["Bench", "Row"])
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.reorderExercises([session.sortedLoggedExercises[1].id])
+        draft.list.reorder([session.sortedLoggedExercises[1].id])
 
         XCTAssertEqual(draft.exercises.map(\.name), ["Bench", "Row"])
         XCTAssertFalse(draft.hasStructureChange)
@@ -185,10 +185,10 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let ids = session.sortedLoggedExercises.map(\.id)
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.changeSuperset(.joinNext, forExerciseID: ids[0])
-        draft.changeSuperset(.joinPrevious, forExerciseID: ids[2])
+        draft.list.changeSuperset(.joinNext, forID: ids[0])
+        draft.list.changeSuperset(.joinPrevious, forID: ids[2])
         XCTAssertEqual(Set(draft.exercises.map(\.supersetGroupID)).count, 1)
-        draft.changeSuperset(.remove, forExerciseID: ids[2])
+        draft.list.changeSuperset(.remove, forID: ids[2])
         try save(draft, session, context)
 
         let groups = session.sortedLoggedExercises.map(\.supersetGroupID)
@@ -208,8 +208,8 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let originalGroup = session.sortedLoggedExercises[0].supersetGroupID
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
-        draft.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
 
         XCTAssertFalse(draft.hasStructureChange)
         try save(draft, session, context)
@@ -337,7 +337,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let (context, session) = try makeWorkout(names: ["Bench", "Row"])
         let ids = session.sortedLoggedExercises.map(\.id)
         var draft = CompletedWorkoutEditDraft(session: session)
-        draft.reorderExercises([ids[1], ids[0]])
+        draft.list.reorder([ids[1], ids[0]])
         draft.notes = "Local note"
 
         // Sync groups the two exercises while the editor is open.
@@ -357,7 +357,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let (context, session) = try makeWorkout(names: ["Bench", "Row"])
         let row = session.sortedLoggedExercises[1]
         var removal = CompletedWorkoutEditDraft(session: session)
-        removal.removeExercises([row.id])
+        removal.list.remove([row.id])
         var swap = CompletedWorkoutEditDraft(session: session)
         swap.swapExercise(id: row.id, with: insertExercise("Squat", into: context))
 

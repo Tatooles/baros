@@ -45,8 +45,13 @@ public struct CompletedWorkoutEditDraft {
         }
     }
     private(set) var didEditDate = false
-    /// In display order. Removing an exercise drops it from this list.
-    public var exercises: [CompletedWorkoutEditExerciseDraft]
+    /// The exercises in display order. Removing an exercise drops it from the list.
+    public var list: WorkoutExerciseList<CompletedWorkoutEditExerciseDraft>
+    /// The list's exercises, for editing their notes and sets.
+    public var exercises: [CompletedWorkoutEditExerciseDraft] {
+        get { list.members }
+        set { list.members = newValue }
+    }
     public let calendar: Calendar
     private let sessionID: UUID
     private let originalExercises: [CompletedWorkoutEditExerciseDraft]
@@ -67,8 +72,8 @@ public struct CompletedWorkoutEditDraft {
         sessionID = session.id
         originalStartedAt = session.startedAt
         date = calendar.startOfDay(for: session.startedAt)
-        exercises = session.sortedLoggedExercises.map(CompletedWorkoutEditExerciseDraft.init(loggedExercise:))
-        originalExercises = exercises
+        list = WorkoutExerciseList(session.sortedLoggedExercises.map(CompletedWorkoutEditExerciseDraft.init(loggedExercise:)))
+        originalExercises = list.members
         originalStructure = Self.structure(of: session.sortedLoggedExercises, groupID: \.supersetGroupID)
     }
 
@@ -114,67 +119,23 @@ public struct CompletedWorkoutEditDraft {
 
     /// Whether exercises were added, removed, reordered, or regrouped.
     public var hasStructureChange: Bool {
-        Self.structure(of: exercises, groupID: \.supersetGroupID) != originalStructure
-    }
-
-    /// Library exercises already in the workout, which the picker leaves out.
-    public var exerciseIDs: Set<UUID> {
-        Set(exercises.compactMap(\.exerciseID))
+        list.structure != originalStructure
     }
 
     /// Appends a picker selection in tap order, skipping exercises already in
     /// the workout. Each one gets a blank row per set of its last performance
-    /// before this workout, as an active workout does.
+    /// before this workout.
     public mutating func appendExercises(
         _ selection: [Exercise],
         asSuperset: Bool = false,
         history: [WorkoutSession] = [],
         ownerTokenIdentifier: String? = nil
     ) {
-        var seen = exerciseIDs
-        let additions = selection.filter { seen.insert($0.id).inserted }
-        guard !additions.isEmpty else { return }
-        let group = SupersetGrouping.groupForAdding(additions.count, asSuperset: asSuperset)
-        exercises += additions.map { exercise in
+        let earlier = earlierWorkouts(history, ownerTokenIdentifier: ownerTokenIdentifier)
+        list.append(selection, asSuperset: asSuperset) { exercise, group in
             CompletedWorkoutEditExerciseDraft(
-                adding: exercise,
-                setKinds: initialSetKinds(for: exercise, history: history, ownerTokenIdentifier: ownerTokenIdentifier),
-                supersetGroupID: group
+                adding: exercise, setKinds: earlier.startingSetKinds(for: exercise), supersetGroupID: group
             )
-        }
-    }
-
-    public mutating func removeExercises(_ ids: Set<UUID>) {
-        exercises.removeAll { ids.contains($0.id) }
-        normalizeSupersets()
-    }
-
-    /// Takes every exercise's id in its new order.
-    public mutating func reorderExercises(_ orderedIDs: [UUID]) {
-        let byID = Dictionary(uniqueKeysWithValues: exercises.map { ($0.id, $0) })
-        guard orderedIDs.count == byID.count, Set(orderedIDs) == Set(byID.keys) else { return }
-        exercises = orderedIDs.compactMap { byID[$0] }
-        normalizeSupersets()
-    }
-
-    /// Replaces the superset ids, given in the order of `exercises`.
-    public mutating func regroup(_ groupIDs: [UUID?]) {
-        guard groupIDs.count == exercises.count else { return }
-        for index in exercises.indices { exercises[index].supersetGroupID = groupIDs[index] }
-        normalizeSupersets()
-    }
-
-    /// Applies one exercise-menu superset action.
-    public mutating func changeSuperset(_ change: ActiveWorkoutEngine.SupersetChange, forExerciseID id: UUID) {
-        guard let index = exercises.firstIndex(where: { $0.id == id }) else { return }
-        let groupIDs = exercises.map(\.supersetGroupID)
-        switch change {
-        case .joinPrevious:
-            regroup(SupersetGrouping.linking(groupIDs, index, with: index - 1))
-        case .joinNext:
-            regroup(SupersetGrouping.linking(groupIDs, index, with: index + 1))
-        case .remove:
-            regroup(SupersetGrouping.removing(groupIDs, at: index))
         }
     }
 
@@ -187,13 +148,19 @@ public struct CompletedWorkoutEditDraft {
         history: [WorkoutSession] = [],
         ownerTokenIdentifier: String? = nil
     ) {
-        guard let index = exercises.firstIndex(where: { $0.id == id }),
-              exercises[index].exerciseID != exercise.id
-        else { return }
-        exercises[index] = CompletedWorkoutEditExerciseDraft(
-            adding: exercise,
-            setKinds: initialSetKinds(for: exercise, history: history, ownerTokenIdentifier: ownerTokenIdentifier),
-            supersetGroupID: exercises[index].supersetGroupID
+        guard let current = exercises.first(where: { $0.id == id }), current.exerciseID != exercise.id else { return }
+        let earlier = earlierWorkouts(history, ownerTokenIdentifier: ownerTokenIdentifier)
+        list.replace(id) { group in
+            CompletedWorkoutEditExerciseDraft(
+                adding: exercise, setKinds: earlier.startingSetKinds(for: exercise), supersetGroupID: group
+            )
+        }
+    }
+
+    /// A past workout's "last time" is the workout before it, never a later one.
+    private func earlierWorkouts(_ history: [WorkoutSession], ownerTokenIdentifier: String?) -> WorkoutExerciseListHistory {
+        WorkoutExerciseListHistory(
+            history, before: sessionID, startedAt: originalStartedAt, ownerTokenIdentifier: ownerTokenIdentifier
         )
     }
 
@@ -221,27 +188,6 @@ public struct CompletedWorkoutEditDraft {
             }
             return
         }
-    }
-
-    /// The set kinds of the exercise's last performance before this workout,
-    /// or a single working set when there is none.
-    func initialSetKinds(
-        for exercise: Exercise,
-        history: [WorkoutSession],
-        ownerTokenIdentifier: String?
-    ) -> [SetKind] {
-        let earlier = history.filter { $0.id != sessionID && $0.startedAt < originalStartedAt }
-        let kinds = PreviousSetPerformance.lastCompletedSetKinds(
-            for: ExerciseHistoryRoute(exerciseID: exercise.id, name: exercise.name, equipmentRaw: exercise.equipmentRaw),
-            in: earlier,
-            ownerTokenIdentifier: ownerTokenIdentifier
-        )
-        return kinds.isEmpty ? [.working] : kinds
-    }
-
-    private mutating func normalizeSupersets() {
-        let normalized = SupersetGrouping.normalized(exercises.map(\.supersetGroupID))
-        for index in exercises.indices { exercises[index].supersetGroupID = normalized[index] }
     }
 
     /// The exercise ids in order, split into supersets and single exercises.
@@ -302,7 +248,7 @@ public struct CompletedWorkoutEditExerciseDraft: Identifiable {
     let muscleGroup: ExerciseMuscleGroup?
     public var notes: String
     public var sets: [CompletedWorkoutEditSetDraft]
-    public internal(set) var supersetGroupID: UUID?
+    public var supersetGroupID: UUID?
     /// The library exercise this edit adds; nil for an exercise already saved.
     let addedExercise: Exercise?
     private let originalNotes: String
@@ -362,7 +308,7 @@ public struct CompletedWorkoutEditExerciseDraft: Identifiable {
     }
 }
 
-extension CompletedWorkoutEditExerciseDraft: ReorderListExercise {
+extension CompletedWorkoutEditExerciseDraft: WorkoutExerciseListMember, ReorderListExercise {
     public var name: String { exerciseSnapshotName }
     public var metadata: String? { metadataDisplayText }
     public var trailingDetail: String? { progressText }
