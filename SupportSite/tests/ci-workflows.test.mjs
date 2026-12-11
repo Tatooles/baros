@@ -248,17 +248,20 @@ test("the lightweight classifier always runs the workflow contract tests", async
   });
 });
 
-test("Support Site CI watches the complete release surface on pull requests and pushes", async () => {
+// Required checks must report on every PR, so the pull_request trigger has no path filter.
+test("Support Site CI runs on every pull request and on pushes to its release surface", async () => {
   const workflow = await readWorkflow("support-site-ci.yml");
 
-  assert.deepEqual(workflow.on.pull_request.paths, supportSitePaths);
+  assert.ok("pull_request" in workflow.on);
+  assert.equal(workflow.on.pull_request?.paths, undefined);
   assert.deepEqual(workflow.on.push.paths, supportSitePaths);
 });
 
-test("Convex CI watches the complete backend surface on pull requests and pushes", async () => {
+test("Convex CI runs on every pull request and on pushes to its backend surface", async () => {
   const workflow = await readWorkflow("convex-ci.yml");
 
-  assert.deepEqual(workflow.on.pull_request.paths, convexPaths);
+  assert.ok("pull_request" in workflow.on);
+  assert.equal(workflow.on.pull_request?.paths, undefined);
   assert.deepEqual(workflow.on.push.paths, convexPaths);
 });
 
