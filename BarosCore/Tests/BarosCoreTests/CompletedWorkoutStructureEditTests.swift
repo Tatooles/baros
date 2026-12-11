@@ -2,8 +2,8 @@ import SwiftData
 import XCTest
 @testable import BarosCore
 
-/// Adding, removing, reordering, swapping, and grouping exercises while
-/// editing a completed workout.
+/// Adding, removing, reordering, swapping, and grouping exercises, and adding
+/// and removing sets, while editing a completed workout.
 @MainActor
 final class CompletedWorkoutStructureEditTests: XCTestCase {
     private let owner = "owner"
@@ -25,7 +25,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         draft.exercises[2].sets[0].reps = 5
         draft.exercises[2].sets[0].isCompleted = true
         draft.exercises[2].notes = "Felt strong"
-        draft.exercises[2].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 1))
+        draft.exercises[2].sets.append(CompletedWorkoutEditSetDraft())
         try save(draft, session, context)
 
         XCTAssertEqual(session.sortedLoggedExercises.map(\.exerciseSnapshotName), ["Bench", "Row", "Squat"])
@@ -264,6 +264,71 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         draft.swapExercise(id: session.sortedLoggedExercises[1].id, with: bench)
         XCTAssertEqual(draft.exercises.map(\.name), ["Bench", "Bench"])
         XCTAssertTrue(draft.exercises[1].isNew)
+    }
+
+    // MARK: - Sets
+
+    func testAddedSetContinuesTheKindOfTheLastShownRow() throws {
+        let (context, session) = try makeWorkout(names: ["Bench"])
+        let saved = session.sortedLoggedExercises[0].sortedSets
+        saved[0].kindRaw = SetKind.warmup.rawValue
+        saved[1].kindRaw = SetKind.drop.rawValue
+        try context.save()
+        var draft = CompletedWorkoutEditDraft(session: session)
+        let benchID = draft.exercises[0].id
+
+        // The removed drop set no longer sits above the new row.
+        draft.removeSet(draft.exercises[0].sets[1].id)
+        let added = try XCTUnwrap(draft.addSet(toExercise: benchID))
+        XCTAssertEqual(draft.exercises[0].visibleSets.map(\.kind), [.warmup, .warmup])
+        XCTAssertEqual(draft.exercises[0].sets.last?.id, added)
+
+        // With no row shown, a new row is a working set.
+        draft.removeSet(draft.exercises[0].sets[0].id)
+        draft.removeSet(added)
+        draft.addSet(toExercise: benchID)
+        XCTAssertEqual(draft.exercises[0].visibleSets.map(\.kind), [.working])
+        XCTAssertNil(draft.addSet(toExercise: UUID()))
+    }
+
+    func testRemovingAnAddedSetDropsItAndLeavesTheRowBelowIntact() throws {
+        let (context, session) = try makeWorkout(names: ["Bench"])
+        var draft = CompletedWorkoutEditDraft(session: session)
+        let benchID = draft.exercises[0].id
+        let first = try XCTUnwrap(draft.addSet(toExercise: benchID))
+        let second = try XCTUnwrap(draft.addSet(toExercise: benchID))
+        draft.exercises[0].sets[3].weight = 135
+        draft.exercises[0].sets[3].reps = 8
+
+        draft.removeSet(first)
+
+        // The row below keeps its id, so its focus and typed text stay with it.
+        XCTAssertEqual(draft.exercises[0].sets.count, 3)
+        XCTAssertEqual(draft.exercises[0].sets[2].id, second)
+        XCTAssertEqual(draft.exercises[0].sets[2].weight, 135)
+        try save(draft, session, context)
+        let sets = session.sortedLoggedExercises[0].sortedSets
+        XCTAssertEqual(sets.map(\.weight), [100, 100, 135])
+        XCTAssertEqual(sets.map(\.orderIndex), [0, 1, 2])
+    }
+
+    func testRemovedSavedSetStaysHiddenUntilSaveDeletesItAndRenumbersTheRest() throws {
+        let (context, session) = try makeWorkout(names: ["Bench"])
+        let saved = session.sortedLoggedExercises[0].sortedSets
+        var draft = CompletedWorkoutEditDraft(session: session)
+        let kept = draft.exercises[0].sets[1].id
+
+        draft.removeSet(draft.exercises[0].sets[0].id)
+
+        XCTAssertEqual(draft.exercises[0].sets.count, 2)
+        XCTAssertEqual(draft.exercises[0].visibleSets.map(\.id), [kept])
+        try save(draft, session, context)
+        XCTAssertNotNil(saved[0].deletedAt)
+        XCTAssertEqual(session.sortedLoggedExercises[0].sortedSets.map(\.id), [saved[1].id])
+        XCTAssertEqual(saved[1].orderIndex, 0)
+        let entries = try outbox(context)
+        XCTAssertEqual(entries[saved[0].id], .delete)
+        XCTAssertEqual(entries[saved[1].id], .update)
     }
 
     // MARK: - Concurrent changes
