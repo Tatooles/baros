@@ -45,7 +45,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Templates](./templates.md) | Create a template, start from it, save a workout as one | Not yet. IDs come from the passing `BarosUITests` |
 | [Settings and preferences](./settings.md) | Weight unit, RPE toggle, appearance, environment badge | Not yet. IDs come from the passing `BarosUITests` |
 | [Delete local data](./delete-local-data.md) | Signed-out local reset, a data-safety flow | 2026-12-05 (`reset-confirm-gate`, `reset-success`), iPhone 17 (iOS 27 slot 1), iOS 27.2 |
-| [Edit a workout and its supersets](./edit-workout.md) | Menu link and unlink, the Edit Workout sheet (joints, Undo, swipe to remove, grip reorder, add, save and cancel), and add, swap, or remove on a completed workout | 2026-12-05, iPhone 17 (iOS 27 slot 1), iOS 27.2 |
-| [Exercise picker and library](./exercise-picker.md) | Multi-select, sort, bottom search, Add as Superset, create from a search with no match, swap, cancel, and the Settings exercise library | 2026-12-05, iPhone 17 (iOS 27 slot 1), iOS 27.2 |
+| [Edit a workout and its supersets](./edit-workout.md) | Menu link and unlink, the Edit Workout sheet (joints, Undo, swipe to remove, grip reorder, add, save and cancel), and add, swap, or remove on a completed workout | 2026-12-05, iPhone 17 (iOS 27 slot 1), iOS 27.2. Re-driven 2026-12-10 on iPhone 18 Pro (iOS 27 slim slot 1), iOS 27.2 |
+| [Exercise picker and library](./exercise-picker.md) | Multi-select, sort, bottom search, Add as Superset, create from a search with no match, swap, cancel, and the Settings exercise library | 2026-12-05, iPhone 17 (iOS 27 slot 1), iOS 27.2. Picker steps re-driven 2026-12-10 on iPhone 18 Pro (iOS 27 slim slot 1), iOS 27.2 |
 
 When you first drive a "Not yet" recipe, fix whatever it gets wrong and fill in the date and device.
