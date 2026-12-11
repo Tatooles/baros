@@ -60,12 +60,12 @@ Dependabot opens one grouped PR per ecosystem for minor and patch updates, and
 waits 7 days after a release before proposing it: weekly on Monday morning for
 root npm and Swift packages, monthly for the support site and GitHub Actions.
 Major updates arrive as separate PRs. `.github/workflows/dependabot-auto-merge.yml`
-turns on auto-merge for the root npm dev-tools group (except TypeScript) and the
+turns on auto-merge for the root npm dev-tools group (except root TypeScript) and the
 support-site group when Dependabot opens the PR, but only while the repository
 variable `DEPENDABOT_AUTO_MERGE` is `true`. Set it only while `main` requires
 `convex-checks` and `support-site-checks`. Clearing it stops new PRs from being
 armed; turn auto-merge off by hand on any PR already armed. GitHub Actions,
-TypeScript, Swift packages, root npm runtime dependencies such as `convex`, and
+root TypeScript, Swift packages, root npm runtime dependencies such as `convex`, and
 every major update wait for review.
 
 The UI smoke job intentionally selects only the four tests below instead of making the full `BarosUITests` target part of the required PR gate. Each selected test uses the UI suite's deterministic reset and in-memory launch helper. If an app job fails, first inspect the GitHub Actions log. A failed iOS job also uploads its `.xcresult` bundle and test log for local Xcode inspection; a failed `baros-core-tests` job uploads its `swift test` log.

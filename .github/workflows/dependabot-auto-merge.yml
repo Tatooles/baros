@@ -5,7 +5,9 @@ name: Dependabot auto-merge
 # while the repository variable DEPENDABOT_AUTO_MERGE is 'true', which should be
 # set only while main requires convex-checks and support-site-checks.
 # GitHub Actions (workflow files, which GITHUB_TOKEN can't merge and which run
-# with the production deploy key), Swift packages (auth, sync, crash reporting),
+# with the production deploy key), root TypeScript (convex deploy runs it with
+# that key; dependabot.yml keeps it out of root-npm-dev), Swift packages (auth,
+# sync, crash reporting),
 # root npm runtime dependencies (merging them deploys Convex), and every major
 # update wait for a person. Only opened/reopened events arm it, so turning
 # auto-merge off on one PR holds it through later Dependabot rebases.
