@@ -1,9 +1,10 @@
 version: 2
 
 # Minor and patch updates arrive as one grouped PR per ecosystem; major updates
-# stay as separate PRs. .github/workflows/dependabot-auto-merge.yml auto-merges
-# the groups that can't touch user data or production Convex code, and leaves
-# Swift packages, the root npm runtime dependencies, and every major update for review.
+# stay as separate PRs. The 7-day cooldown keeps a newly published (possibly
+# hijacked) release out until it has been public for a week; security updates
+# skip it. .github/workflows/dependabot-auto-merge.yml auto-merges only the
+# root-npm-dev and support-site groups.
 updates:
   - package-ecosystem: npm
     directory: /
@@ -13,6 +14,8 @@ updates:
       time: "06:00"
       timezone: America/Chicago
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       root-npm-dev:
         dependency-type: development
@@ -28,6 +31,8 @@ updates:
       time: "06:00"
       timezone: America/Chicago
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       support-site:
         update-types: [minor, patch]
@@ -39,6 +44,8 @@ updates:
       time: "06:00"
       timezone: America/Chicago
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         update-types: [minor, patch]
@@ -51,6 +58,8 @@ updates:
       time: "06:00"
       timezone: America/Chicago
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       swift-packages:
         update-types: [minor, patch]

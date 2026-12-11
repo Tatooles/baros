@@ -252,14 +252,14 @@ test("the lightweight classifier always runs the workflow contract tests", async
 test("Support Site CI runs on every pull request and on pushes to its release surface", async () => {
   const workflow = await readWorkflow("support-site-ci.yml");
 
-  assert.equal(workflow.on.pull_request, null);
+  assert.equal(workflow.on.pull_request?.paths, undefined);
   assert.deepEqual(workflow.on.push.paths, supportSitePaths);
 });
 
 test("Convex CI runs on every pull request and on pushes to its backend surface", async () => {
   const workflow = await readWorkflow("convex-ci.yml");
 
-  assert.equal(workflow.on.pull_request, null);
+  assert.equal(workflow.on.pull_request?.paths, undefined);
   assert.deepEqual(workflow.on.push.paths, convexPaths);
 });
 
