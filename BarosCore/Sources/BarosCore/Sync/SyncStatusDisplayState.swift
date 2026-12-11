@@ -105,6 +105,7 @@ public struct SyncStatusDisplayState {
                     ? countsText(
                         pendingCount: pendingCount,
                         failedCount: failedCount,
+                        blockedCount: blockedEntityKinds.count,
                         lastSyncedAt: lastSyncedAt,
                         now: now
                     )

@@ -358,12 +358,15 @@ final class SyncStatusDisplayStateTests: XCTestCase {
     // would say "Syncing" forever without saying what's waiting.
     func testLongRunningSyncShowsWaitingCount() {
         let now = Date(timeIntervalSince1970: 1_000)
-        func syncingState(startedSecondsAgo: TimeInterval) -> SyncStatusDisplayState {
+        func syncingState(
+            startedSecondsAgo: TimeInterval,
+            blockedEntityKinds: [SyncEntityKind] = []
+        ) -> SyncStatusDisplayState {
             SyncStatusDisplayState.make(
                 ownerTokenIdentifier: "issuer|owner_a", isSyncing: true,
                 syncStartedAt: now.addingTimeInterval(-startedSecondsAgo),
                 lastSyncedAt: Date(timeIntervalSince1970: 700), lastFailureMessage: nil,
-                pendingCount: 8, failedCount: 0, now: now
+                pendingCount: 8, failedCount: 0, blockedEntityKinds: blockedEntityKinds, now: now
             )
         }
 
@@ -375,6 +378,13 @@ final class SyncStatusDisplayStateTests: XCTestCase {
         XCTAssertEqual(stuck.kind, .syncing)
         XCTAssertEqual(stuck.trailingText, "Syncing")
         XCTAssertEqual(stuck.detailText, "8 waiting. Last synced 5 min ago.")
+        XCTAssertEqual(
+            syncingState(
+                startedSecondsAgo: SyncStatusDisplayState.longRunningSyncThreshold,
+                blockedEntityKinds: [.exercise]
+            ).detailText,
+            "1 blocked, 8 waiting. Last synced 5 min ago."
+        )
     }
 
     func testLastSyncedUsesRelativeMinutes() {

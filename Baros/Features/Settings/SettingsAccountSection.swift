@@ -35,7 +35,9 @@ struct SettingsAccountSection: View {
         let deadline = syncStartedAt.addingTimeInterval(SyncStatusDisplayState.longRunningSyncThreshold)
         try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
         guard !Task.isCancelled else { return }
-        syncStatusRedrawDate = .now
+        // The deadline, not .now: the sleep runs on a monotonic clock, so this
+        // still crosses the threshold if the wall clock moved back meanwhile.
+        syncStatusRedrawDate = deadline
     }
 
     private var relevantOutboxEntries: [SyncOutboxEntry] {
@@ -83,6 +85,7 @@ struct SettingsAccountSection: View {
     }
 
     private var syncStatusRow: some View {
+        // Reading syncStatusRedrawDate here is what makes the bump redraw the row.
         syncStatusRow(displayState: displayState(now: max(.now, syncStatusRedrawDate)))
             .task(id: syncScheduler.syncStartedAt) { await redrawWhenSyncRunsLong() }
     }

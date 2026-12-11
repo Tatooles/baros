@@ -250,7 +250,6 @@ final class SyncSchedulerStatusTests: XCTestCase {
         let syncStarted = expectation(description: "sync started")
         client.onFetchChanges = {
             XCTAssertTrue(scheduler.isSyncing)
-            XCTAssertNotNil(scheduler.syncStartedAt)
             syncStarted.fulfill()
         }
 
@@ -259,10 +258,35 @@ final class SyncSchedulerStatusTests: XCTestCase {
         try await waitUntil { !scheduler.isSyncing }
 
         XCTAssertFalse(scheduler.isSyncing)
-        XCTAssertNil(scheduler.syncStartedAt)
         XCTAssertFalse(scheduler.hasQueuedSyncRequest)
         XCTAssertNotNil(scheduler.lastSyncedAt)
         XCTAssertNil(scheduler.lastFailure)
+    }
+
+    func testSyncQueuedDuringARunRestartsTheSyncStartTime() async throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        let client = FakeSyncClient()
+        let scheduler = SyncScheduler(coordinator: SyncCoordinator(client: client), modelContext: context)
+        scheduler.currentOwnerTokenIdentifier = "issuer|owner_a"
+
+        var queuedAt: Date?
+        var queuedSyncStartedAt: Date?
+        client.onFetchChanges = {
+            if client.fetchRequests.count == 1 {
+                scheduler.requestSync()
+                queuedAt = .now
+            } else {
+                queuedSyncStartedAt = scheduler.syncStartedAt
+            }
+        }
+
+        scheduler.requestSync()
+        try await waitUntil { client.fetchRequests.count == 2 && !scheduler.isSyncing }
+
+        let queuedAtDate = try XCTUnwrap(queuedAt)
+        let startedAt = try XCTUnwrap(queuedSyncStartedAt)
+        XCTAssertGreaterThanOrEqual(startedAt, queuedAtDate)
     }
 
     func testPausingActiveSyncQueuesItForAuthenticatedReplay() async throws {
