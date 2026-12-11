@@ -125,6 +125,7 @@ final class SyncSchemaMigrationTests: XCTestCase {
         XCTAssertNil(entry.nextAttemptAt)
         XCTAssertNil(entry.firstRejectedAt)
         XCTAssertNil(entry.fieldScope, "Waiting updates still send the whole record.")
+        XCTAssertNil(entry.pendingCreateUpdatedAt)
 
         let state = try XCTUnwrap(context.fetch(FetchDescriptor<SyncCursorState>()).first)
         XCTAssertEqual(state.exercisesCursor, 34)

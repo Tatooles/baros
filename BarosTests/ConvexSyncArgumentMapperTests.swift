@@ -169,6 +169,8 @@ final class ConvexSyncArgumentMapperTests: XCTestCase {
         // A whole-record upload leaves the scope out, as installed builds do.
         XCTAssertNil(ConvexSyncArgumentMapper.loggedExerciseRecord(logged).index(forKey: "fieldScope"))
         logged.fieldScope = "layout"
+        logged.pendingCreateUpdatedAt = 1.5
+        XCTAssertEqual(ConvexSyncArgumentMapper.loggedExerciseRecord(logged)["pendingCreateUpdatedAt"] as? Double, 1.5)
         XCTAssertEqual(ConvexSyncArgumentMapper.loggedExerciseRecord(logged)["fieldScope"] as? String, "layout")
 
         var exercise = ExerciseSyncPayload(

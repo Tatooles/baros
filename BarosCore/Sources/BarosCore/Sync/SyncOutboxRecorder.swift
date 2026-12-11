@@ -109,7 +109,7 @@ struct SyncOutboxRecorder {
         now: Date
     ) -> SyncOutboxEntry {
         if let entry = existingEntry {
-            if entry.operation != .delete {
+            if entry.operation != .delete && entry.fieldScope == nil {
                 entry.operation = .create
             }
             entry.refreshPending(now: now)
@@ -142,6 +142,7 @@ struct SyncOutboxRecorder {
         entityID: UUID,
         ownerTokenIdentifier: String?,
         fieldScope: SyncFieldScope? = nil,
+        previousUpdatedAt: Date? = nil,
         context: ModelContext,
         now: Date
     ) throws {
@@ -157,12 +158,12 @@ struct SyncOutboxRecorder {
                 // An entry in flight still carries its earlier edit, so the
                 // scope only widens until the entry completes.
                 entry.fieldScope = SyncFieldScope.merging(entry.fieldScope, fieldScope)
-            } else if entityKind == .loggedExercise, entry.operation == .create, entry.hasBeenAttempted {
-                // The create may have committed even if its reply was lost. Scope
-                // subsequent edits as updates. If the create never arrived, the
-                // server still inserts the full record from the same payload.
+            } else if entityKind == .loggedExercise, entry.operation == .create, fieldScope != nil {
+                // Older builds could lose the attempt marker or fold unsent edits
+                // into the create. Let the server compare the pre-edit version.
                 entry.operation = .update
                 entry.fieldScope = fieldScope
+                entry.pendingCreateUpdatedAt = previousUpdatedAt?.timeIntervalSince1970
             }
             entry.refreshPending(now: now)
             return

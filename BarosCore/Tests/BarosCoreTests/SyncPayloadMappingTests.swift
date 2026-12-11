@@ -146,14 +146,6 @@ final class SyncPayloadMappingTests: XCTestCase {
         XCTAssertEqual(payload.deletedAt, 80)
     }
 
-    func testLoggedExercisePayloadNamesItsFieldScopeEvenWithoutABase() {
-        // A device upgraded from a build that kept no base still scopes its edit.
-        let loggedExercise = LoggedExercise(orderIndex: 1, exerciseSnapshotName: "Bench Press")
-
-        XCTAssertNil(loggedExercise.syncBaseUpdatedAt)
-        XCTAssertEqual(SyncPayloadMapper.loggedExercisePayload(from: loggedExercise, fieldScope: .layout).fieldScope, "layout")
-    }
-
     func testLoggedSetPayloadMapsParentAndLiftFields() throws {
         let loggedExerciseID = UUID(uuidString: "00000000-0000-0000-0000-000000004201")!
         let setID = UUID(uuidString: "00000000-0000-0000-0000-000000004202")!

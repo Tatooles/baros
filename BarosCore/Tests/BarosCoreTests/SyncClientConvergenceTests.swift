@@ -378,16 +378,14 @@ final class SyncClientConvergenceTests: XCTestCase {
         let coordinator = SyncCoordinator(client: client, clock: { self.start })
         try markBootstrapped(context, upgraded: true)
         if afterLostCreateReply {
+            // Signing in and editing before sync can leave both a claimed and
+            // an owned create for this same exercise.
+            try recorder.recordCreate(entityKind: .loggedExercise, entityID: loggedExercise.id,
+                                      ownerTokenIdentifier: nil, context: context, now: start.addingTimeInterval(-1))
             // The server committed the create but the reply never reached this device.
             try recorder.recordCreate(entityKind: .loggedExercise, entityID: loggedExercise.id,
                                       ownerTokenIdentifier: owner, context: context, now: start)
-            client.onUpsertLoggedExercise = { _ in
-                // A relaunch before the error handler runs must also see the attempt.
-                let reopened = ModelContext(container)
-                let entry = try XCTUnwrap(reopened.fetch(FetchDescriptor<SyncOutboxEntry>()).first)
-                XCTAssertTrue(entry.hasBeenAttempted)
-                throw URLError(.networkConnectionLost)
-            }
+            client.onUpsertLoggedExercise = { _ in throw URLError(.networkConnectionLost) }
             let result = try await coordinator.run(ownerTokenIdentifier: owner, context: context)
             XCTAssertEqual(result.transientCondition, .networkUnavailable)
             client.onUpsertLoggedExercise = nil
@@ -397,9 +395,10 @@ final class SyncClientConvergenceTests: XCTestCase {
 
         // Offline, this device moves Bench Press in the workout's editor.
         loggedExercise.orderIndex = 1
+        let previous = loggedExercise.updatedAt
         loggedExercise.touch(now: Date(timeIntervalSince1970: 400))
         try recorder.recordUpdate(entityKind: .loggedExercise, entityID: loggedExercise.id, ownerTokenIdentifier: owner,
-                                  fieldScope: .layout, context: context, now: start)
+                                  fieldScope: .layout, previousUpdatedAt: previous, context: context, now: start)
 
         // Meanwhile another device changed the note. The server keeps that note
         // under this device's order, so this upload isn't taken as sent.
@@ -427,7 +426,9 @@ final class SyncClientConvergenceTests: XCTestCase {
         try await coordinator.run(ownerTokenIdentifier: owner, context: context)
 
         let upload = try XCTUnwrap(client.upsertedLoggedExercises.first)
+        XCTAssertEqual(client.upsertedLoggedExercises.count, 1)
         XCTAssertEqual(upload.fieldScope, "layout")
+        XCTAssertEqual(upload.pendingCreateUpdatedAt, afterLostCreateReply ? previous.timeIntervalSince1970 : nil)
         XCTAssertEqual(upload.baseUpdatedAt, afterLostCreateReply ? nil : 210)
         XCTAssertEqual(upload.orderIndex, 1)
         XCTAssertEqual(loggedExercise.notes, "Newer note")

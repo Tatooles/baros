@@ -191,6 +191,19 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertEqual(scopes[ids[2]], .content)
     }
 
+    func testReorderScopesACreateEvenIfAnOlderBuildNeverSavedTheAttempt() throws {
+        let (context, session) = try makeWorkout(names: ["Bench", "Row"])
+        let bench = session.sortedLoggedExercises[0]
+        let entry = SyncOutboxEntry(entityKind: .loggedExercise, entityID: bench.id, operation: .create,
+                                    ownerTokenIdentifier: owner, now: start)
+        context.insert(entry)
+        var draft = CompletedWorkoutEditDraft(session: session)
+        draft.reorderExercises([session.sortedLoggedExercises[1].id, bench.id])
+        try save(draft, session, context)
+        XCTAssertEqual(entry.fieldScope, .layout)
+        XCTAssertEqual(entry.pendingCreateUpdatedAt, start.timeIntervalSince1970)
+    }
+
     func testReorderIgnoresAnIncompleteOrder() throws {
         let (_, session) = try makeWorkout(names: ["Bench", "Row"])
         var draft = CompletedWorkoutEditDraft(session: session)

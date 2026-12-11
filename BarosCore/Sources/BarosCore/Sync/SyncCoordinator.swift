@@ -332,12 +332,13 @@ public final class SyncCoordinator {
         }
 
         let completedStatus = SyncOutboxStatus.completed.rawValue
-        for entry in try context.fetch(FetchDescriptor<SyncOutboxEntry>(
+        let outbox = try context.fetch(FetchDescriptor<SyncOutboxEntry>(
             predicate: #Predicate { entry in
                 entry.statusRaw != completedStatus
                     && entry.operationRaw != ""
             }
-        )) {
+        ))
+        for entry in outbox {
             guard let entityKind = entry.entityKind, entityKind.isV1Synced else {
                 continue
             }
@@ -357,6 +358,17 @@ public final class SyncCoordinator {
             if entry.ownerTokenIdentifier == ownerTokenIdentifier, entry.status == .inFlight {
                 recorder.markPendingForRetry(entry, now: clock())
             }
+        }
+
+        // Signing in before the first sync can leave an ownerless create
+        // alongside an owned edit. After claiming, both read the same row.
+        // The scoped upload also inserts missing rows, so drop the extra create.
+        let scopedExercises = Set(outbox.filter {
+            $0.ownerTokenIdentifier == ownerTokenIdentifier && $0.entityKind == .loggedExercise && $0.fieldScope != nil
+        }.map(\.entityID))
+        for entry in outbox where entry.ownerTokenIdentifier == ownerTokenIdentifier
+            && entry.entityKind == .loggedExercise && entry.operation == .create && scopedExercises.contains(entry.entityID) {
+            context.delete(entry)
         }
 
         if !state.hasBootstrappedSettingsExercises {
@@ -740,14 +752,7 @@ public final class SyncCoordinator {
             let logicalUpdatedAt = logicalFallbackTimestamp(for: entry)
             let previousDurableFailureMessage = entry.status == .failed ? entry.lastErrorMessage : nil
             let wasDurableFailure = entry.status == .failed
-            let firstExerciseCreate = entry.entityKind == .loggedExercise && entry.operation == .create && !entry.hasBeenAttempted
             recorder.markInFlight(entry, now: clock())
-            // A crash after the server commits must not make a later reorder
-            // look like part of an unsent create. Persist this attempt before I/O.
-            if firstExerciseCreate {
-                try context.save()
-                completedSinceLastSave = 0
-            }
             needsSave = true
 
             do {
@@ -1087,7 +1092,7 @@ public final class SyncCoordinator {
                 throw SyncCoordinatorError.ownerMismatch(entityKind: .loggedExercise, entityID: entry.entityID)
             }
             return try await client.upsertLoggedExercise(
-                SyncPayloadMapper.loggedExercisePayload(from: loggedExercise, fieldScope: entry.fieldScope)
+                SyncPayloadMapper.loggedExercisePayload(from: loggedExercise, entry: entry)
             )
         case (.loggedSet, .create), (.loggedSet, .update):
             guard let set = try findLoggedSet(id: entry.entityID, context: context) else {

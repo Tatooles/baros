@@ -88,6 +88,8 @@ export const loggedExercisePayloadValidator = v.object({
   // record. Not stored. Keep accepting it while any build that sends it is
   // supported, including across a rollback (README "Production deploys").
   fieldScope: v.optional(v.union(v.literal("layout"), v.literal("content"))),
+  // Timestamp before the first scoped edit of an unacknowledged create.
+  pendingCreateUpdatedAt: v.optional(v.number()),
 });
 
 export const loggedSetPayloadValidator = v.object({

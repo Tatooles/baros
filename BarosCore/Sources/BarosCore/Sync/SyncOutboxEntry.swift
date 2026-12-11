@@ -26,6 +26,8 @@ public final class SyncOutboxEntry: Identifiable {
     /// For an update, the one field group it changed (`SyncFieldScope`), or nil
     /// when it sends the whole record. Nil on entries saved before the field.
     var fieldScopeRaw: String?
+    /// The local version before a scoped edit of a still-pending create.
+    var pendingCreateUpdatedAt: Double?
 
     init(
         id: UUID = UUID(),
@@ -86,7 +88,10 @@ public final class SyncOutboxEntry: Identifiable {
     /// The field group the upload is scoped to. Only an update has one.
     var fieldScope: SyncFieldScope? {
         get { operation == .update ? fieldScopeRaw.flatMap(SyncFieldScope.init(rawValue:)) : nil }
-        set { fieldScopeRaw = newValue?.rawValue }
+        set {
+            fieldScopeRaw = newValue?.rawValue
+            if newValue == nil { pendingCreateUpdatedAt = nil }
+        }
     }
 
     public var status: SyncOutboxStatus? {

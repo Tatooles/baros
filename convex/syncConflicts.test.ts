@@ -781,13 +781,45 @@ describe("#480 field-scoped logged exercise uploads", () => {
     // Device A upgraded from a build that kept no base and reordered before
     // its first sync.
     const result = await client.mutation(api.sync.upsertLoggedExercise, {
-      record: loggedExercise(now - 60, { orderIndex: 1, baseUpdatedAt: null, fieldScope: "layout" }),
+      record: loggedExercise(now - 60, {
+        orderIndex: 1, baseUpdatedAt: null, fieldScope: "layout", pendingCreateUpdatedAt: pulled,
+      }),
     });
     const stored = await storedLoggedExercise(client);
 
     expect(stored.notes).toBe("Pause reps");
     expect(stored.orderIndex).toBe(1);
     expect(result.status).toBe("ignored_stale");
+  });
+
+  test("a reorder after upgrading preserves an unsent note folded into a pending create", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    await seedPulledWorkout(client);
+    // The create arrived, but its reply was lost. The installed build edited
+    // the note at -300 and left the entry as a create.
+    const reorder = loggedExercise(now - 60, {
+      orderIndex: 1, notes: "Unsent", baseUpdatedAt: null, fieldScope: "layout", pendingCreateUpdatedAt: now - 300,
+    });
+    await client.mutation(api.sync.upsertLoggedExercise, { record: reorder });
+    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Unsent", orderIndex: 1 });
+    // The reorder must not give the old note its own later timestamp.
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 150, { notes: "Newer", baseUpdatedAt: null, fieldScope: "content" }),
+    });
+    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Newer", orderIndex: 1 });
+  });
+
+  test("an ungrouped note editor must pull a concurrent superset even when the order is unchanged", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    const pulled = await seedPulledWorkout(client);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 300, { supersetGroupID: "pair", baseUpdatedAt: pulled, fieldScope: "layout" }),
+    });
+    const result = await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 60, { notes: "Paused", baseUpdatedAt: pulled, fieldScope: "content" }),
+    });
+    expect(result.status).toBe("ignored_stale");
+    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Paused", supersetGroupID: "pair" });
   });
 
   test("a note edit from an offline device keeps another device's newer reorder", async () => {
@@ -950,7 +982,8 @@ describe("#480 field-scoped logged exercise uploads", () => {
           clientId,
           notes: "Kept",
           orderIndex: 1,
-          baseUpdatedAt: now - 600,
+          baseUpdatedAt: null,
+          pendingCreateUpdatedAt: now - 600,
           fieldScope: "layout",
         }),
       });
@@ -960,6 +993,7 @@ describe("#480 field-scoped logged exercise uploads", () => {
     for (const stored of changes.loggedExercises) {
       expect(stored).toMatchObject({ notes: "Kept", orderIndex: 1 });
       expect(stored).not.toHaveProperty("fieldScope");
+      expect(stored).not.toHaveProperty("pendingCreateUpdatedAt");
     }
   });
 });

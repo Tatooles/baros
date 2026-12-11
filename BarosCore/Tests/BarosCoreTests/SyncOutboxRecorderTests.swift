@@ -145,7 +145,7 @@ final class SyncOutboxRecorderTests: XCTestCase {
         XCTAssertNil(try scope(after: [.layout, .content]), "Two groups send the whole record.")
         XCTAssertNil(try scope(after: [.layout, nil]))
         XCTAssertNil(try scope(after: [nil, .layout]))
-        XCTAssertNil(try scope(after: [.layout], createFirst: true), "A create sends the whole record.")
+        XCTAssertEqual(try scope(after: [.layout], createFirst: true), .layout)
     }
 
     func testUnattemptedCreateDeletedBeforeSyncRemovesEntry() throws {

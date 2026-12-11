@@ -291,6 +291,9 @@ function normalizeLoggedExerciseUpdatePayload(
   record: LoggedExercisePayload,
   existing: Doc<"loggedExercises">,
 ): NormalizedLoggedExercisePayload {
+  // A content edit from an ungrouped device omits the group. Compare
+  // against its actual null so a concurrent grouping triggers a pull.
+  const contentEdit = record.fieldScope === "content" && record.baseUpdatedAt !== undefined;
   return {
     ...record,
     exerciseSnapshotEquipmentRaw:
@@ -307,9 +310,9 @@ function normalizeLoggedExerciseUpdatePayload(
       defaultHasSnapshotMetadata,
     sourceLoggedExerciseID:
       record.sourceLoggedExerciseID ?? existing.sourceLoggedExerciseID ?? null,
-    supersetGroupID: record.supersetGroupID === undefined
+    supersetGroupID: record.supersetGroupID === undefined && !contentEdit
       ? existing.supersetGroupID ?? null
-      : record.supersetGroupID,
+      : record.supersetGroupID ?? null,
   };
 }
 

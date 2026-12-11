@@ -620,6 +620,7 @@ public struct WorkoutHistoryMutationService {
                     now: now
                 )
                 loggedExercise.notes = exerciseDraft.notes
+                let previous = loggedExercise.updatedAt
                 loggedExercise.stampEdit(now: now)
                 try recordUpdateIfNeeded(
                     entityKind: .loggedExercise,
@@ -627,6 +628,7 @@ public struct WorkoutHistoryMutationService {
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     shouldRecordOwnerlessOutbox: shouldRecordOwnerlessOutbox,
                     fieldScope: .content,
+                    previousUpdatedAt: previous,
                     context: context,
                     now: now
                 )
@@ -923,6 +925,7 @@ public struct WorkoutHistoryMutationService {
                 didChange = true
             }
             guard didChange, !insertedIDs.contains(loggedExercise.id) else { continue }
+            let previous = loggedExercise.updatedAt
             loggedExercise.stampEdit(now: now)
             // Order and grouping only, so the upload leaves the note to the
             // server, which may hold a newer one from another device (#480).
@@ -932,6 +935,7 @@ public struct WorkoutHistoryMutationService {
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 shouldRecordOwnerlessOutbox: shouldRecordOwnerlessOutbox,
                 fieldScope: .layout,
+                previousUpdatedAt: previous,
                 context: context,
                 now: now
             )
@@ -1124,6 +1128,7 @@ public struct WorkoutHistoryMutationService {
         ownerTokenIdentifier: String?,
         shouldRecordOwnerlessOutbox: Bool,
         fieldScope: SyncFieldScope? = nil,
+        previousUpdatedAt: Date? = nil,
         context: ModelContext,
         now: Date
     ) throws {
@@ -1133,6 +1138,7 @@ public struct WorkoutHistoryMutationService {
             entityID: entityID,
             ownerTokenIdentifier: ownerTokenIdentifier,
             fieldScope: fieldScope,
+            previousUpdatedAt: previousUpdatedAt,
             context: context,
             now: now
         )

@@ -53,6 +53,7 @@ export type IncomingVersion = {
   // edit started from, or null for a record the device has never synced.
   baseUpdatedAt?: number | null;
   fieldScope?: FieldScope;
+  pendingCreateUpdatedAt?: number;
 };
 
 export type UpsertDecision =
@@ -123,14 +124,19 @@ export function mergeUpload(
 ): { fields: Fields; decision: UpsertDecision } {
   // Neither the base nor the scope is stored. Inserts and placeholder
   // tombstones need the full row. A null base still allows a scoped edit.
-  const { baseUpdatedAt, fieldScope, ...fields } = incoming;
+  const { baseUpdatedAt, fieldScope, pendingCreateUpdatedAt, ...fields } = incoming;
   const scope = stored && !isPlaceholder(stored) && baseUpdatedAt !== undefined ? fieldScope : undefined;
   if (!stored || (!scope && stored.layoutSyncOrder === undefined)) {
     const sameContent = stored !== null && sameSyncedFields(stored, fields);
     return { fields, decision: decideUpsert(stored, incoming, { ...context, sameContent }) };
   }
 
-  const { written, preserved } = scope
+  // An older build may have folded an unsent edit into a create after losing
+  // its reply. Replay that version only if newer, at its original timestamp.
+  const pending = pendingCreateUpdatedAt !== undefined &&
+    pendingCreateUpdatedAt > stored.updatedAt + sameTimeToleranceSeconds &&
+    pendingCreateUpdatedAt < incoming.updatedAt ? pendingCreateUpdatedAt : undefined;
+  const { written, preserved } = scope && pending === undefined
     ? loggedExerciseFields(fields, scope)
     : { written: fields, preserved: {} };
   const content = storedSyncOrder(stored, context.nowSeconds);
@@ -149,8 +155,8 @@ export function mergeUpload(
 
   // Pin the untouched clock, even on the first scoped edit.
   const nextOrder = decision.syncOrder;
-  decision.syncOrder = scope === "layout" ? orders.content : nextOrder;
-  decision.layoutSyncOrder = scope === "content" ? orders.layout : nextOrder;
+  decision.syncOrder = scope === "layout" ? pending ?? orders.content : nextOrder;
+  decision.layoutSyncOrder = scope === "content" ? pending ?? orders.layout : nextOrder;
   if (!sameSyncedFields(stored, preserved)) {
     // The device needs to pull the merged row, which must outrank its upload.
     decision.accepted = false;

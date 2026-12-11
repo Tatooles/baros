@@ -78,6 +78,7 @@ public struct LoggedExerciseSyncPayload: Codable, Equatable, Sendable {
     /// The one field group this update changed (`SyncFieldScope`), sent only
     /// when set. Nil sends the whole record.
     public var fieldScope: String? = nil
+    public var pendingCreateUpdatedAt: Double? = nil
 }
 
 public struct LoggedSetSyncPayload: Codable, Equatable, Sendable {
@@ -181,7 +182,7 @@ enum SyncPayloadMapper {
 
     static func loggedExercisePayload(
         from loggedExercise: LoggedExercise,
-        fieldScope: SyncFieldScope? = nil
+        entry: SyncOutboxEntry? = nil
     ) -> LoggedExerciseSyncPayload {
         LoggedExerciseSyncPayload(
             clientId: loggedExercise.id.uuidString.lowercased(),
@@ -202,7 +203,8 @@ enum SyncPayloadMapper {
             sendsSupersetGroupID: loggedExercise.supersetGroupID != nil || loggedExercise.hasLocalSupersetChange,
             trackingMethodRaw: loggedExercise.trackingMethodRaw,
             baseUpdatedAt: loggedExercise.syncBaseUpdatedAt,
-            fieldScope: fieldScope?.rawValue
+            fieldScope: entry?.fieldScope?.rawValue,
+            pendingCreateUpdatedAt: entry?.pendingCreateUpdatedAt
         )
     }
 
