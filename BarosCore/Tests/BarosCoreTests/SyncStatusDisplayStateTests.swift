@@ -9,8 +9,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             isSyncing: false,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 0,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -29,8 +28,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             isSyncing: true,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 3,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(waiting: 3),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -50,8 +48,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
                 transientCondition: .networkUnavailable,
                 lastSyncedAt: nil,
                 lastFailureMessage: nil,
-                pendingCount: 0,
-                failedCount: 0,
+                unfinishedWork: unfinishedWork(),
                 now: Date(timeIntervalSince1970: 1_000)
             )
 
@@ -74,8 +71,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             transientCondition: .requestTimedOut,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 0,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -95,8 +91,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
                 hasQueuedSyncRequest: true,
                 lastSyncedAt: nil,
                 lastFailureMessage: nil,
-                pendingCount: 0,
-                failedCount: 0,
+                unfinishedWork: unfinishedWork(),
                 now: Date(timeIntervalSince1970: 1_000)
             )
 
@@ -115,8 +110,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             lastSyncedAt: nil,
             lastFailureMessage: "Cloud sync could not finish.",
             lastFailureReason: .failedOutboxPush,
-            pendingCount: 0,
-            failedCount: 1,
+            unfinishedWork: unfinishedWork(failed: 1),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -131,8 +125,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             networkAvailability: .unavailable,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 1,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(waiting: 1),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -152,8 +145,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             networkAvailability: .unavailable,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 1,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(waiting: 1),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -173,8 +165,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             hasQueuedSyncRequest: true,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 0,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -190,8 +181,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             networkAvailability: .unavailable,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 0,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -217,8 +207,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
                 transientCondition: testCase.transientCondition,
                 lastSyncedAt: nil,
                 lastFailureMessage: nil,
-                pendingCount: testCase.pendingCount,
-                failedCount: 0,
+                unfinishedWork: unfinishedWork(waiting: testCase.pendingCount),
                 now: Date(timeIntervalSince1970: 1_000)
             )
 
@@ -236,8 +225,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             transientCondition: .requestTimedOut,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 0,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -256,8 +244,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             lastSyncedAt: nil,
             lastFailureMessage: "Cloud sync could not finish.",
             lastFailureReason: .failedOutboxPush,
-            pendingCount: 0,
-            failedCount: 1,
+            unfinishedWork: unfinishedWork(failed: 1),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -276,8 +263,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             lastSyncedAt: nil,
             lastFailureMessage: "Cloud sync could not finish.",
             lastFailureReason: .failedOutboxPush,
-            pendingCount: 0,
-            failedCount: 1,
+            unfinishedWork: unfinishedWork(failed: 1),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -292,8 +278,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             isSyncing: false,
             lastSyncedAt: Date(timeIntervalSince1970: 940),
             lastFailureMessage: "Convex function sync:fetchChanges failed for token issuer|owner_a",
-            pendingCount: 2,
-            failedCount: 1,
+            unfinishedWork: unfinishedWork(waiting: 2, failed: 1),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -313,8 +298,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             isSyncing: false,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 4,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(waiting: 4),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -332,19 +316,19 @@ final class SyncStatusDisplayStateTests: XCTestCase {
         let states = [
             SyncStatusDisplayState.make(
                 ownerTokenIdentifier: "issuer|owner_a", isSyncing: false, lastSyncedAt: lastSyncedAt,
-                lastFailureMessage: nil, pendingCount: 0, failedCount: 0, now: now
+                lastFailureMessage: nil, unfinishedWork: unfinishedWork(), now: now
             ),
             SyncStatusDisplayState.make(
                 ownerTokenIdentifier: "issuer|owner_a", isSyncing: false, lastSyncedAt: lastSyncedAt,
-                lastFailureMessage: nil, pendingCount: 1, failedCount: 0, now: now
+                lastFailureMessage: nil, unfinishedWork: unfinishedWork(waiting: 1), now: now
             ),
             SyncStatusDisplayState.make(
                 ownerTokenIdentifier: "issuer|owner_a", isSyncing: false, hasQueuedSyncRequest: true,
-                lastSyncedAt: lastSyncedAt, lastFailureMessage: nil, pendingCount: 0, failedCount: 0, now: now
+                lastSyncedAt: lastSyncedAt, lastFailureMessage: nil, unfinishedWork: unfinishedWork(), now: now
             ),
             SyncStatusDisplayState.make(
                 ownerTokenIdentifier: "issuer|owner_a", isSyncing: true, lastSyncedAt: lastSyncedAt,
-                lastFailureMessage: nil, pendingCount: 1, failedCount: 0, now: now
+                lastFailureMessage: nil, unfinishedWork: unfinishedWork(waiting: 1), now: now
             ),
         ]
 
@@ -360,8 +344,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             isSyncing: false,
             lastSyncedAt: Date(timeIntervalSince1970: 700),
             lastFailureMessage: nil,
-            pendingCount: 0,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -385,8 +368,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             isSyncing: false,
             lastSyncedAt: nil,
             lastFailureMessage: "offline",
-            pendingCount: 0,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -401,8 +383,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             lastSyncedAt: nil,
             lastFailureMessage: "Cloud sync could not finish.",
             lastFailureReason: .failedOutboxPush,
-            pendingCount: 0,
-            failedCount: 1,
+            unfinishedWork: unfinishedWork(failed: 1),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -419,8 +400,7 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             lastSyncedAt: nil,
             lastFailureMessage: "Cloud sync could not finish.",
             lastFailureReason: .incompleteRemotePull,
-            pendingCount: 0,
-            failedCount: 0,
+            unfinishedWork: unfinishedWork(),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -445,9 +425,7 @@ final class SyncBlockedChangesDisplayTests: XCTestCase {
             networkAvailability: .unavailable,
             lastSyncedAt: Date(timeIntervalSince1970: 940),
             lastFailureMessage: nil,
-            pendingCount: 2,
-            failedCount: 0,
-            blockedEntityKinds: [.loggedSet],
+            unfinishedWork: unfinishedWork(waiting: 2, blocked: [.loggedSet]),
             now: Date(timeIntervalSince1970: 1_000)
         )
 
@@ -479,11 +457,31 @@ final class SyncBlockedChangesDisplayTests: XCTestCase {
             isSyncing: true,
             lastSyncedAt: nil,
             lastFailureMessage: nil,
-            pendingCount: 0,
-            failedCount: 0,
-            blockedEntityKinds: [.exercise]
+            unfinishedWork: unfinishedWork(blocked: [.exercise])
         )
 
         XCTAssertEqual(state.kind, .syncing)
     }
+}
+
+/// Unfinished Sync Work with this many entries in each state.
+private func unfinishedWork(
+    waiting: Int = 0,
+    failed: Int = 0,
+    blocked: [SyncEntityKind] = []
+) -> UnfinishedSyncWork {
+    func entry(_ entityKind: SyncEntityKind, _ status: SyncOutboxStatus) -> SyncOutboxEntry {
+        SyncOutboxEntry(
+            entityKind: entityKind,
+            entityID: UUID(),
+            operation: .update,
+            status: status,
+            ownerTokenIdentifier: "issuer|owner_a",
+            createdAt: Date(timeIntervalSince1970: 0),
+            updatedAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+    return UnfinishedSyncWork(entries: (0..<waiting).map { _ in entry(.exercise, .pending) }
+        + (0..<failed).map { _ in entry(.exercise, .failed) }
+        + blocked.map { entry($0, .blocked) })
 }

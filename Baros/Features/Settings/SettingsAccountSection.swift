@@ -3,15 +3,17 @@ import SwiftData
 import SwiftUI
 
 struct SettingsAccountSection: View {
+    @Environment(\.modelContext) private var modelContext
     @Environment(SyncScheduler.self) private var syncScheduler
+    @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @Environment(\.syncRecoveryAction) private var syncRecoveryAction
     @Query(sort: \SyncOutboxEntry.updatedAt, order: .reverse) private var outboxEntries: [SyncOutboxEntry]
     @Binding var accountSheet: SettingsAccountSheet?
 
     private var displayState: SyncStatusDisplayState {
-        let entries = relevantOutboxEntries
+        let ownerTokenIdentifier = currentOwnerCoordinator.localDataOwnerTokenIdentifier
         return SyncStatusDisplayState.make(
-            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
+            ownerTokenIdentifier: ownerTokenIdentifier,
             isSyncing: syncScheduler.isSyncing,
             networkAvailability: syncScheduler.networkAvailability,
             transientCondition: syncScheduler.lastTransientCondition?.errorCode,
@@ -19,21 +21,12 @@ struct SettingsAccountSection: View {
             lastSyncedAt: syncScheduler.lastSyncedAt,
             lastFailureMessage: syncScheduler.lastFailure?.message,
             lastFailureReason: syncScheduler.lastFailure?.reason,
-            pendingCount: entries.filter { $0.status == .pending || $0.status == .inFlight }.count,
-            failedCount: entries.filter { $0.status == .failed }.count,
-            blockedEntityKinds: entries.filter { $0.status == .blocked }.compactMap(\.entityKind)
+            unfinishedWork: UnfinishedSyncWork(
+                ownerTokenIdentifier: ownerTokenIdentifier,
+                among: outboxEntries,
+                context: modelContext
+            )
         )
-    }
-
-    private var relevantOutboxEntries: [SyncOutboxEntry] {
-        outboxEntries.filter { entry in
-            guard entry.isActive else { return false }
-            guard entry.entityKind?.isV1Synced == true else { return false }
-            if let owner = syncScheduler.currentOwnerTokenIdentifier {
-                return entry.ownerTokenIdentifier == owner || entry.ownerTokenIdentifier == nil
-            }
-            return entry.ownerTokenIdentifier == nil
-        }
     }
 
     var body: some View {

@@ -28,21 +28,17 @@ struct AppShellView: View {
         ).first
     }
 
-    private var activeV1OutboxEntries: [SyncOutboxEntry] {
-        outboxEntries.filter { entry in
-            guard entry.isActive else { return false }
-            guard entry.entityKind?.isV1Synced == true else { return false }
-            if let owner = syncScheduler.currentOwnerTokenIdentifier {
-                return entry.ownerTokenIdentifier == owner || entry.ownerTokenIdentifier == nil
-            }
-            return false
-        }
+    private var unfinishedSyncWork: UnfinishedSyncWork {
+        UnfinishedSyncWork(
+            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
+            among: outboxEntries,
+            context: modelContext
+        )
     }
 
     private var syncDisplayState: SyncStatusDisplayState {
-        let activeEntries = activeV1OutboxEntries
-        return SyncStatusDisplayState.make(
-            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
+        SyncStatusDisplayState.make(
+            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
             isSyncing: syncScheduler.isSyncing,
             networkAvailability: syncScheduler.networkAvailability,
             transientCondition: syncScheduler.lastTransientCondition?.errorCode,
@@ -50,9 +46,7 @@ struct AppShellView: View {
             lastSyncedAt: syncScheduler.lastSyncedAt,
             lastFailureMessage: syncScheduler.lastFailure?.message,
             lastFailureReason: syncScheduler.lastFailure?.reason,
-            pendingCount: activeEntries.filter { $0.status == .pending || $0.status == .inFlight }.count,
-            failedCount: activeEntries.filter { $0.status == .failed }.count,
-            blockedEntityKinds: activeEntries.filter { $0.status == .blocked }.compactMap(\.entityKind)
+            unfinishedWork: unfinishedSyncWork
         )
     }
 
@@ -61,8 +55,8 @@ struct AppShellView: View {
         if let lastFailure = syncScheduler.lastFailure {
             components.append("scheduler:\(lastFailure.occurredAt.timeIntervalSince1970):\(lastFailure.reason):\(lastFailure.message)")
         }
-        let failedEntries = activeV1OutboxEntries
-            .filter { $0.status == .failed || $0.status == .blocked }
+        let work = unfinishedSyncWork
+        let failedEntries = (work.failed + work.blocked)
             .sorted { lhs, rhs in lhs.id.uuidString < rhs.id.uuidString }
         for entry in failedEntries {
             components.append(
