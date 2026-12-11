@@ -41,7 +41,7 @@ A full `BarosUITests` run takes about two hours in CI, so the suite covers only 
   - persistence across relaunch or backgrounding;
   - the end-to-end data-safety flows: sign-out, local-data reset, account deletion, and active-workout recovery.
 - Add assertions to an existing flow test that already passes through the screen before writing a new test.
-- Build on the shared helpers in `BarosUITests/BarosUITests.swift`: launch with `makeApp`, seed state with `--uitest-*` launch arguments (`UITestFixtureSeeder`), and wait with `waitToExist`, `waitToDisappear`, or `waitUntil`, not sleeps. XCTest's own waiters add about 1 s per call; the `waitUntil` doc comment explains why, and names the one case where `waitForExistence` still fits.
+- Build on the shared helpers in `BarosUITests/BarosUITests.swift`: launch with `makeApp`, seed state with `--uitest-*` launch arguments (`UITestFixtureSeeder`), and wait with `waitToExist`, `waitToDisappear`, or `waitUntil`. The test-hygiene check fails a `waitForExistence` that is not inside `XCTAssertFalse`. XCTest's waiter first checks about a second after it starts; that absence check is the one place it still fits.
 - The four `ios-ui-smoke` tests and CI's `totalTestCount == 4` check change only on purpose, with the README "CI" section and `.github/workflows/app-ci.yml` updated in the same PR.
 
 ## Review guidelines
