@@ -20,6 +20,9 @@ updates:
       root-npm-dev:
         dependency-type: development
         update-types: [minor, patch]
+        # convex deploy runs TypeScript with the production deploy key, so it
+        # arrives as its own PR for review instead of auto-merging.
+        exclude-patterns: [typescript]
       root-npm-runtime:
         dependency-type: production
         update-types: [minor, patch]
