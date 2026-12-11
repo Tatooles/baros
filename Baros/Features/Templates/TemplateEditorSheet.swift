@@ -4,19 +4,12 @@ import SwiftUI
 
 struct TemplateEditorSheet: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @Environment(SyncScheduler.self) private var syncScheduler
     @Query private var exercises: [Exercise]
     let template: WorkoutTemplate?
     private let original: WorkoutTemplateDraft
-    @State private var draft: WorkoutTemplateDraft
-    @State private var showsPicker = false
     @State private var showsSaveError = false
-    /// The exercises before each edit, latest last. Undo leaves the name as typed.
-    @State private var history: [WorkoutExerciseList<WorkoutTemplateEntry>] = []
-    @State private var notice: ReorderNotice?
-    @State private var confirmsDiscard = false
     @FocusState private var isNameFocused: Bool
 
     init(template: WorkoutTemplate?) {
@@ -30,7 +23,6 @@ struct TemplateEditorSheet: View {
     private init(template: WorkoutTemplate?, draft: WorkoutTemplateDraft) {
         self.template = template
         original = draft
-        _draft = State(initialValue: draft)
     }
 
     private var exercisesByID: [UUID: Exercise] {
@@ -38,76 +30,33 @@ struct TemplateEditorSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            let items = TemplateExerciseItem.items(for: draft.entries, exercisesByID: exercisesByID)
-            ReorderExercisesList(
-                exercises: items,
-                rearrange: { order, groups in
-                    edit {
-                        draft.list.reorder(order)
-                        draft.list.regroup(groups)
-                    }
-                },
-                remove: { id in
-                    guard let removed = items.first(where: { $0.id == id }) else { return }
-                    edit { draft.list.remove([id]) }
-                    notice = ReorderNotice(title: "Removed \(removed.name)")
-                },
-                add: {
-                    isNameFocused = false
-                    showsPicker = true
-                },
-                undo: history.isEmpty ? nil : { undo() },
-                notice: $notice
-            ) {
-                nameField
-            }
-            .background(AppTheme.canvasBackground.ignoresSafeArea())
-            .navigationDestination(isPresented: $showsPicker) {
-                ExercisePickerView(
-                    mode: .add(existingExerciseIDs: draft.list.exerciseIDs),
-                    showsCancel: false
-                ) { exercises, asSuperset in
-                    edit { draft.append(exercises, asSuperset: asSuperset) }
-                    showsPicker = false
-                }
-            }
-            .navigationTitle(template == nil ? "New Template" : "Edit Template")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: cancel)
-                        .accessibilityIdentifier("CancelTemplateEditorButton")
-                        .confirmationDialog("Discard your changes?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
-                            Button("Discard Changes", role: .destructive) { dismiss() }
-                            Button("Keep Editing", role: .cancel) {}
-                        }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(action: save) {
-                        Text("Save").foregroundStyle(AppTheme.onBrandAccent)
-                    }
-                        .buttonStyle(.glassProminent)
-                        .tint(AppTheme.brandAccentFill)
-                        .disabled(!draft.canSave)
-                        .accessibilityIdentifier("SaveTemplateButton")
-                }
-            }
+        let exercisesByID = exercisesByID
+        ExerciseListSheet(
+            title: template == nil ? "New Template" : "Edit Template",
+            draft: original,
+            items: { TemplateExerciseItem.items(for: $0.entries, exercisesByID: exercisesByID) },
+            append: { draft, exercises, asSuperset in draft.append(exercises, asSuperset: asSuperset) },
+            confirm: ExerciseListConfirmAction(
+                title: "Save",
+                accessibilityIdentifier: "SaveTemplateButton",
+                isEnabled: \.canSave,
+                perform: save
+            )
+        ) { draft in
+            nameField(draft.name)
         }
         .onAppear {
-            if draft.name.isEmpty { isNameFocused = true }
+            if original.name.isEmpty { isNameFocused = true }
         }
         .alert("Couldn't Save Template", isPresented: $showsSaveError) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Your changes are still here. Tap Save to try again.")
         }
-        .interactiveDismissDisabled(draft != original)
-        .presentationDragIndicator(.visible)
     }
 
-    private var nameField: some View {
-        TextField("Template Name", text: $draft.name)
+    private func nameField(_ name: Binding<String>) -> some View {
+        TextField("Template Name", text: name)
             .font(.title3.weight(.semibold))
             .foregroundStyle(AppTheme.textPrimary)
             .textInputAutocapitalization(.words)
@@ -126,27 +75,7 @@ struct TemplateEditorSheet: View {
             .accessibilityIdentifier("TemplateNameField")
     }
 
-    private func edit(_ change: () -> Void) {
-        history.append(draft.list)
-        change()
-    }
-
-    private func undo() {
-        guard let previous = history.popLast() else { return }
-        notice = nil
-        // Instant when only the grouping changed, as linking is.
-        if previous.members.map(\.id) == draft.entries.map(\.id) {
-            withoutAnimation { draft.list = previous }
-        } else {
-            withAnimation(.snappy(duration: 0.3)) { draft.list = previous }
-        }
-    }
-
-    private func cancel() {
-        if draft != original { confirmsDiscard = true } else { dismiss() }
-    }
-
-    private func save() {
+    private func save(_ draft: WorkoutTemplateDraft) -> ExerciseListConfirmAction<WorkoutTemplateDraft>.Result {
         let service = WorkoutTemplateMutationService(syncScheduler: syncScheduler)
         let owner = currentOwnerCoordinator.localDataOwnerTokenIdentifier
         let entries = draft.refreshedEntries(exercisesByID: exercisesByID)
@@ -162,10 +91,11 @@ struct TemplateEditorSheet: View {
                     ownerTokenIdentifier: owner, context: modelContext
                 )
             }
-            dismiss()
+            return .saved
         } catch {
             modelContext.rollback()
             showsSaveError = true
+            return .kept
         }
     }
 }

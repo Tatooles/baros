@@ -433,6 +433,20 @@ final class WorkoutTemplateTests: XCTestCase {
         XCTAssertEqual(draft.entries.map(\.supersetGroupID), [nil, nil], "A pair cut to one is no superset")
     }
 
+    func testDraftDiffersFromTheOpenedOneByItsNameOrItsList() {
+        var opened = WorkoutTemplateDraft(template: nil)
+        opened.append(["A", "B"].map { makeExercise($0, owner: owner) })
+        var draft = opened
+
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.entries.map(\.supersetGroupID), below: 0))
+        XCTAssertTrue(draft.differs(from: opened))
+        draft.list = opened.list
+        XCTAssertFalse(draft.differs(from: opened), "An undone edit leaves nothing to discard")
+
+        draft.name = "Push"
+        XCTAssertTrue(draft.differs(from: opened))
+    }
+
     func testDraftRefreshesSnapshotsFromTheLibraryAndKeepsMissingExercises() {
         let bench = makeExercise("Bench Press", owner: owner)
         let group = UUID()

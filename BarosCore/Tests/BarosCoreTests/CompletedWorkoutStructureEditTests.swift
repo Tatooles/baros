@@ -219,6 +219,17 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
 
     // MARK: - Swapping
 
+    func testUndoingAListEditLeavesNothingToDiscard() throws {
+        let (_, session) = try makeWorkout(names: ["Bench", "Row"])
+        let opened = CompletedWorkoutEditDraft(session: session)
+        var draft = opened
+
+        draft.list.remove([draft.exercises[0].id])
+        XCTAssertTrue(draft.differs(from: opened))
+        draft.list = opened.list
+        XCTAssertFalse(draft.differs(from: opened))
+    }
+
     func testSwapReplacesExerciseInPlaceAndKeepsItsSuperset() throws {
         let (context, session) = try makeWorkout(names: ["Bench", "Row", "Squat"], groups: [0, 0, nil])
         let row = session.sortedLoggedExercises[1]
