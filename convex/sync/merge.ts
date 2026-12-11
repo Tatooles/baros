@@ -109,12 +109,13 @@ function sameSyncedFields(stored: Fields, fields: Fields): boolean {
 }
 
 // Only logged exercises have a scope. Keep sync metadata out of both groups.
-function loggedExerciseFields(fields: Fields, scope: FieldScope) {
+function loggedExerciseFields(fields: Fields, scope: FieldScope, includeNote: boolean) {
   const { clientId, createdAt, updatedAt, deletedAt, orderIndex, supersetGroupID, ...content } = fields;
   const layout = { orderIndex, supersetGroupID };
-  return scope === "layout"
-    ? { written: layout, preserved: content }
-    : { written: content, preserved: layout };
+  if (scope === "content") return { written: content, preserved: layout };
+  if (!includeNote) return { written: layout, preserved: content };
+  const { notes, ...rest } = content;
+  return { written: { ...layout, notes }, preserved: rest };
 }
 
 export function mergeUpload(
@@ -131,16 +132,15 @@ export function mergeUpload(
     return { fields, decision: decideUpsert(stored, incoming, { ...context, sameContent }) };
   }
 
-  // An older build may have folded an unsent edit into a create after losing
-  // its reply. Replay that version only if newer, at its original timestamp.
-  const pending = pendingCreateUpdatedAt !== undefined &&
-    pendingCreateUpdatedAt > stored.updatedAt + sameTimeToleranceSeconds &&
-    pendingCreateUpdatedAt < incoming.updatedAt ? pendingCreateUpdatedAt : undefined;
-  const { written, preserved } = scope && pending === undefined
-    ? loggedExerciseFields(fields, scope)
-    : { written: fields, preserved: {} };
   const content = storedSyncOrder(stored, context.nowSeconds);
   const orders = { content, layout: stored.layoutSyncOrder ?? content };
+  // History in 1.5.1 could only edit the note on a logged exercise. A lost
+  // create reply can hide that edit under a later reorder after upgrading.
+  const pendingNoteWins = scope === "layout" && pendingCreateUpdatedAt !== undefined &&
+    pendingCreateUpdatedAt > content + sameTimeToleranceSeconds && pendingCreateUpdatedAt < incoming.updatedAt;
+  const { written, preserved } = scope
+    ? loggedExerciseFields(fields, scope, pendingNoteWins)
+    : { written: fields, preserved: {} };
   // Whole records must beat both groups and advance both clocks.
   const order = scope ? orders[scope] : Math.max(orders.content, orders.layout);
   // A matching edit can still advance its group when the other group set updatedAt.
@@ -150,13 +150,24 @@ export function mergeUpload(
     sameContent: !advancesScope && sameSyncedFields(stored, written),
   });
   if (decision.action !== "patch" || decision.syncOrder === undefined) {
-    return { fields: written, decision };
+    if (!pendingNoteWins) return { fields: written, decision };
+    // Even a losing reorder can carry the winning note. Pull the kept layout.
+    return {
+      fields: { notes: fields.notes },
+      decision: {
+        action: "patch", takeIncomingFields: true, accepted: false,
+        updatedAt: Math.max(stored.updatedAt, incoming.updatedAt) + versionStepSeconds,
+        deletedAt: decision.action === "patch" ? decision.deletedAt : stored.deletedAt,
+        syncOrder: pendingCreateUpdatedAt, layoutSyncOrder: orders.layout,
+      },
+    };
   }
 
   // Pin the untouched clock, even on the first scoped edit.
   const nextOrder = decision.syncOrder;
-  decision.syncOrder = scope === "layout" ? pending ?? orders.content : nextOrder;
-  decision.layoutSyncOrder = scope === "content" ? pending ?? orders.layout : nextOrder;
+  const noteOrder = pendingNoteWins ? pendingCreateUpdatedAt : orders.content;
+  decision.syncOrder = scope === "layout" ? noteOrder : nextOrder;
+  decision.layoutSyncOrder = scope === "content" ? orders.layout : nextOrder;
   if (!sameSyncedFields(stored, preserved)) {
     // The device needs to pull the merged row, which must outrank its upload.
     decision.accepted = false;

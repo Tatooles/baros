@@ -792,21 +792,28 @@ describe("#480 field-scoped logged exercise uploads", () => {
     expect(result.status).toBe("ignored_stale");
   });
 
-  test("a reorder after upgrading preserves an unsent note folded into a pending create", async () => {
+  test.each([
+    { remote: now - 200, expectedOrder: 1 },
+    { remote: now - 30, expectedOrder: 2 },
+  ])("the pending note survives when position $expectedOrder wins", async ({ remote, expectedOrder }) => {
     const client = convexTest(schema, modules).withIdentity(owner);
-    await seedPulledWorkout(client);
+    const pulled = await seedPulledWorkout(client);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(remote, { orderIndex: 2, baseUpdatedAt: pulled, fieldScope: "layout" }),
+    });
     // The create arrived, but its reply was lost. The installed build edited
     // the note at -300 and left the entry as a create.
     const reorder = loggedExercise(now - 60, {
       orderIndex: 1, notes: "Unsent", baseUpdatedAt: null, fieldScope: "layout", pendingCreateUpdatedAt: now - 300,
     });
-    await client.mutation(api.sync.upsertLoggedExercise, { record: reorder });
-    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Unsent", orderIndex: 1 });
+    const result = await client.mutation(api.sync.upsertLoggedExercise, { record: reorder });
+    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Unsent", orderIndex: expectedOrder });
+    expect(result.status).toBe(expectedOrder === 1 ? "updated" : "ignored_stale");
     // The reorder must not give the old note its own later timestamp.
     await client.mutation(api.sync.upsertLoggedExercise, {
       record: loggedExercise(now - 150, { notes: "Newer", baseUpdatedAt: null, fieldScope: "content" }),
     });
-    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Newer", orderIndex: 1 });
+    expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Newer", orderIndex: expectedOrder });
   });
 
   test("an ungrouped note editor must pull a concurrent superset even when the order is unchanged", async () => {
@@ -816,7 +823,9 @@ describe("#480 field-scoped logged exercise uploads", () => {
       record: loggedExercise(now - 300, { supersetGroupID: "pair", baseUpdatedAt: pulled, fieldScope: "layout" }),
     });
     const result = await client.mutation(api.sync.upsertLoggedExercise, {
-      record: loggedExercise(now - 60, { notes: "Paused", baseUpdatedAt: pulled, fieldScope: "content" }),
+      record: loggedExercise(now - 60, {
+        notes: "Paused", baseUpdatedAt: null, fieldScope: "content", pendingCreateUpdatedAt: now - 200,
+      }),
     });
     expect(result.status).toBe("ignored_stale");
     expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Paused", supersetGroupID: "pair" });
