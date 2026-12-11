@@ -327,8 +327,7 @@ public final class SyncScheduler {
         signedOutOwnerData = modelContext.flatMap { modelContext in
             SignedOutOwnerData.find(
                 in: modelContext,
-                preferredOwnerTokenIdentifiers: signedOutOwnerCandidates,
-                localOwnerTokenIdentifiers: localOwnerTokenIdentifiers
+                preferredOwnerTokenIdentifiers: signedOutOwnerCandidates
             )
         }
         signedOutReminderStore.ownerTokenIdentifier = signedOutOwnerData?.ownerTokenIdentifier
@@ -358,35 +357,10 @@ public final class SyncScheduler {
     }
 
     private func inferSingleLocalOwnerTokenIdentifier() -> String? {
-        let owners = localOwnerTokenIdentifiers()
+        guard let modelContext else { return nil }
+        let owners = LocalOwnerInventory.visibleOwners(in: modelContext)
 
         return owners.count == 1 ? owners.first : nil
-    }
-
-    private func localOwnerTokenIdentifiers() -> Set<String> {
-        guard let modelContext else { return [] }
-
-        var owners = Set<String>()
-        if let cursorStates = try? modelContext.fetch(FetchDescriptor<SyncCursorState>()) {
-            owners.formUnion(cursorStates.map(\.ownerTokenIdentifier))
-        }
-        if let settings = try? modelContext.fetch(FetchDescriptor<UserSettings>()) {
-            owners.formUnion(settings.compactMap { settings in
-                settings.isDeleted ? nil : settings.syncOwnerTokenIdentifier
-            })
-        }
-        if let exercises = try? modelContext.fetch(FetchDescriptor<Exercise>()) {
-            owners.formUnion(exercises.compactMap { exercise in
-                exercise.isDeleted ? nil : exercise.syncOwnerTokenIdentifier
-            })
-        }
-        if let sessions = try? modelContext.fetch(FetchDescriptor<WorkoutSession>()) {
-            owners.formUnion(sessions.compactMap { session in
-                session.isDeleted ? nil : session.syncOwnerTokenIdentifier
-            })
-        }
-
-        return owners
     }
 
     private func activateOwnerTokenIdentifier(_ ownerTokenIdentifier: String) {
