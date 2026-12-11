@@ -157,8 +157,12 @@ struct SyncOutboxRecorder {
                 // An entry in flight still carries its earlier edit, so the
                 // scope only widens until the entry completes.
                 entry.fieldScope = SyncFieldScope.merging(entry.fieldScope, fieldScope)
-            } else if entry.operation != .delete {
-                entry.operation = .create
+            } else if entityKind == .loggedExercise, entry.operation == .create, entry.hasBeenAttempted {
+                // The create may have committed even if its reply was lost. Scope
+                // subsequent edits as updates. If the create never arrived, the
+                // server still inserts the full record from the same payload.
+                entry.operation = .update
+                entry.fieldScope = fieldScope
             }
             entry.refreshPending(now: now)
             return

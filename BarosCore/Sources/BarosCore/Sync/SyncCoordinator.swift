@@ -740,7 +740,14 @@ public final class SyncCoordinator {
             let logicalUpdatedAt = logicalFallbackTimestamp(for: entry)
             let previousDurableFailureMessage = entry.status == .failed ? entry.lastErrorMessage : nil
             let wasDurableFailure = entry.status == .failed
+            let firstExerciseCreate = entry.entityKind == .loggedExercise && entry.operation == .create && !entry.hasBeenAttempted
             recorder.markInFlight(entry, now: clock())
+            // A crash after the server commits must not make a later reorder
+            // look like part of an unsent create. Persist this attempt before I/O.
+            if firstExerciseCreate {
+                try context.save()
+                completedSinceLastSave = 0
+            }
             needsSave = true
 
             do {
