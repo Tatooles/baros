@@ -253,8 +253,8 @@ final class TimedExerciseTests: XCTestCase {
         XCTAssertEqual(draft.exercises[0].sets[0].durationSeconds, 60)
 
         draft.exercises[0].sets[0].durationSeconds = 95
-        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 1, durationSeconds: 30, isCompleted: true))
-        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 2))
+        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(durationSeconds: 30, isCompleted: true))
+        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft())
         try WorkoutHistoryMutationService().saveCompletedWorkoutEdit(draft, for: session, context: context)
 
         let sets = session.sortedLoggedExercises[0].sortedSets
@@ -268,7 +268,7 @@ final class TimedExerciseTests: XCTestCase {
         let session = try insertCompletedWorkout(of: plank, sets: [(nil, 60)], into: context)
         var draft = CompletedWorkoutEditDraft(session: session)
         draft.exercises[0].sets.append(
-            CompletedWorkoutEditSetDraft(orderIndex: 1, durationSeconds: 900_000, isCompleted: true)
+            CompletedWorkoutEditSetDraft(durationSeconds: 900_000, isCompleted: true)
         )
         try WorkoutHistoryMutationService().saveCompletedWorkoutEdit(draft, for: session, context: context)
         XCTAssertEqual(session.sortedLoggedExercises[0].sortedSets.map(\.durationSeconds), [60, nil])

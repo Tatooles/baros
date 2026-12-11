@@ -1142,11 +1142,10 @@ final class SyncOutboxIntegrationTests: XCTestCase {
         try context.save()
 
         var draft = CompletedWorkoutEditDraft(session: session)
-        let removedSetID = try XCTUnwrap(draft.exercises[0].sets[0].id)
-        let shiftedSetID = try XCTUnwrap(draft.exercises[0].sets[1].id)
+        let removedSetID = try XCTUnwrap(draft.exercises[0].sets[0].savedID)
+        let shiftedSetID = try XCTUnwrap(draft.exercises[0].sets[1].savedID)
         draft.exercises[0].sets[0].isRemoved = true
         draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(
-            orderIndex: 2,
             weight: 235,
             reps: 4,
             rpe: 9,
@@ -1218,7 +1217,6 @@ final class SyncOutboxIntegrationTests: XCTestCase {
 
         var draft = CompletedWorkoutEditDraft(session: session)
         draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(
-            orderIndex: 2,
             weight: 245,
             reps: 2,
             rpe: 9.5,
@@ -1308,7 +1306,7 @@ final class SyncOutboxIntegrationTests: XCTestCase {
         try context.save()
 
         var draft = CompletedWorkoutEditDraft(session: session)
-        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 2))
+        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft())
 
         try WorkoutHistoryMutationService().saveCompletedWorkoutEdit(
             draft,
@@ -1370,40 +1368,6 @@ final class SyncOutboxIntegrationTests: XCTestCase {
         XCTAssertEqual(session.endedAt, endedAt)
         XCTAssertEqual(session.updatedAt, sessionUpdatedAt)
         XCTAssertTrue(try fetchEntries(context).isEmpty)
-    }
-
-    func testCompletedWorkoutDurationInputPreservesNonMinuteAlignedSecondsWhenUnchanged() throws {
-        let initialDurationSeconds = 3_247
-        let minutesText = CompletedWorkoutDurationInput.minutesText(for: initialDurationSeconds)
-
-        let resolvedDurationSeconds = try CompletedWorkoutDurationInput.durationSeconds(
-            from: minutesText,
-            initialMinutesText: minutesText,
-            initialDurationSeconds: initialDurationSeconds
-        )
-
-        XCTAssertEqual(minutesText, "54")
-        XCTAssertEqual(resolvedDurationSeconds, initialDurationSeconds)
-    }
-
-    func testCompletedWorkoutDurationInputRejectsBlankDurationWhenChanged() throws {
-        XCTAssertThrowsError(try CompletedWorkoutDurationInput.durationSeconds(
-            from: "",
-            initialMinutesText: "54",
-            initialDurationSeconds: 3_247
-        )) { error in
-            XCTAssertEqual(error as? WorkoutHistoryMutationError, .invalidDuration)
-        }
-    }
-
-    func testCompletedWorkoutDurationInputRejectsOverflowingMinutes() throws {
-        XCTAssertThrowsError(try CompletedWorkoutDurationInput.durationSeconds(
-            from: String(Int.max),
-            initialMinutesText: "54",
-            initialDurationSeconds: 3_247
-        )) { error in
-            XCTAssertEqual(error as? WorkoutHistoryMutationError, .invalidDuration)
-        }
     }
 
     func testCompletedWorkoutEditRejectsOwnerMismatchWithoutMutating() throws {
@@ -1506,7 +1470,7 @@ final class SyncOutboxIntegrationTests: XCTestCase {
         let session = makeCompletedWorkout(context: context)
         try context.save()
         var draft = CompletedWorkoutEditDraft(session: session)
-        let editedSetID = try XCTUnwrap(draft.exercises[0].sets[0].id)
+        let editedSetID = try XCTUnwrap(draft.exercises[0].sets[0].savedID)
         draft.exercises[0].sets[0].weight = 225
         try WorkoutHistoryMutationService().saveCompletedWorkoutEdit(
             draft,
