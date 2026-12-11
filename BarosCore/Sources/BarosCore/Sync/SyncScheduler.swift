@@ -140,19 +140,10 @@ public final class SyncScheduler {
         }
         guard let modelContext else { return false }
 
-        return activeV1OutboxEntries(
+        return !UnfinishedSyncWork(
             ownerTokenIdentifier: currentOwnerTokenIdentifier,
             context: modelContext
-        ).contains { entry in
-            if entry.ownerTokenIdentifier == currentOwnerTokenIdentifier {
-                return true
-            }
-            return (try? SyncOutboxClaimEligibility.canClaim(
-                entry: entry,
-                ownerTokenIdentifier: currentOwnerTokenIdentifier,
-                context: modelContext
-            )) == true
-        }
+        ).isEmpty
     }
 
     var shouldAttemptNetworkRecovery: Bool {
@@ -463,10 +454,10 @@ public final class SyncScheduler {
                             )
                         }
                         needsSync = true
-                    } else if hasFailedActiveV1OutboxEntries(
+                    } else if !UnfinishedSyncWork(
                         ownerTokenIdentifier: syncOwnerTokenIdentifier,
                         context: modelContext
-                    ) {
+                    ).failed.isEmpty {
                         if result.transientCondition == nil || lastFailure?.reason != .failedOutboxPush {
                             lastFailure = Failure(
                                 message: Self.incompleteSyncFailureMessage,
@@ -607,10 +598,10 @@ public final class SyncScheduler {
         ownerTokenIdentifier: String?,
         context: ModelContext
     ) {
-        let hasFailedOutboxEntries = hasFailedActiveV1OutboxEntries(
+        let hasFailedOutboxEntries = !UnfinishedSyncWork(
             ownerTokenIdentifier: ownerTokenIdentifier,
             context: context
-        )
+        ).failed.isEmpty
         switch lastFailure?.reason {
         case .failedOutboxPush:
             if !hasFailedOutboxEntries {
@@ -629,52 +620,14 @@ public final class SyncScheduler {
         }
     }
 
-    private func hasFailedActiveV1OutboxEntries(
-        ownerTokenIdentifier: String?,
-        context: ModelContext
-    ) -> Bool {
-        !failedActiveV1OutboxEntries(
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
-        ).isEmpty
-    }
-
-    private func failedActiveV1OutboxEntries(
-        ownerTokenIdentifier: String?,
-        context: ModelContext
-    ) -> [SyncOutboxEntry] {
-        activeV1OutboxEntries(
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
-        ).filter { $0.status == .failed }
-    }
-
-    private func activeV1OutboxEntries(
-        ownerTokenIdentifier: String?,
-        context: ModelContext
-    ) -> [SyncOutboxEntry] {
-        guard let ownerTokenIdentifier else { return [] }
-        let entries = (try? context.fetch(FetchDescriptor<SyncOutboxEntry>(
-            predicate: #Predicate { entry in
-                entry.ownerTokenIdentifier == ownerTokenIdentifier
-                    || entry.ownerTokenIdentifier == nil
-            }
-        ))) ?? []
-        return entries.filter { entry in
-            entry.isActive && entry.entityKind?.isV1Synced == true
-        }
-    }
-
     private func recordDurableFailure(
         reason: FailureReason,
         ownerTokenIdentifier: String?,
         context: ModelContext
     ) {
+        let work = UnfinishedSyncWork(ownerTokenIdentifier: ownerTokenIdentifier, context: context)
         let failedEntry: SyncOutboxEntry? = if reason == .failedOutboxPush {
-            failedActiveV1OutboxEntries(
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                context: context
-            ).min { lhs, rhs in
+            work.failed.min { lhs, rhs in
                 if lhs.createdAt != rhs.createdAt {
                     return lhs.createdAt < rhs.createdAt
                 }
@@ -701,27 +654,11 @@ public final class SyncScheduler {
             operation: failedEntry?.operation,
             category: failureClassification.category,
             errorCode: failureClassification.errorCode,
-            counts: observationCounts(
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                context: context,
-                attempt: failedEntry?.attemptCount ?? 0
+            counts: SyncObservationCounts(
+                attempt: failedEntry?.attemptCount ?? 0,
+                pending: work.entries.count,
+                failed: work.failed.count
             )
         )))
-    }
-
-    private func observationCounts(
-        ownerTokenIdentifier: String?,
-        context: ModelContext,
-        attempt: Int = 0
-    ) -> SyncObservationCounts {
-        let entries = activeV1OutboxEntries(
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
-        )
-        return SyncObservationCounts(
-            attempt: attempt,
-            pending: entries.count,
-            failed: entries.filter { $0.status == .failed }.count
-        )
     }
 }

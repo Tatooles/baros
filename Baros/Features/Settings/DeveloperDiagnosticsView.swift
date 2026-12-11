@@ -7,7 +7,9 @@ import SwiftUI
 
 @MainActor
 struct DeveloperDiagnosticsView: View {
+    @Environment(\.modelContext) private var modelContext
     @Environment(SyncScheduler.self) private var syncScheduler
+    @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @Query(sort: \SyncOutboxEntry.updatedAt, order: .reverse) private var outboxEntries: [SyncOutboxEntry]
     @State private var client = ConvexClientFactory.makeAuthenticatedClient()
     @State private var authStateLabel = "Loading"
@@ -113,15 +115,12 @@ struct DeveloperDiagnosticsView: View {
     }
 
     private var syncDiagnostics: SyncDiagnosticsSnapshot {
-        let entries = outboxEntries
-            .filter { entry in
-                guard entry.isActive else { return false }
-                guard entry.entityKind?.isV1Synced == true else { return false }
-                if let owner = syncScheduler.currentOwnerTokenIdentifier {
-                    return entry.ownerTokenIdentifier == owner || entry.ownerTokenIdentifier == nil
-                }
-                return true
-            }
+        let ownerTokenIdentifier = currentOwnerCoordinator.localDataOwnerTokenIdentifier
+        let entries = UnfinishedSyncWork(
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            among: outboxEntries,
+            context: modelContext
+        ).entries
             .map { entry in
                 SyncDiagnosticsEntry(
                     entityKind: entry.entityKindRaw,
@@ -135,7 +134,7 @@ struct DeveloperDiagnosticsView: View {
             }
 
         return SyncDiagnosticsSnapshot.make(
-            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
+            ownerTokenIdentifier: ownerTokenIdentifier,
             isSyncing: syncScheduler.isSyncing,
             lastFailureMessage: syncScheduler.lastFailure?.message,
             entries: entries

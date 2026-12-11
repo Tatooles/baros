@@ -40,11 +40,12 @@ public struct SyncStatusDisplayState {
         lastSyncedAt: Date?,
         lastFailureMessage: String?,
         lastFailureReason: SyncScheduler.FailureReason? = nil,
-        pendingCount: Int,
-        failedCount: Int,
-        blockedEntityKinds: [SyncEntityKind] = [],
+        unfinishedWork: UnfinishedSyncWork,
         now: Date = .now
     ) -> SyncStatusDisplayState {
+        let pendingCount = unfinishedWork.waiting.count
+        let failedCount = unfinishedWork.failed.count
+        let blockedEntityKinds = unfinishedWork.blocked.compactMap(\.entityKind)
         guard ownerTokenIdentifier != nil else {
             return SyncStatusDisplayState(
                 kind: .localOnly,

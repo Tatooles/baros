@@ -1685,6 +1685,114 @@ final class SyncSchedulerStatusTests: XCTestCase {
         XCTAssertFalse(scheduler.hasUnfinishedSyncWork)
     }
 
+    func testCompletedSyncIgnoresFailedOwnerlessEntryTheOwnerCannotClaim() async throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        let otherOwnersExercise = Exercise(
+            name: "Other owner press",
+            category: .strength,
+            equipment: .barbell,
+            primaryMuscle: "Chest",
+            syncOwnerTokenIdentifier: "issuer|owner_b"
+        )
+        context.insert(otherOwnersExercise)
+        context.insert(SyncOutboxEntry(
+            entityKind: .exercise,
+            entityID: otherOwnersExercise.id,
+            operation: .update,
+            status: .failed,
+            ownerTokenIdentifier: nil,
+            createdAt: Date(timeIntervalSince1970: 100),
+            updatedAt: Date(timeIntervalSince1970: 100),
+            attemptCount: 1,
+            lastErrorMessage: "push failed"
+        ))
+        try context.save()
+        let client = FakeSyncClient()
+        let sink = RecordingSyncObservationSink()
+        let observability = SyncObservability(sink: sink)
+        let scheduler = SyncScheduler(
+            coordinator: SyncCoordinator(client: client, observability: observability),
+            modelContext: context,
+            observability: observability
+        )
+        scheduler.currentOwnerTokenIdentifier = "issuer|owner_a"
+
+        scheduler.requestSync()
+        try await waitUntil { scheduler.lastSyncedAt != nil || scheduler.lastFailure != nil }
+
+        XCTAssertTrue(client.upsertedExercises.isEmpty)
+        XCTAssertNil(scheduler.lastFailure)
+        XCTAssertNotNil(scheduler.lastSyncedAt)
+        XCTAssertFalse(sink.observations.contains { $0.kind == .durableFailure })
+    }
+
+    func testDurableFailureReportsOnlyTheOwnersUnfinishedSyncWork() async throws {
+        struct PushError: LocalizedError {
+            var errorDescription: String? { "push failed" }
+        }
+
+        let owner = "issuer|owner_a"
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        let exercise = Exercise(
+            name: "Bench Press",
+            category: .strength,
+            equipment: .barbell,
+            primaryMuscle: "Chest",
+            syncOwnerTokenIdentifier: owner
+        )
+        context.insert(exercise)
+        try SyncOutboxRecorder().recordUpdate(
+            entityKind: .exercise,
+            entityID: exercise.id,
+            ownerTokenIdentifier: owner,
+            context: context,
+            now: Date(timeIntervalSince1970: 100)
+        )
+        let otherOwnersTemplate = WorkoutTemplate(name: "Other owner day", syncOwnerTokenIdentifier: "issuer|owner_b")
+        context.insert(otherOwnersTemplate)
+        context.insert(SyncOutboxEntry(
+            entityKind: .workoutTemplate,
+            entityID: otherOwnersTemplate.id,
+            operation: .update,
+            status: .failed,
+            ownerTokenIdentifier: nil,
+            createdAt: Date(timeIntervalSince1970: 50),
+            updatedAt: Date(timeIntervalSince1970: 50),
+            attemptCount: 5
+        ))
+        context.insert(SyncOutboxEntry(
+            entityKind: .exercise,
+            entityID: UUID(),
+            operation: .update,
+            ownerTokenIdentifier: nil,
+            now: Date(timeIntervalSince1970: 60)
+        ))
+        try context.save()
+        let client = FakeSyncClient()
+        client.error = PushError()
+        let sink = RecordingSyncObservationSink()
+        let observability = SyncObservability(sink: sink)
+        let scheduler = SyncScheduler(
+            coordinator: SyncCoordinator(client: client, observability: observability),
+            modelContext: context,
+            observability: observability
+        )
+        scheduler.currentOwnerTokenIdentifier = owner
+
+        scheduler.requestSync()
+        try await waitUntil {
+            sink.observations.contains { $0.kind == .durableFailure } && !scheduler.isSyncing
+        }
+
+        let failure = try XCTUnwrap(sink.observations.first { $0.kind == .durableFailure })
+        XCTAssertEqual(failure.entityKind, .exercise)
+        XCTAssertEqual(failure.counts.attempt, 1)
+        XCTAssertEqual(failure.counts.pending, 1)
+        XCTAssertEqual(failure.counts.failed, 1)
+    }
+
     func testForegroundTriggerIsNoOpInDeletionMode() async throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
