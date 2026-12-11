@@ -14,7 +14,7 @@ struct TemplateEditorSheet: View {
     @State private var showsPicker = false
     @State private var showsSaveError = false
     /// The exercises before each edit, latest last. Undo leaves the name as typed.
-    @State private var history: [[WorkoutTemplateEntry]] = []
+    @State private var history: [WorkoutExerciseList<WorkoutTemplateEntry>] = []
     @State private var notice: ReorderNotice?
     @State private var confirmsDiscard = false
     @FocusState private var isNameFocused: Bool
@@ -44,13 +44,13 @@ struct TemplateEditorSheet: View {
                 exercises: items,
                 rearrange: { order, groups in
                     edit {
-                        draft.reorder(order)
-                        draft.regroup(groups)
+                        draft.list.reorder(order)
+                        draft.list.regroup(groups)
                     }
                 },
                 remove: { id in
                     guard let removed = items.first(where: { $0.id == id }) else { return }
-                    edit { draft.remove([id]) }
+                    edit { draft.list.remove([id]) }
                     notice = ReorderNotice(title: "Removed \(removed.name)")
                 },
                 add: {
@@ -65,7 +65,7 @@ struct TemplateEditorSheet: View {
             .background(AppTheme.canvasBackground.ignoresSafeArea())
             .navigationDestination(isPresented: $showsPicker) {
                 ExercisePickerView(
-                    mode: .add(existingExerciseIDs: draft.exerciseIDs),
+                    mode: .add(existingExerciseIDs: draft.list.exerciseIDs),
                     showsCancel: false
                 ) { exercises, asSuperset in
                     edit { draft.append(exercises, asSuperset: asSuperset) }
@@ -127,7 +127,7 @@ struct TemplateEditorSheet: View {
     }
 
     private func edit(_ change: () -> Void) {
-        history.append(draft.entries)
+        history.append(draft.list)
         change()
     }
 
@@ -135,10 +135,10 @@ struct TemplateEditorSheet: View {
         guard let previous = history.popLast() else { return }
         notice = nil
         // Instant when only the grouping changed, as linking is.
-        if previous.map(\.id) == draft.entries.map(\.id) {
-            withoutAnimation { draft.entries = previous }
+        if previous.members.map(\.id) == draft.entries.map(\.id) {
+            withoutAnimation { draft.list = previous }
         } else {
-            withAnimation(.snappy(duration: 0.3)) { draft.entries = previous }
+            withAnimation(.snappy(duration: 0.3)) { draft.list = previous }
         }
     }
 

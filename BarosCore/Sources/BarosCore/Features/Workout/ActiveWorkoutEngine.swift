@@ -216,7 +216,9 @@ public final class ActiveWorkoutEngine {
         isStartingWorkout = true
         defer { isStartingWorkout = false }
 
-        let history = try context.fetch(FetchDescriptor<WorkoutSession>())
+        let history = WorkoutExerciseListHistory(
+            try context.fetch(FetchDescriptor<WorkoutSession>()), ownerTokenIdentifier: ownerTokenIdentifier
+        )
         let exercisesByID = Dictionary(
             try context.fetch(FetchDescriptor<Exercise>())
                 .filter { !$0.isDeleted && $0.isVisible(to: ownerTokenIdentifier) }
@@ -254,9 +256,7 @@ public final class ActiveWorkoutEngine {
             loggedExercise.session = session
             context.insert(loggedExercise)
 
-            let kinds = exercise.map {
-                initialSetKinds(for: $0, ownerTokenIdentifier: ownerTokenIdentifier, sessions: history)
-            } ?? [.working]
+            let kinds = exercise.map(history.startingSetKinds(for:)) ?? [.working]
             for (setIndex, kind) in kinds.enumerated() {
                 let set = LoggedSet(orderIndex: setIndex, kind: kind, createdAt: now, updatedAt: now)
                 set.loggedExercise = loggedExercise
@@ -283,14 +283,11 @@ public final class ActiveWorkoutEngine {
         context: ModelContext,
         save: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> [LoggedExercise] {
-        var seen = Set(session.sortedLoggedExercises.compactMap { $0.exercise?.id })
-        let picks = exercises.filter { seen.insert($0.id).inserted }
-        guard !picks.isEmpty else { return [] }
-        let history = try context.fetch(FetchDescriptor<WorkoutSession>())
         var draft = WorkoutExerciseListDraft(session: session)
-        draft.append(picks, asSuperset: asSuperset) {
-            self.initialSetKinds(for: $0, ownerTokenIdentifier: ownerTokenIdentifier, sessions: history)
-        }
+        guard exercises.contains(where: { !draft.list.exerciseIDs.contains($0.id) }) else { return [] }
+        draft.append(exercises, asSuperset: asSuperset, history: WorkoutExerciseListHistory(
+            try context.fetch(FetchDescriptor<WorkoutSession>()), ownerTokenIdentifier: ownerTokenIdentifier
+        ))
         do {
             return try saveExerciseList(
                 in: session, orderedIDs: draft.orderedIDs, baseline: draft.baseline,
@@ -367,11 +364,9 @@ public final class ActiveWorkoutEngine {
             throw ActiveWorkoutEngineError.invalidExerciseSwap
         }
 
-        let setKinds = try initialSetKinds(
-            for: exercise,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
-        )
+        let setKinds = WorkoutExerciseListHistory(
+            try context.fetch(FetchDescriptor<WorkoutSession>()), ownerTokenIdentifier: ownerTokenIdentifier
+        ).startingSetKinds(for: exercise)
         let originalSessionUpdatedAt = session.updatedAt
         let originalLoggedExerciseUpdatedAt = loggedExercise.updatedAt
         let originalLoggedExerciseDeletedAt = loggedExercise.deletedAt
@@ -1137,35 +1132,6 @@ public final class ActiveWorkoutEngine {
             ownerTokenIdentifier: ownerTokenIdentifier
         )
         .contains { $0.id == session.id }
-    }
-
-    private func initialSetKinds(
-        for exercise: Exercise,
-        ownerTokenIdentifier: String?,
-        context: ModelContext
-    ) throws -> [SetKind] {
-        initialSetKinds(
-            for: exercise, ownerTokenIdentifier: ownerTokenIdentifier,
-            sessions: try context.fetch(FetchDescriptor<WorkoutSession>())
-        )
-    }
-
-    public func initialSetKinds(
-        for exercise: Exercise,
-        ownerTokenIdentifier: String?,
-        sessions: [WorkoutSession]
-    ) -> [SetKind] {
-        let route = ExerciseHistoryRoute(
-            exerciseID: exercise.id,
-            name: exercise.name,
-            equipmentRaw: exercise.equipmentRaw
-        )
-        let kinds = PreviousSetPerformance.lastCompletedSetKinds(
-            for: route,
-            in: sessions,
-            ownerTokenIdentifier: ownerTokenIdentifier
-        )
-        return kinds.isEmpty ? [.working] : kinds
     }
 
     private func reindexLoggedExercises(for session: WorkoutSession, now: Date) {

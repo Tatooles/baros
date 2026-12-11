@@ -13,21 +13,21 @@ final class WorkoutExerciseListTests: XCTestCase {
         sets[1].reps = 5
         sets[2].isCompleted = true
         var draft = WorkoutExerciseListDraft(session: session)
-        draft.orderedIDs.removeFirst()
+        draft.list.remove([draft.orderedIDs[0]])
         XCTAssertEqual(draft.removedExercises[0].loggedSetCount, 3)
         XCTAssertTrue(draft.pendingSetLoss == (3, 1))
         XCTAssertEqual(draft.lossyRemovedExerciseNames, [draft.removedExercises[0].name])
         XCTAssertEqual(session.sortedLoggedExercises.count, 3, "A draft cannot mutate the live workout")
 
         draft = WorkoutExerciseListDraft(session: session)
-        draft.orderedIDs.removeLast()
+        draft.list.remove([try XCTUnwrap(draft.orderedIDs.last)])
         XCTAssertEqual(draft.removedExercises[0].loggedSetCount, 0)
         XCTAssertTrue(draft.pendingSetLoss == (0, 0), "Removing an empty exercise loses nothing")
 
         // Unchecking a set keeps its RPE, so an RPE alone still counts as entered.
         session.sortedLoggedExercises[2].sortedSets[0].rpe = 8
         draft = WorkoutExerciseListDraft(session: session)
-        draft.orderedIDs.removeLast()
+        draft.list.remove([try XCTUnwrap(draft.orderedIDs.last)])
         XCTAssertTrue(draft.pendingSetLoss == (1, 1))
     }
 
@@ -197,9 +197,10 @@ final class WorkoutExerciseListTests: XCTestCase {
         try context.save()
         let baseline = WorkoutExerciseListSnapshot(session: session)
         var draft = WorkoutExerciseListDraft(session: session)
-        let addition = WorkoutExerciseListDraft.Addition(exercise: library)
-        draft.additions.append(addition)
-        draft.orderedIDs = [baseline.exercises[2].id, addition.id, baseline.exercises[0].id]
+        draft.append([library])
+        let addition = try XCTUnwrap(draft.additions.first)
+        draft.list.remove([baseline.exercises[1].id])
+        draft.list.reorder([baseline.exercises[2].id, addition.id, baseline.exercises[0].id])
         XCTAssertTrue(draft.exercises[1].isNew)
         XCTAssertEqual(session.sortedLoggedExercises.count, 3)
         let engine = ActiveWorkoutEngine()
@@ -226,7 +227,7 @@ final class WorkoutExerciseListTests: XCTestCase {
         try context.save()
         let engine = ActiveWorkoutEngine()
         var draft = WorkoutExerciseListDraft(session: session)
-        draft.append([library]) { engine.initialSetKinds(for: $0, ownerTokenIdentifier: nil, sessions: [history]) }
+        draft.append([library], history: WorkoutExerciseListHistory([history], ownerTokenIdentifier: nil))
         XCTAssertEqual(draft.exercises.last?.progressText, "0/3 sets")
         XCTAssertTrue(draft.exercises.last?.accessibilityValue.contains("New") == true)
         logged.sets.forEach { $0.isCompleted = false }
@@ -371,7 +372,9 @@ final class WorkoutExerciseListTests: XCTestCase {
         context.insert(library)
         var draft = WorkoutExerciseListDraft(session: session)
         draft.append([library])
-        draft.orderedIDs.swapAt(0, 2)
+        var order = draft.orderedIDs
+        order.swapAt(0, 2)
+        draft.list.reorder(order)
 
         try ActiveWorkoutEngine().applyExerciseListChanges(
             in: session, orderedIDs: draft.orderedIDs, baseline: draft.baseline, additions: draft.additions,
@@ -397,7 +400,7 @@ final class WorkoutExerciseListTests: XCTestCase {
             var draft = WorkoutExerciseListDraft(session: session)
             draft.append([library])
             // Row and Squat share a superset. Either Curl joins it, or Squat leaves it.
-            draft.regroup(joinsNewRow ? [nil, group, group, group] : [nil, group, nil, nil])
+            draft.list.regroup(joinsNewRow ? [nil, group, group, group] : [nil, group, nil, nil])
 
             try ActiveWorkoutEngine().applyExerciseListChanges(
                 in: session, orderedIDs: draft.orderedIDs, baseline: draft.baseline, additions: draft.additions,

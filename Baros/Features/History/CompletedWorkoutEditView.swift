@@ -139,7 +139,7 @@ struct CompletedWorkoutEditView: View {
             .sheet(isPresented: $isAddExercisePresented) {
                 NavigationStack {
                     ExercisePickerView(
-                        mode: .add(existingExerciseIDs: draft.exerciseIDs)
+                        mode: .add(existingExerciseIDs: draft.list.exerciseIDs)
                     ) { exercises, asSuperset in
                         withAnimation(.snappy) {
                             draft.appendExercises(
@@ -807,7 +807,7 @@ struct CompletedWorkoutEditView: View {
         focusedField = nil
         endTimeEdit()
         withAnimation(.snappy) {
-            draft.changeSuperset(change, forExerciseID: exercise.id)
+            draft.list.changeSuperset(change, forID: exercise.id)
         }
     }
 
@@ -815,7 +815,7 @@ struct CompletedWorkoutEditView: View {
         focusedField = nil
         endTimeEdit()
         forgetInputState(for: exercise.id)
-        draft.removeExercises([exercise.id])
+        draft.list.remove([exercise.id])
     }
 
     private func swap(_ exercise: CompletedWorkoutEditExerciseDraft, with replacement: Exercise) {
@@ -905,13 +905,13 @@ private struct CompletedWorkoutReorderSheet: View {
                 exercises: draft.exercises,
                 rearrange: { order, groups in
                     edit {
-                        draft.reorderExercises(order)
-                        draft.regroup(groups)
+                        draft.list.reorder(order)
+                        draft.list.regroup(groups)
                     }
                 },
                 remove: { id in
                     guard let removed = draft.exercises.first(where: { $0.id == id }) else { return }
-                    edit { draft.removeExercises([id]) }
+                    edit { draft.list.remove([id]) }
                     notice = ReorderNotice(title: "Removed \(removed.name)")
                 },
                 add: { showsPicker = true },
@@ -929,7 +929,7 @@ private struct CompletedWorkoutReorderSheet: View {
             }
             .navigationDestination(isPresented: $showsPicker) {
                 ExercisePickerView(
-                    mode: .add(existingExerciseIDs: draft.exerciseIDs),
+                    mode: .add(existingExerciseIDs: draft.list.exerciseIDs),
                     showsCancel: false,
                     onSelect: append
                 )

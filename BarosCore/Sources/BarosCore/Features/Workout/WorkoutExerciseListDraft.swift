@@ -38,11 +38,9 @@ public struct WorkoutExerciseListSnapshot: Equatable {
         let orderIndex: Int
         let notes: String
         let referenceNotes: String?
-        public var supersetGroupID: UUID?
+        public let supersetGroupID: UUID?
         let updatedAt: Date
         let sets: [SetState]
-        public var isNew = false
-        private var plannedSetCount: Int?
 
         init(_ exercise: LoggedExercise) {
             id = exercise.id
@@ -56,25 +54,7 @@ public struct WorkoutExerciseListSnapshot: Equatable {
             sets = exercise.sortedSets.map(SetState.init)
         }
 
-        init(addition: WorkoutExerciseListDraft.Addition) {
-            id = addition.id
-            name = addition.exercise.name
-            metadata = addition.exercise.metadataDisplayText
-            orderIndex = 0
-            notes = ""
-            referenceNotes = nil
-            supersetGroupID = nil
-            updatedAt = .distantPast
-            sets = []
-            isNew = true
-            plannedSetCount = addition.initialSetKinds.count
-        }
-
         public var loggedSetCount: Int { sets.filter(\.hasLoggedValues).count }
-        var progressText: String { "\(sets.filter(\.isCompleted).count)/\(plannedSetCount ?? sets.count) sets" }
-        public var accessibilityValue: String {
-            [metadata, isNew ? "New" : nil, progressText].compactMap { $0 }.joined(separator: ", ")
-        }
     }
 
     let sessionID: UUID
@@ -98,34 +78,67 @@ public struct WorkoutExerciseListDraft {
         public let exercise: Exercise
         var initialSetKinds: [SetKind] = [.working]
     }
-    public var additions: [Addition] = []
 
-    public let baseline: WorkoutExerciseListSnapshot
-    public var orderedIDs: [UUID]
-    public private(set) var supersetGroupIDs: [UUID: UUID]
+    /// An exercise in the draft: one already in the workout, or one this edit adds.
+    public struct Row: WorkoutExerciseListMember, ReorderListExercise {
+        public let id: UUID
+        public let name: String
+        public let metadata: String?
+        public let exerciseID: UUID?
+        public var supersetGroupID: UUID?
+        /// What this edit adds; nil for an exercise already in the workout.
+        let addition: Addition?
+        let progressText: String
 
-    public init(session: WorkoutSession) {
-        baseline = WorkoutExerciseListSnapshot(session: session)
-        orderedIDs = baseline.exercises.map(\.id)
-        supersetGroupIDs = baseline.exercises.reduce(into: [:]) { $0[$1.id] = $1.supersetGroupID }
-    }
+        init(_ exercise: WorkoutExerciseListSnapshot.ExerciseState, exerciseID: UUID?) {
+            id = exercise.id
+            name = exercise.name
+            metadata = exercise.metadata
+            self.exerciseID = exerciseID
+            supersetGroupID = exercise.supersetGroupID
+            addition = nil
+            progressText = "\(exercise.sets.filter(\.isCompleted).count)/\(exercise.sets.count) sets"
+        }
 
-    public var exercises: [WorkoutExerciseListSnapshot.ExerciseState] {
-        let pending = additions.map(WorkoutExerciseListSnapshot.ExerciseState.init(addition:))
-        let byID = Dictionary(uniqueKeysWithValues: (baseline.exercises + pending).map { ($0.id, $0) })
-        return orderedIDs.compactMap { id in
-            var exercise = byID[id]
-            exercise?.supersetGroupID = supersetGroupIDs[id]
-            return exercise
+        init(_ addition: Addition, supersetGroupID: UUID?) {
+            id = addition.id
+            name = addition.exercise.name
+            metadata = addition.exercise.metadataDisplayText
+            exerciseID = addition.exercise.id
+            self.supersetGroupID = supersetGroupID
+            self.addition = addition
+            progressText = "0/\(addition.initialSetKinds.count) sets"
+        }
+
+        public var isNew: Bool { addition != nil }
+        public var trailingDetail: String? { progressText }
+        public var accessibilityValue: String {
+            [metadata, isNew ? "New" : nil, progressText].compactMap { $0 }.joined(separator: ", ")
         }
     }
 
+    public let baseline: WorkoutExerciseListSnapshot
+    public var list: WorkoutExerciseList<Row>
+    private let baselineStructure: [[UUID]]
+
+    public init(session: WorkoutSession) {
+        baseline = WorkoutExerciseListSnapshot(session: session)
+        list = WorkoutExerciseList(zip(baseline.exercises, session.sortedLoggedExercises).map {
+            Row($0, exerciseID: $1.exercise?.id)
+        })
+        baselineStructure = list.structure
+    }
+
+    public var exercises: [Row] { list.members }
+    public var orderedIDs: [UUID] { list.members.map(\.id) }
+    public var supersetGroupIDs: [UUID: UUID] {
+        list.members.reduce(into: [:]) { $0[$1.id] = $1.supersetGroupID }
+    }
+    public var additions: [Addition] { list.members.compactMap(\.addition) }
+
     /// Whether saving would change the workout: its exercises, their order, or its supersets.
     public var hasChanges: Bool {
-        orderedIDs != baseline.exercises.map(\.id)
-            || !SupersetGrouping.sameSupersets(
-                orderedIDs.map { supersetGroupIDs[$0] }, baseline.exercises.map(\.supersetGroupID)
-            )
+        list.structure != baselineStructure
     }
 
     /// Sets with entered values that saving would delete, and how many removed
@@ -145,20 +158,18 @@ public struct WorkoutExerciseListDraft {
         return baseline.exercises.filter { !remaining.contains($0.id) }
     }
 
+    /// Adds a picker selection. Each new exercise starts with the set kinds of its
+    /// last performance in `history`, or one working set without one.
     public mutating func append(
         _ exercises: [Exercise],
         asSuperset: Bool = false,
-        initialSetKinds: (Exercise) -> [SetKind] = { _ in [.working] }
+        history: WorkoutExerciseListHistory? = nil
     ) {
-        let pending = exercises.map { Addition(exercise: $0, initialSetKinds: initialSetKinds($0)) }
-        additions.append(contentsOf: pending)
-        orderedIDs.append(contentsOf: pending.map(\.id))
-        if let group = SupersetGrouping.groupForAdding(pending.count, asSuperset: asSuperset) {
-            for addition in pending { supersetGroupIDs[addition.id] = group }
+        list.append(exercises, asSuperset: asSuperset) { exercise, group in
+            Row(
+                Addition(exercise: exercise, initialSetKinds: history?.startingSetKinds(for: exercise) ?? [.working]),
+                supersetGroupID: group
+            )
         }
-    }
-
-    public mutating func regroup(_ groupIDs: [UUID?]) {
-        supersetGroupIDs = zip(orderedIDs, groupIDs).reduce(into: [:]) { $0[$1.0] = $1.1 }
     }
 }
