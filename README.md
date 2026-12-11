@@ -45,7 +45,7 @@ Actions checks. Pushes to `main` use the same path boundaries. The checks are:
 - `ios-ui-smoke`: runs four deterministic UI tests covering completed workout logging, workout/tab navigation, a settings-triggered sync request, and signed-out local-data reset.
 - `convex-checks`: runs Convex Vitest coverage and Convex typecheck.
 - `support-site-checks`: builds, checks, and tests the Astro support site, including any tracked release-asset contracts.
-- `test-hygiene`: runs on every PR and fails when an added line in a Swift test target sleeps without an `allow-sleep:` reason, or skips a test without naming an issue or an `allow-skip:` reason. Rules live in `scripts/pr-checks.mjs`.
+- `test-hygiene`: runs on every PR and fails when an added line in a Swift test target sleeps without an `allow-sleep:` reason, skips a test without naming an issue or an `allow-skip:` reason, or a `BarosCore` `@Model` stores `deletedAt` without a public `isDeleted`. Rules live in `scripts/pr-checks.mjs` and `scripts/checks/`.
 
 The three app jobs report as skipped on support-site-only or unrelated pull
 requests, which preserves their required-check results without reserving a
