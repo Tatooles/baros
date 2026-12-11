@@ -880,113 +880,32 @@ private struct CompletedWorkoutSetTimeEdit {
     var id: UUID { setID }
 }
 
-/// The Active Workout's exercise list editor (reorder, remove, add, and link)
-/// over a copy of the draft. Done hands the copy back; Cancel drops it.
+/// The past workout's exercise list sheet, over a copy of the draft. Done hands
+/// the copy back; Cancel drops it.
 private struct CompletedWorkoutReorderSheet: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
-    @State private var draft: CompletedWorkoutEditDraft
-    /// The draft before each edit, latest last.
-    @State private var history: [CompletedWorkoutEditDraft] = []
-    @State private var notice: ReorderNotice?
-    @State private var showsPicker = false
-    @State private var confirmsDiscard = false
+    let draft: CompletedWorkoutEditDraft
     let onDone: (CompletedWorkoutEditDraft) -> Void
 
-    init(draft: CompletedWorkoutEditDraft, onDone: @escaping (CompletedWorkoutEditDraft) -> Void) {
-        _draft = State(initialValue: draft)
-        self.onDone = onDone
-    }
-
     var body: some View {
-        NavigationStack {
-            ReorderExercisesList(
-                exercises: draft.exercises,
-                rearrange: { order, groups in
-                    edit {
-                        draft.list.reorder(order)
-                        draft.list.regroup(groups)
-                    }
-                },
-                remove: { id in
-                    guard let removed = draft.exercises.first(where: { $0.id == id }) else { return }
-                    edit { draft.list.remove([id]) }
-                    notice = ReorderNotice(title: "Removed \(removed.name)")
-                },
-                add: { showsPicker = true },
-                undo: history.isEmpty ? nil : { undo() },
-                notice: $notice
-            )
-            .background(AppTheme.canvasBackground.ignoresSafeArea())
-            .overlay {
-                if draft.exercises.isEmpty {
-                    Text("No exercises")
-                        .font(.body)
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .accessibilityIdentifier("ReorderExercisesEmptyState")
-                }
-            }
-            .navigationDestination(isPresented: $showsPicker) {
-                ExercisePickerView(
-                    mode: .add(existingExerciseIDs: draft.list.exerciseIDs),
-                    showsCancel: false,
-                    onSelect: append
+        ExerciseListSheet(
+            title: "Exercises",
+            draft: draft,
+            items: \.exercises,
+            append: { draft, exercises, asSuperset in
+                draft.appendExercises(
+                    exercises,
+                    asSuperset: asSuperset,
+                    history: (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? [],
+                    ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
                 )
+            },
+            confirm: ExerciseListConfirmAction(title: "Done", accessibilityIdentifier: "DoneReorderExercisesButton") {
+                onDone($0)
+                return .saved
             }
-            .navigationTitle("Exercises")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        if history.isEmpty { dismiss() } else { confirmsDiscard = true }
-                    }
-                    .accessibilityIdentifier("CancelReorderExercisesButton")
-                    .confirmationDialog(
-                        "Discard your changes?", isPresented: $confirmsDiscard, titleVisibility: .visible
-                    ) {
-                        Button("Discard Changes", role: .destructive) { dismiss() }
-                        Button("Keep Editing", role: .cancel) {}
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        onDone(draft)
-                        dismiss()
-                    }
-                    .font(.system(size: 16, weight: .semibold))
-                    .accessibilityIdentifier("DoneReorderExercisesButton")
-                }
-            }
-        }
-        // A swipe down would discard edits without asking; Cancel asks instead.
-        .interactiveDismissDisabled(!history.isEmpty)
-        .presentationDragIndicator(.visible)
-    }
-
-    /// Keeps the draft from before an edit, for Undo.
-    private func edit(_ change: () -> Void) {
-        history.append(draft)
-        change()
-    }
-
-    private func undo() {
-        guard let previous = history.popLast() else { return }
-        notice = nil
-        withAnimation(.snappy(duration: 0.3)) { draft = previous }
-    }
-
-    private func append(_ exercises: [Exercise], asSuperset: Bool) {
-        let sessions = (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
-        edit {
-            draft.appendExercises(
-                exercises,
-                asSuperset: asSuperset,
-                history: sessions,
-                ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-            )
-        }
-        showsPicker = false
+        )
     }
 }
 
