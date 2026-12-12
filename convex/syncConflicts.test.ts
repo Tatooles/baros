@@ -816,11 +816,15 @@ describe("#480 field-scoped logged exercise uploads", () => {
     expect(await storedLoggedExercise(client)).toMatchObject({ notes: "Newer", orderIndex: expectedOrder });
   });
 
-  test.each(["reorder", "merged reorder", "superseded reorder"])(
-    "a pending 1.5.1 create cannot replay a note pulled with a %s", async (scenario) => {
+  test.each([
+    { scenario: "a merged reorder", notes: "Old" },
+    { scenario: "a superseded reorder", reorder: true },
+    { scenario: "exercise deletion", deletion: { entityKind: "loggedExercises" as const, clientId: "logged-exercise-1" } },
+    { scenario: "workout deletion", deletion: { entityKind: "workoutSessions" as const, clientId: "session-1" } },
+  ])(
+    "a pending 1.5.1 create cannot replay a pulled note after $scenario", async ({ notes = "", reorder, deletion }) => {
       const client = convexTest(schema, modules).withIdentity(owner);
       const base = await seedPulledWorkout(client);
-      const notes = scenario === "merged reorder" ? "Old" : "";
       if (notes) {
         await client.mutation(api.sync.upsertLoggedExercise, {
           record: loggedExercise(now - 400, { notes, baseUpdatedAt: base, fieldScope: "content" }),
@@ -830,11 +834,15 @@ describe("#480 field-scoped logged exercise uploads", () => {
       const pulled = await client.mutation(api.sync.upsertLoggedExercise, {
         record: loggedExercise(now - 200, { orderIndex: 1, baseUpdatedAt: base, fieldScope: "layout" }),
       });
+      // The note on a deleted row is still recoverable via restoreWorkoutAsCopy.
+      if (deletion) {
+        await client.mutation(api.sync.tombstone, { ...deletion, deletedAt: now - 180 });
+      }
       // C's offline note arrives after that pull but predates B's reorder.
       await client.mutation(api.sync.upsertLoggedExercise, {
         record: loggedExercise(now - 300, { notes: "Keep", baseUpdatedAt: base, fieldScope: "content" }),
       });
-      if (scenario === "superseded reorder") {
+      if (reorder) {
         await client.mutation(api.sync.upsertLoggedExercise, {
           record: loggedExercise(now - 100, { orderIndex: 4, baseUpdatedAt: base, fieldScope: "layout" }),
         });
@@ -844,8 +852,8 @@ describe("#480 field-scoped logged exercise uploads", () => {
       });
       const result = await client.mutation(api.sync.upsertLoggedExercise, { record });
       const merged = await storedLoggedExercise(client);
-      expect(merged).toMatchObject({ notes: "Keep", orderIndex: 2 });
-      expect(merged).not.toHaveProperty("priorRowVersions");
+      expect(merged).toMatchObject({ notes: "Keep", orderIndex: 2, deletedAt: deletion ? now - 180 : null });
+      expect(merged).not.toHaveProperty("publishedVersions");
       expect(result.status).toBe("ignored_stale");
       // Another layout can advance the clock again before A retries.
       await client.mutation(api.sync.upsertLoggedExercise, {

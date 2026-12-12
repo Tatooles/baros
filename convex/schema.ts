@@ -143,7 +143,7 @@ export default defineSchema({
     // FieldScope). Absent until a scoped upload is accepted.
     layoutSyncOrder: v.optional(v.number()),
     // Server-only published timestamps still able to outrank the note (#480).
-    priorRowVersions: v.optional(v.array(v.number())),
+    publishedVersions: v.optional(v.array(v.number())),
   })
     .index("by_ownerTokenIdentifier_and_clientId", [
       "ownerTokenIdentifier",

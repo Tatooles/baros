@@ -44,7 +44,7 @@ export type StoredVersion = {
   // A logged exercise's ordering time for its layout fields. Absent until a
   // scoped upload is accepted; until then it is `syncOrder`.
   layoutSyncOrder?: number;
-  priorRowVersions?: number[];
+  publishedVersions?: number[];
 };
 
 export type IncomingVersion = {
@@ -121,21 +121,23 @@ function loggedExerciseFields(fields: Fields, scope: FieldScope, includeNote: bo
 
 // 1.5.1 could pull while a create was pending. It copied the published
 // updatedAt, which can advance independently of either conflict clock.
-const maxPriorVersions = 64;
+const maxPublishedVersions = 64;
 
-export function priorRowVersions(stored: StoredVersion, nextContentOrder: number | undefined) {
-  const content = nextContentOrder ?? stored.syncOrder ?? stored.updatedAt;
-  if (stored.updatedAt <= content) return undefined;
-  const prior = (stored.priorRowVersions ?? []).filter(time => time > content);
-  if (prior.at(-1) !== stored.updatedAt) prior.push(stored.updatedAt);
-  return prior.slice(-maxPriorVersions);
+export function publishedVersions(stored: StoredVersion, patch: { updatedAt: number; syncOrder?: number }) {
+  const content = patch.syncOrder ?? stored.syncOrder ?? effectiveStoredTime(stored);
+  if (patch.updatedAt <= content) return undefined;
+  // Record the new version now. A delete can replace it before the next upload.
+  const versions = new Set(stored.publishedVersions);
+  versions.add(stored.updatedAt);
+  versions.add(patch.updatedAt);
+  return [...versions].filter(time => time > content).slice(-maxPublishedVersions);
 }
 
 function wasPublished(stored: StoredVersion, time: number): boolean {
-  const prior = stored.priorRowVersions ?? [];
+  const versions = stored.publishedVersions ?? [];
   // Once full, older timestamps are ambiguous. Favor the server note.
-  if (prior.length === maxPriorVersions && time <= prior[0]) return true;
-  return sameTime(stored.updatedAt, time) || prior.some(version => sameTime(version, time));
+  if (versions.length === maxPublishedVersions && time <= versions[0]) return true;
+  return sameTime(stored.updatedAt, time) || versions.some(version => sameTime(version, time));
 }
 
 export function mergeUpload(
