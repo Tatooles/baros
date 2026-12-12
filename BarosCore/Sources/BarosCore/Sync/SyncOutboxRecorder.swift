@@ -109,7 +109,7 @@ struct SyncOutboxRecorder {
         now: Date
     ) -> SyncOutboxEntry {
         if let entry = existingEntry {
-            if entry.operation != .delete {
+            if entry.operation != .delete && entry.fieldScope == nil {
                 entry.operation = .create
             }
             entry.refreshPending(now: now)
@@ -134,10 +134,15 @@ struct SyncOutboxRecorder {
         return lhs.createdAt < rhs.createdAt
     }
 
+    /// Records an update. Pass `fieldScope` only when the edit changed that one
+    /// field group of a logged exercise and nothing else; the upload then
+    /// leaves the record's other fields to the server.
     func recordUpdate(
         entityKind: SyncEntityKind,
         entityID: UUID,
         ownerTokenIdentifier: String?,
+        fieldScope: SyncFieldScope? = nil,
+        previousUpdatedAt: Date? = nil,
         context: ModelContext,
         now: Date
     ) throws {
@@ -149,22 +154,30 @@ struct SyncOutboxRecorder {
             ownerTokenIdentifier: ownerTokenIdentifier,
             context: context
         ) {
-            if entry.operation != .delete {
-                entry.operation = entry.operation == .create ? .create : .update
+            if entry.operation == .update {
+                // An entry in flight still carries its earlier edit, so the
+                // scope only widens until the entry completes.
+                entry.fieldScope = SyncFieldScope.merging(entry.fieldScope, fieldScope)
+            } else if entityKind == .loggedExercise, entry.operation == .create, fieldScope != nil {
+                // Older builds could lose the attempt marker or fold unsent edits
+                // into the create. Let the server compare the pre-edit version.
+                entry.operation = .update
+                entry.fieldScope = fieldScope
+                entry.pendingCreateUpdatedAt = previousUpdatedAt?.timeIntervalSince1970
             }
             entry.refreshPending(now: now)
             return
         }
 
-        context.insert(
-            SyncOutboxEntry(
-                entityKind: entityKind,
-                entityID: entityID,
-                operation: .update,
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                now: now
-            )
+        let entry = SyncOutboxEntry(
+            entityKind: entityKind,
+            entityID: entityID,
+            operation: .update,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            now: now
         )
+        entry.fieldScope = fieldScope
+        context.insert(entry)
     }
 
     func recordDelete(

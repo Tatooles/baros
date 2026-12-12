@@ -620,12 +620,15 @@ public struct WorkoutHistoryMutationService {
                     now: now
                 )
                 loggedExercise.notes = exerciseDraft.notes
+                let previous = loggedExercise.updatedAt
                 loggedExercise.stampEdit(now: now)
                 try recordUpdateIfNeeded(
                     entityKind: .loggedExercise,
                     entityID: loggedExercise.id,
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     shouldRecordOwnerlessOutbox: shouldRecordOwnerlessOutbox,
+                    fieldScope: .content,
+                    previousUpdatedAt: previous,
                     context: context,
                     now: now
                 )
@@ -922,12 +925,17 @@ public struct WorkoutHistoryMutationService {
                 didChange = true
             }
             guard didChange, !insertedIDs.contains(loggedExercise.id) else { continue }
+            let previous = loggedExercise.updatedAt
             loggedExercise.stampEdit(now: now)
+            // Order and grouping only, so the upload leaves the note to the
+            // server, which may hold a newer one from another device (#480).
             try recordUpdateIfNeeded(
                 entityKind: .loggedExercise,
                 entityID: loggedExercise.id,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 shouldRecordOwnerlessOutbox: shouldRecordOwnerlessOutbox,
+                fieldScope: .layout,
+                previousUpdatedAt: previous,
                 context: context,
                 now: now
             )
@@ -1119,6 +1127,8 @@ public struct WorkoutHistoryMutationService {
         entityID: UUID,
         ownerTokenIdentifier: String?,
         shouldRecordOwnerlessOutbox: Bool,
+        fieldScope: SyncFieldScope? = nil,
+        previousUpdatedAt: Date? = nil,
         context: ModelContext,
         now: Date
     ) throws {
@@ -1127,6 +1137,8 @@ public struct WorkoutHistoryMutationService {
             entityKind: entityKind,
             entityID: entityID,
             ownerTokenIdentifier: ownerTokenIdentifier,
+            fieldScope: fieldScope,
+            previousUpdatedAt: previousUpdatedAt,
             context: context,
             now: now
         )

@@ -139,6 +139,11 @@ export default defineSchema({
     sourceLoggedExerciseID: v.optional(nullableString),
     supersetGroupID: v.optional(nullableString),
     trackingMethodRaw: v.optional(v.string()),
+    // Conflict-ordering time for orderIndex and supersetGroupID (sync/merge.ts,
+    // FieldScope). Absent until a scoped upload is accepted.
+    layoutSyncOrder: v.optional(v.number()),
+    // Server-only published timestamps still able to outrank the note (#480).
+    publishedVersions: v.optional(v.array(v.number())),
   })
     .index("by_ownerTokenIdentifier_and_clientId", [
       "ownerTokenIdentifier",

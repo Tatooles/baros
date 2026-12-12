@@ -24,8 +24,9 @@ import {
 import {
   cascadedChildVersion,
   decideTombstone,
-  decideUpsert,
-  syncedContentEquals,
+  mergeUpload,
+  publishedVersions,
+  type IncomingVersion,
   type UpsertDecision,
 } from "./sync/merge";
 import { syncError, type SyncErrorCode } from "./sync/errors";
@@ -54,7 +55,10 @@ type NormalizedLoggedExercisePayload = LoggedExercisePayload & {
 };
 
 // updatedAt is the stored version after the call. Current builds use it as
-// the base of their next edit; installed builds ignore it.
+// the base of their next edit; installed builds ignore it. "ignored_stale"
+// means the stored record is not the one sent, so the device pulls it: none
+// of the upload applied, or a scoped upload applied over other fields another
+// device changed.
 type UpsertResult =
   | { status: "inserted"; serverUpdatedAt: number; updatedAt: number }
   | { status: "updated"; serverUpdatedAt: number; updatedAt: number }
@@ -271,8 +275,9 @@ function normalizeLoggedExercisePayload(
 function normalizeLoggedExerciseRecord(
   record: Doc<"loggedExercises">,
 ): NormalizedLoggedExerciseRecord {
+  const { publishedVersions: _versions, ...fields } = record;
   return {
-    ...record,
+    ...fields,
     exerciseSnapshotEquipmentRaw:
       record.exerciseSnapshotEquipmentRaw ?? defaultExerciseSnapshotEquipmentRaw,
     exerciseSnapshotPrimaryMuscleGroupRaw:
@@ -288,6 +293,9 @@ function normalizeLoggedExerciseUpdatePayload(
   record: LoggedExercisePayload,
   existing: Doc<"loggedExercises">,
 ): NormalizedLoggedExercisePayload {
+  // A content edit from an ungrouped device omits the group. Compare
+  // against its actual null so a concurrent grouping triggers a pull.
+  const contentEdit = record.fieldScope === "content" && record.baseUpdatedAt !== undefined;
   return {
     ...record,
     exerciseSnapshotEquipmentRaw:
@@ -304,9 +312,9 @@ function normalizeLoggedExerciseUpdatePayload(
       defaultHasSnapshotMetadata,
     sourceLoggedExerciseID:
       record.sourceLoggedExerciseID ?? existing.sourceLoggedExerciseID ?? null,
-    supersetGroupID: record.supersetGroupID === undefined
+    supersetGroupID: record.supersetGroupID === undefined && !contentEdit
       ? existing.supersetGroupID ?? null
-      : record.supersetGroupID,
+      : record.supersetGroupID ?? null,
   };
 }
 
@@ -570,12 +578,7 @@ const expirableAccountDeletionPhases = ["started", "deleting", undefined] as con
 // engine handles them all. See sync/merge.ts for the rule itself.
 export type SyncTableName = AccountDeletionTable;
 type SyncDoc = Doc<SyncTableName>;
-type SyncPayload = {
-  clientId: string;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-};
+type SyncPayload = IncomingVersion & { clientId: string; createdAt: number };
 
 type ParentState =
   | { kind: "live" }
@@ -585,8 +588,8 @@ type ParentState =
 type UpsertPlan<TRecord extends SyncPayload> = {
   table: SyncTableName;
   record: TRecord;
-  insertFields: (record: TRecord) => Record<string, unknown>;
-  updateFields: (record: TRecord, existing: SyncDoc) => Record<string, unknown>;
+  insertFields: (record: TRecord) => TRecord;
+  updateFields: (record: TRecord, existing: SyncDoc) => TRecord;
   // Only asked when the upload would keep the record live.
   parentState?: () => Promise<ParentState>;
 };
@@ -620,13 +623,6 @@ export async function findSyncedRecord(
     .unique();
 }
 
-function sameSyncedFields(existing: SyncDoc, fields: Record<string, unknown>): boolean {
-  const stored = existing as unknown as Record<string, unknown>;
-  return Object.entries(fields).every(
-    ([key, value]) => key === "updatedAt" || syncedContentEquals(stored[key] ?? null, value ?? null),
-  );
-}
-
 function keepsUploadLive(decision: UpsertDecision): boolean {
   return (
     (decision.action === "insert" && decision.deletedAt === null) ||
@@ -639,10 +635,7 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
   ownerTokenIdentifier: string,
   plan: UpsertPlan<TRecord>,
 ): Promise<UpsertResult> {
-  const { table } = plan;
-  // The base names the version an edit started from; it is not stored.
-  const { baseUpdatedAt, ...upload } = plan.record as TRecord & { baseUpdatedAt?: number | null };
-  const record = upload as TRecord;
+  const { table, record } = plan;
   const existing = await findSyncedRecord(ctx, table, ownerTokenIdentifier, record.clientId);
   const keepsRecordLive =
     record.deletedAt === null && (existing === null || existing.deletedAt === null);
@@ -650,11 +643,9 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
     keepsRecordLive && plan.parentState !== undefined
       ? await plan.parentState()
       : { kind: "live" };
-  const fields =
-    existing === null ? plan.insertFields(record) : plan.updateFields(record, existing);
-  const decision = decideUpsert(existing, { ...record, baseUpdatedAt }, {
+  const upload = existing === null ? plan.insertFields(record) : plan.updateFields(record, existing);
+  const { fields, decision } = mergeUpload(existing, upload, {
     nowSeconds: Date.now() / 1000,
-    sameContent: existing !== null && sameSyncedFields(existing, fields),
     parentDeletedAt: parent.kind === "deleted" ? parent.deletedAt : null,
   });
   if (parent.kind === "missing" && keepsUploadLive(decision)) {
@@ -710,6 +701,8 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
         deletedAt: decision.deletedAt,
         serverUpdatedAt,
         ...(decision.syncOrder === undefined ? {} : { syncOrder: decision.syncOrder }),
+        ...(decision.layoutSyncOrder === undefined ? {} : { layoutSyncOrder: decision.layoutSyncOrder }),
+        ...(table === "loggedExercises" ? { publishedVersions: publishedVersions(existing!, decision) } : {}),
       });
       if (decision.deletedAt !== null) {
         // Also on a row that was already deleted: children an older server

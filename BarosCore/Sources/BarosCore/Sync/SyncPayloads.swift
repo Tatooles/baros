@@ -75,6 +75,10 @@ public struct LoggedExerciseSyncPayload: Codable, Equatable, Sendable {
     /// The server version this edit started from (`syncBaseUpdatedAt`), or
     /// nil for a record never synced. Always sent, as null when nil.
     public var baseUpdatedAt: Double? = nil
+    /// The one field group this update changed (`SyncFieldScope`), sent only
+    /// when set. Nil sends the whole record.
+    public var fieldScope: String? = nil
+    public var pendingCreateUpdatedAt: Double? = nil
 }
 
 public struct LoggedSetSyncPayload: Codable, Equatable, Sendable {
@@ -176,7 +180,10 @@ enum SyncPayloadMapper {
         )
     }
 
-    static func loggedExercisePayload(from loggedExercise: LoggedExercise) -> LoggedExerciseSyncPayload {
+    static func loggedExercisePayload(
+        from loggedExercise: LoggedExercise,
+        entry: SyncOutboxEntry? = nil
+    ) -> LoggedExerciseSyncPayload {
         LoggedExerciseSyncPayload(
             clientId: loggedExercise.id.uuidString.lowercased(),
             createdAt: loggedExercise.createdAt.timeIntervalSince1970,
@@ -195,7 +202,9 @@ enum SyncPayloadMapper {
             supersetGroupID: loggedExercise.supersetGroupID?.uuidString.lowercased(),
             sendsSupersetGroupID: loggedExercise.supersetGroupID != nil || loggedExercise.hasLocalSupersetChange,
             trackingMethodRaw: loggedExercise.trackingMethodRaw,
-            baseUpdatedAt: loggedExercise.syncBaseUpdatedAt
+            baseUpdatedAt: loggedExercise.syncBaseUpdatedAt,
+            fieldScope: entry?.fieldScope?.rawValue,
+            pendingCreateUpdatedAt: entry?.pendingCreateUpdatedAt
         )
     }
 

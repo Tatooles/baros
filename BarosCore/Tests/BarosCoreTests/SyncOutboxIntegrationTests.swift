@@ -1124,7 +1124,9 @@ final class SyncOutboxIntegrationTests: XCTestCase {
         XCTAssertEqual(session.updatedAt, editTime)
         XCTAssertEqual(entries.count, 4)
         assertEntry(entries, kind: .workoutSession, id: session.id, operation: .create)
-        assertEntry(entries, kind: .loggedExercise, id: loggedExercise.id, operation: .create)
+        // The scoped upsert inserts the full exercise if the server lacks it.
+        assertEntry(entries, kind: .loggedExercise, id: loggedExercise.id, operation: .update)
+        XCTAssertEqual(entries.first { $0.entityID == loggedExercise.id }?.fieldScope, .content)
         for set in loggedExercise.sortedSets {
             assertEntry(entries, kind: .loggedSet, id: set.id, operation: .create)
         }
