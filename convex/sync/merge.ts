@@ -18,13 +18,8 @@
 //    ends up above the discarded one. Installed builds adopt a pulled record
 //    only when its `updatedAt` is greater than their own, so they then adopt
 //    the server's choice instead of keeping theirs forever.
-// 4. A current build can scope a logged exercise's upload to one field group
-//    (`FieldScope`): its layout (order and superset) or its content
-//    (everything else). A scoped upload is ordered against that group's own
-//    time and writes only that group, so a reorder from an offline device
-//    cannot replace another device's newer note, and a note edit cannot
-//    replace a newer reorder (#480). Uploads without a scope still carry the
-//    whole record, as installed builds send it.
+// 4. Logged exercises order layout and content separately. A whole-record
+//    edit must beat both clocks and advances both (#480).
 
 // Smallest step that keeps a stored version strictly above the one it beat.
 export const versionStepSeconds = 0.001;
@@ -127,17 +122,19 @@ export function publishedVersions(stored: StoredVersion, patch: { updatedAt: num
   const content = patch.syncOrder ?? stored.syncOrder ?? effectiveStoredTime(stored);
   if (patch.updatedAt <= content) return undefined;
   // Record the new version now. A delete can replace it before the next upload.
-  const versions = new Set(stored.publishedVersions);
-  versions.add(stored.updatedAt);
-  versions.add(patch.updatedAt);
+  const versions = new Set([...(stored.publishedVersions ?? []), stored.updatedAt, patch.updatedAt]);
   return [...versions].filter(time => time > content).slice(-maxPublishedVersions);
 }
 
-function wasPublished(stored: StoredVersion, time: number): boolean {
+// History in 1.5.1 could edit only notes. A reorder can carry an unsent
+// note at its original time, unless that timestamp could be from a pull.
+function pendingNoteTime(stored: StoredVersion, incoming: IncomingVersion, content: number) {
+  const time = incoming.pendingCreateUpdatedAt;
+  if (time === undefined || !(time > content + sameTimeToleranceSeconds && time < incoming.updatedAt)) return;
   const versions = stored.publishedVersions ?? [];
-  // Once full, older timestamps are ambiguous. Favor the server note.
-  if (versions.length === maxPublishedVersions && time <= versions[0]) return true;
-  return sameTime(stored.updatedAt, time) || versions.some(version => sameTime(version, time));
+  if (versions.length === maxPublishedVersions && time <= versions[0]) return;
+  if (sameTime(stored.updatedAt, time) || versions.some(version => sameTime(version, time))) return;
+  return time;
 }
 
 export function mergeUpload(
@@ -155,48 +152,38 @@ export function mergeUpload(
   }
 
   const content = storedSyncOrder(stored, context.nowSeconds);
-  const orders = { content, layout: stored.layoutSyncOrder ?? content };
-  // History in 1.5.1 could edit only notes. Replay a pending note at its
-  // own time, unless that time could have come from a pull.
-  const pendingNoteWins = scope === "layout" && pendingCreateUpdatedAt !== undefined &&
-    pendingCreateUpdatedAt > content + sameTimeToleranceSeconds && pendingCreateUpdatedAt < incoming.updatedAt &&
-    !wasPublished(stored, pendingCreateUpdatedAt);
+  const layout = stored.layoutSyncOrder ?? content;
+  const order = scope ? { content, layout }[scope] : Math.max(content, layout);
+  const noteTime = scope === "layout" ? pendingNoteTime(stored, incoming, content) : undefined;
   const { written, preserved } = scope
-    ? loggedExerciseFields(fields, scope, pendingNoteWins)
+    ? loggedExerciseFields(fields, scope, noteTime !== undefined)
     : { written: fields, preserved: {} };
-  // Whole records must beat both groups and advance both clocks.
-  const order = scope ? orders[scope] : Math.max(orders.content, orders.layout);
-  // A matching edit can still advance its group when the other group set updatedAt.
+
+  // Even matching fields can advance one clock at the other group's timestamp.
   const advancesScope = scope !== undefined && incoming.updatedAt > order;
   const decision = decideUpsert({ ...stored, syncOrder: order }, incoming, {
     ...context,
     sameContent: !advancesScope && sameSyncedFields(stored, written),
   });
-  if (decision.action !== "patch" || decision.syncOrder === undefined) {
-    if (!pendingNoteWins) return { fields: written, decision };
-    // Even a losing reorder can carry the winning note. Pull the kept layout.
-    return {
-      fields: { notes: fields.notes },
-      decision: {
-        action: "patch", takeIncomingFields: true, accepted: false,
-        updatedAt: Math.max(stored.updatedAt, incoming.updatedAt) + versionStepSeconds,
-        deletedAt: decision.action === "patch" ? decision.deletedAt : stored.deletedAt,
-        syncOrder: pendingCreateUpdatedAt, layoutSyncOrder: orders.layout,
-      },
-    };
-  }
+  const patch = decision.action === "patch" ? decision : undefined;
+  const won = patch?.syncOrder !== undefined;
+  if (!won && noteTime === undefined) return { fields: written, decision };
 
-  // Pin the untouched clock, even on the first scoped edit.
-  const nextOrder = decision.syncOrder;
-  const noteOrder = pendingNoteWins ? pendingCreateUpdatedAt : orders.content;
-  decision.syncOrder = scope === "layout" ? noteOrder : nextOrder;
-  decision.layoutSyncOrder = scope === "content" ? orders.layout : nextOrder;
-  if (!sameSyncedFields(stored, preserved)) {
-    // The device needs to pull the merged row, which must outrank its upload.
-    decision.accepted = false;
-    decision.updatedAt = Math.max(decision.updatedAt, incoming.updatedAt + versionStepSeconds);
-  }
-  return { fields: written, decision };
+  // A losing reorder can still carry a winning note. If the device lacks
+  // any part of the result, make the merged row newer so it gets pulled.
+  const matches = won && sameSyncedFields(stored, preserved);
+  return {
+    fields: won ? written : { notes: fields.notes },
+    decision: {
+      action: "patch",
+      takeIncomingFields: true,
+      accepted: matches && patch.accepted,
+      updatedAt: matches ? patch.updatedAt : Math.max(stored.updatedAt, incoming.updatedAt) + versionStepSeconds,
+      deletedAt: patch ? patch.deletedAt : stored.deletedAt,
+      syncOrder: scope === "layout" ? noteTime ?? content : patch?.syncOrder,
+      layoutSyncOrder: scope === "content" ? layout : patch?.syncOrder ?? layout,
+    },
+  };
 }
 
 // The ordering time an accepted upload gives the row: its own, and never

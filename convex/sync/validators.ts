@@ -83,10 +83,7 @@ export const loggedExercisePayloadValidator = v.object({
   supersetGroupID: v.optional(nullableString),
   // Omitted by builds from before timed exercises; the stored value is kept.
   trackingMethodRaw: v.optional(v.string()),
-  // Current builds only: the one field group this upload changes
-  // (sync/merge.ts, FieldScope). Omitted, the upload carries the whole
-  // record. Not stored. Keep accepting it while any build that sends it is
-  // supported, including across a rollback (README "Production deploys").
+  // Omitted for whole-record uploads, including installed builds.
   fieldScope: v.optional(v.union(v.literal("layout"), v.literal("content"))),
   // Timestamp before the first scoped edit of an unacknowledged create.
   pendingCreateUpdatedAt: v.optional(v.number()),

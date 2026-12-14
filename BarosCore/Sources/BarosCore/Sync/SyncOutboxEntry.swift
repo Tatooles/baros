@@ -1,6 +1,11 @@
 import Foundation
 import SwiftData
 
+/// A nil scope sends the entire record, including updates from older builds.
+enum SyncFieldScope: String {
+    case layout, content
+}
+
 @Model
 public final class SyncOutboxEntry: Identifiable {
     @Attribute(.unique) public var id: UUID
@@ -23,10 +28,8 @@ public final class SyncOutboxEntry: Identifiable {
     var nextAttemptAt: Date?
     /// The server's error code for the last rejection, or nil when uncoded.
     var lastRejectionCode: String?
-    /// For an update, the one field group it changed (`SyncFieldScope`), or nil
-    /// when it sends the whole record. Nil on entries saved before the field.
-    var fieldScopeRaw: String?
-    /// The local version before a scoped edit of a still-pending create.
+    private var fieldScopeRaw: String?
+    /// A pending create on 1.5.1 could include a note edited before this reorder.
     var pendingCreateUpdatedAt: Double?
 
     init(
@@ -85,13 +88,9 @@ public final class SyncOutboxEntry: Identifiable {
         set { operationRaw = newValue?.rawValue ?? "" }
     }
 
-    /// The field group the upload is scoped to. Only an update has one.
     var fieldScope: SyncFieldScope? {
         get { operation == .update ? fieldScopeRaw.flatMap(SyncFieldScope.init(rawValue:)) : nil }
-        set {
-            fieldScopeRaw = newValue?.rawValue
-            if newValue == nil { pendingCreateUpdatedAt = nil }
-        }
+        set { fieldScopeRaw = newValue?.rawValue }
     }
 
     public var status: SyncOutboxStatus? {

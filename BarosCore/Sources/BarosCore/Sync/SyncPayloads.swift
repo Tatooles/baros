@@ -75,8 +75,6 @@ public struct LoggedExerciseSyncPayload: Codable, Equatable, Sendable {
     /// The server version this edit started from (`syncBaseUpdatedAt`), or
     /// nil for a record never synced. Always sent, as null when nil.
     public var baseUpdatedAt: Double? = nil
-    /// The one field group this update changed (`SyncFieldScope`), sent only
-    /// when set. Nil sends the whole record.
     public var fieldScope: String? = nil
     public var pendingCreateUpdatedAt: Double? = nil
 }
