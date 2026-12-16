@@ -5,7 +5,6 @@ enum WorkoutHistoryMutationError: LocalizedError, Equatable {
     case cannotEditWorkout
     case ownerMismatch
     case ownerlessBootstrapBlocked
-    case invalidDuration
     case invalidWorkoutDate
     case missingLoggedExercise
     case missingLoggedSet
@@ -20,8 +19,6 @@ enum WorkoutHistoryMutationError: LocalizedError, Equatable {
             return "This workout belongs to a different signed-in account."
         case .ownerlessBootstrapBlocked:
             return "This workout cannot be safely claimed for the current account."
-        case .invalidDuration:
-            return "Enter a valid duration in minutes."
         case .invalidWorkoutDate:
             return "Choose today or an earlier date."
         case .missingLoggedExercise:
@@ -200,6 +197,32 @@ public struct CompletedWorkoutEditDraft {
         )
     }
 
+    // MARK: - Sets
+
+    /// Adds a blank row after an exercise's last set and returns the row's id.
+    /// The row continues the kind of the row above it, as in an active workout.
+    @discardableResult
+    public mutating func addSet(toExercise exerciseID: UUID) -> UUID? {
+        guard let index = exercises.firstIndex(where: { $0.id == exerciseID }) else { return nil }
+        let row = CompletedWorkoutEditSetDraft(kind: exercises[index].visibleSets.last?.kind ?? .working)
+        exercises[index].sets.append(row)
+        return row.id
+    }
+
+    /// Removes a set row. A row added in this edit leaves the draft; a saved set
+    /// stays, marked removed, so saving deletes it.
+    public mutating func removeSet(_ id: UUID) {
+        for exerciseIndex in exercises.indices {
+            guard let setIndex = exercises[exerciseIndex].sets.firstIndex(where: { $0.id == id }) else { continue }
+            if exercises[exerciseIndex].sets[setIndex].isNew {
+                exercises[exerciseIndex].sets.remove(at: setIndex)
+            } else {
+                exercises[exerciseIndex].sets[setIndex].isRemoved = true
+            }
+            return
+        }
+    }
+
     /// The set kinds of the exercise's last performance before this workout,
     /// or a single working set when there is none.
     func initialSetKinds(
@@ -269,29 +292,6 @@ public struct CompletedWorkoutEditDraft {
     }
 }
 
-enum CompletedWorkoutDurationInput {
-    static func minutesText(for durationSeconds: Int) -> String {
-        String(max(0, durationSeconds) / 60)
-    }
-
-    static func durationSeconds(
-        from minutesText: String,
-        initialMinutesText: String,
-        initialDurationSeconds: Int
-    ) throws -> Int {
-        let normalizedText = minutesText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard normalizedText != initialMinutesText else {
-            return max(0, initialDurationSeconds)
-        }
-
-        guard let minutes = Int(normalizedText), minutes >= 0, minutes <= Int.max / 60 else {
-            throw WorkoutHistoryMutationError.invalidDuration
-        }
-
-        return minutes * 60
-    }
-}
-
 public struct CompletedWorkoutEditExerciseDraft: Identifiable {
     public let id: UUID
     public let exerciseSnapshotName: String
@@ -330,7 +330,7 @@ public struct CompletedWorkoutEditExerciseDraft: Identifiable {
         muscleGroup = exercise.primaryMuscleGroup
         notes = ""
         originalNotes = ""
-        sets = setKinds.enumerated().map { CompletedWorkoutEditSetDraft(orderIndex: $0.offset, kind: $0.element) }
+        sets = setKinds.map { CompletedWorkoutEditSetDraft(kind: $0) }
         self.supersetGroupID = supersetGroupID
         addedExercise = exercise
     }
@@ -338,13 +338,14 @@ public struct CompletedWorkoutEditExerciseDraft: Identifiable {
     /// Added in this edit and not yet saved.
     public var isNew: Bool { addedExercise != nil }
 
-    var visibleSets: [CompletedWorkoutEditSetDraft] { sets.filter { !$0.isRemoved } }
+    /// The rows the edit shows, in order: every row but removed saved sets.
+    public var visibleSets: [CompletedWorkoutEditSetDraft] { sets.filter { !$0.isRemoved } }
 
     /// Whether the saved exercise still has the note and sets this draft opened with.
     fileprivate func matchesSaved(_ exercise: LoggedExercise) -> Bool {
         let savedSets = exercise.sortedSets
         return exercise.notes == originalNotes
-            && savedSets.map(\.id) == sets.compactMap(\.id)
+            && savedSets.map(\.id) == sets.compactMap(\.savedID)
             && zip(sets, savedSets).allSatisfy { $0.matchesSaved($1) }
     }
 
@@ -353,8 +354,8 @@ public struct CompletedWorkoutEditExerciseDraft: Identifiable {
         merged.notes = try mergedHistoryValue(original: originalNotes, edited: notes, saved: exercise.notes)
         let savedSets = Dictionary(uniqueKeysWithValues: exercise.sortedSets.map { ($0.id, $0) })
         merged.sets = try sets.map { set in
-            guard let id = set.id else { return set }
-            guard let saved = savedSets[id] else { throw WorkoutHistoryMutationError.missingLoggedSet }
+            guard let savedID = set.savedID else { return set }
+            guard let saved = savedSets[savedID] else { throw WorkoutHistoryMutationError.missingLoggedSet }
             return try set.mergingSavedChanges(from: saved)
         }
         return merged
@@ -375,8 +376,11 @@ extension CompletedWorkoutEditExerciseDraft: ReorderListExercise {
 }
 
 public struct CompletedWorkoutEditSetDraft: Identifiable {
-    public let id: UUID?
-    public var orderIndex: Int
+    /// The row, stable while the edit is open, so focus and typed text stay with
+    /// it when a row above it goes. It is never saved.
+    public let id = UUID()
+    /// The saved set this row edits; nil for a row added in this edit.
+    let savedID: UUID?
     public var weight: Double?
     public var reps: Int?
     public var durationSeconds: Int?
@@ -385,12 +389,12 @@ public struct CompletedWorkoutEditSetDraft: Identifiable {
     public var isCompleted: Bool
     var completedAt: Date?
     var notes: String
-    public var isRemoved: Bool
+    /// A saved set this edit removes. Saving deletes it.
+    public internal(set) var isRemoved: Bool
     private let originalValues: CompletedWorkoutEditSetValues?
 
     init(set: LoggedSet) {
-        id = set.id
-        orderIndex = set.orderIndex
+        savedID = set.id
         weight = WorkoutNumericInputPolicy.validatedWeight(set.weight)
         reps = WorkoutNumericInputPolicy.validatedReps(set.reps)
         durationSeconds = WorkoutNumericInputPolicy.validatedDuration(set.durationSeconds)
@@ -403,8 +407,9 @@ public struct CompletedWorkoutEditSetDraft: Identifiable {
         originalValues = CompletedWorkoutEditSetValues(set: set)
     }
 
-    public init(
-        orderIndex: Int,
+    /// A row added in this edit. The app adds one through
+    /// `CompletedWorkoutEditDraft.addSet(toExercise:)`; tests may fill it here.
+    init(
         weight: Double? = nil,
         reps: Int? = nil,
         durationSeconds: Int? = nil,
@@ -412,11 +417,9 @@ public struct CompletedWorkoutEditSetDraft: Identifiable {
         kind: SetKind = .working,
         isCompleted: Bool = false,
         completedAt: Date? = nil,
-        notes: String = "",
-        isRemoved: Bool = false
+        notes: String = ""
     ) {
-        id = nil
-        self.orderIndex = orderIndex
+        savedID = nil
         self.weight = weight
         self.reps = reps
         self.durationSeconds = durationSeconds
@@ -425,9 +428,12 @@ public struct CompletedWorkoutEditSetDraft: Identifiable {
         self.isCompleted = isCompleted
         self.completedAt = completedAt
         self.notes = notes
-        self.isRemoved = isRemoved
+        isRemoved = false
         originalValues = nil
     }
+
+    /// Added in this edit and not yet saved.
+    var isNew: Bool { savedID == nil }
 
     var hasLoggedValues: Bool {
         isCompleted || weight != nil || reps != nil || durationSeconds != nil || rpe != nil
@@ -641,8 +647,8 @@ public struct WorkoutHistoryMutationService {
 
             for rawSetDraft in exerciseDraft.sets {
                 let setDraft = normalizedNumericValues(in: rawSetDraft)
-                guard let setID = setDraft.id else { continue }
-                guard let set = visibleSetsByID[setID] else {
+                guard let savedID = setDraft.savedID else { continue }
+                guard let set = visibleSetsByID[savedID] else {
                     throw WorkoutHistoryMutationError.missingLoggedSet
                 }
 
@@ -705,7 +711,7 @@ public struct WorkoutHistoryMutationService {
 
             let newSetDrafts = exerciseDraft.sets
                 .map(normalizedNumericValues(in:))
-                .filter { $0.id == nil && !$0.isRemoved && !isEmptyNewSet($0) }
+                .filter { $0.isNew && !$0.isRemoved && !isEmptyNewSet($0) }
             for setDraft in newSetDrafts {
                 try claimOwnerlessWorkoutGraphIfNeeded(
                     session,
@@ -827,10 +833,8 @@ public struct WorkoutHistoryMutationService {
                 throw WorkoutHistoryMutationError.missingLoggedExercise
             }
             let setsByID = Dictionary(uniqueKeysWithValues: loggedExercise.sortedSets.map { ($0.id, $0) })
-            for setDraft in exerciseDraft.sets where setDraft.id != nil {
-                guard let setID = setDraft.id, setsByID[setID] != nil else {
-                    throw WorkoutHistoryMutationError.missingLoggedSet
-                }
+            for savedID in exerciseDraft.sets.compactMap(\.savedID) where setsByID[savedID] == nil {
+                throw WorkoutHistoryMutationError.missingLoggedSet
             }
         }
     }
