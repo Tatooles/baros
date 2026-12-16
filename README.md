@@ -6,11 +6,10 @@ Native SwiftUI workout tracker for iPhone with a SwiftData-backed offline workou
 
 - Xcode 26+
 - iOS Simulator runtime
-- XcodeGen
 
 ## Commands
 
-- Generate project: `xcodegen generate`
+- Open `Baros.xcodeproj`. It is the committed source of truth: folders sync into their targets, so new files need no project edit, and build settings live in `Config/*.xcconfig`.
 - Check what the branch changed before pushing: `scripts/check-changed.sh` (runs the matching CI checks, builds the app and test targets, and checks test hygiene)
 - Run logic tests (macOS, no simulator): `swift test --package-path BarosCore`
 - Build simulator app: `xcodebuild build -project Baros.xcodeproj -scheme Baros -destination generic/platform=iOS\ Simulator -derivedDataPath /private/tmp/codex-ios-app-derived-data`

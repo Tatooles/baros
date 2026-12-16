@@ -16,9 +16,10 @@ on:
       - "Baros.xcodeproj/**"
       - "LiftingLog.xcodeproj/**"
       - "ci_scripts/**"
+      - "Config/**"
+      - "scripts/xcode/**"
       - "convex/auth.config.ts"
       - "convex/syncSim/merge-vectors.json"
-      - "project.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -82,9 +83,10 @@ jobs:
             'Baros.xcodeproj/**' \
             'LiftingLog.xcodeproj/**' \
             'ci_scripts/**' \
+            'Config/**' \
+            'scripts/xcode/**' \
             convex/auth.config.ts \
-            convex/syncSim/merge-vectors.json \
-            project.yml; then
+            convex/syncSim/merge-vectors.json; then
             echo "changed=false" >> "${GITHUB_OUTPUT}"
           else
             echo "changed=true" >> "${GITHUB_OUTPUT}"

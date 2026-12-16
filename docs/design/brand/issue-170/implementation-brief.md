@@ -127,7 +127,7 @@ the problem.
 
 ## Engineering verification
 
-- Run `xcodegen generate` and inspect the resulting project diff.
+- Inspect the `Baros.xcodeproj` diff; synchronized folders mean new files should need no project change.
 - Run focused tests for any behavior-adjacent seam changed by the Workout Notes
   wrapper removal.
 - Run the full relevant test suite once the implementation is stable.

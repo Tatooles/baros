@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Release
 
-Takes the version in `project.yml` (`MARKETING_VERSION`) from merged work to **Pending Developer Release** in App Store Connect, releases it, and records the release.
+Takes the version in `Config/Base.xcconfig` (`MARKETING_VERSION`) from merged work to **Pending Developer Release** in App Store Connect, releases it, and records the release.
 
 `/release` ships from the newest `main`. `/release build <n>` ships the code of App Store Connect build `<n>` instead, so a release never has to wait for `main` to settle. `/release <x.y.z>` ships a patch to the live release; see [Patch releases](#patch-releases).
 
@@ -25,7 +25,7 @@ Credentials live outside the repo in `~/.appstoreconnect/release.env` (Team key,
 
 ## 0. Locate the release
 
-`git fetch --tags origin`, then `node scripts/asc.mjs versions`. The **release version** is the patch version Kevin named, else the one it reports as active — the newest App Store version whose `"<version> release"` milestone is still open (step 13 closes it last) — or, when none is, `MARKETING_VERSION`. `project.yml` moves to the next version at step 9, before the release is recorded, so it identifies the release only when nothing is in flight. Then `node scripts/asc.mjs status <version>` and resume at:
+`git fetch --tags origin`, then `node scripts/asc.mjs versions`. The **release version** is the patch version Kevin named, else the one it reports as active — the newest App Store version whose `"<version> release"` milestone is still open (step 13 closes it last) — or, when none is, `MARKETING_VERSION`. `Config/Base.xcconfig` moves to the next version at step 9, before the release is recorded, so it identifies the release only when nothing is in flight. Then `node scripts/asc.mjs status <version>` and resume at:
 
 - no version, `PREPARE_FOR_SUBMISSION`, or `DEVELOPER_REJECTED` → the first Phase A step whose **Done when** fails
 - `WAITING_FOR_REVIEW` / `IN_REVIEW` → step 8
