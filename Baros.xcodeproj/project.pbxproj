@@ -242,6 +242,7 @@
 		1618E93838C0B4F83088CAA9 /* AppReleaseCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppReleaseCatalogTests.swift; sourceTree = "<group>"; };
 		16F6F8F4E46996A4ABF63257 /* WorkoutLiveActivityReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityReconciler.swift; sourceTree = "<group>"; };
 		197F6CD864E1DF3849FA237A /* AppUpdatePromptUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdatePromptUITests.swift; sourceTree = "<group>"; };
+		1A5E05E940A028AD29657FE9 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		1AEA2B26EBE53436823E64B9 /* WatchHealthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHealthSession.swift; sourceTree = "<group>"; };
 		1BA26BCEE247C3F186E88695 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 		1E183433B1845E81797DCE67 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
@@ -286,6 +287,7 @@
 		67C80BB2981D35612E94B2A9 /* WatchDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchDiagnostics.swift; sourceTree = "<group>"; };
 		681B3BF8E6FAF5257948AB56 /* SignedOutReminderBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignedOutReminderBanner.swift; sourceTree = "<group>"; };
 		687AB83ACC71D0998A73B02E /* WatchWorkoutLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutLink.swift; sourceTree = "<group>"; };
+		6A67C829C9EB5750431AAD20 /* BarosTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BarosTests.xcconfig; sourceTree = "<group>"; };
 		6BD656B1F611BE5925B97EB6 /* HomePastWorkoutReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePastWorkoutReviewView.swift; sourceTree = "<group>"; };
 		6D7B79172B44C55D901423D8 /* BarosWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BarosWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7393C373A9C49F7A8182E8DF /* AccountDisplayStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDisplayStateTests.swift; sourceTree = "<group>"; };
@@ -293,6 +295,7 @@
 		776F226A3F2002E996B67500 /* RestTimerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerViews.swift; sourceTree = "<group>"; };
 		77C81F6C244C57FE15E43482 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		78C1E552B94BD12C68370E57 /* SwipeToDeleteRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipeToDeleteRow.swift; sourceTree = "<group>"; };
+		7900319395AE77E56BF4DA6B /* BarosLiveActivity.Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BarosLiveActivity.Release.xcconfig; sourceTree = "<group>"; };
 		79FA5C8C1F6F31C9F0396F9E /* AppleHealthSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleHealthSettingsSection.swift; sourceTree = "<group>"; };
 		7B558C5A03C499024D523024 /* ExerciseEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseEditorView.swift; sourceTree = "<group>"; };
 		7BA5DB2C885EBBD3A16C1654 /* ExerciseHistoryRecordsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseHistoryRecordsUITests.swift; sourceTree = "<group>"; };
@@ -309,6 +312,7 @@
 		8A0F85EAEFED85356D177792 /* ExerciseHistoryNoteBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseHistoryNoteBlock.swift; sourceTree = "<group>"; };
 		8C47B6DD51B01ED88DCD3D3D /* WorkoutLiveActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityTests.swift; sourceTree = "<group>"; };
 		8D430BBF983AB4BC6FEB5BC9 /* BarosUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarosUITests.swift; sourceTree = "<group>"; };
+		8FF48E0590CCA82EAAE6EB8D /* Baros.Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Baros.Release.xcconfig; sourceTree = "<group>"; };
 		90D907611E27DB8DDD799149 /* MuscleFigureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuscleFigureView.swift; sourceTree = "<group>"; };
 		95813DD67E0E433F16D1D571 /* WorkoutLiveActivityIntegrationModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityIntegrationModifier.swift; sourceTree = "<group>"; };
 		9701DA7D337CD8891D0008B2 /* WhatsNewVersion1_2View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_2View.swift; sourceTree = "<group>"; };
@@ -318,6 +322,7 @@
 		A0B7EEE0CEBDB12A42E92F89 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A422AEA968D8813BD7F386AE /* AppNavigationState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNavigationState.swift; sourceTree = "<group>"; };
 		A481DCD2347F8D569EC60716 /* WatchWorkoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutView.swift; sourceTree = "<group>"; };
+		A62A2106261B08FD20A1CBDF /* BarosWatch.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BarosWatch.xcconfig; sourceTree = "<group>"; };
 		A818C833AC1D3BA4E797C7CD /* WorkoutHistoryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryRow.swift; sourceTree = "<group>"; };
 		A81CCBA2B96D9D02F9A9F97D /* TimedExerciseUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimedExerciseUITests.swift; sourceTree = "<group>"; };
 		A82450D0B1348AED3BE0B547 /* WorkoutLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityWidget.swift; sourceTree = "<group>"; };
@@ -326,6 +331,7 @@
 		ADE43D12EEFC655B28461D90 /* BodyFigure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyFigure.swift; sourceTree = "<group>"; };
 		AFBD25DE5CB77392FBA366D5 /* LaunchExperienceFeatureRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchExperienceFeatureRow.swift; sourceTree = "<group>"; };
 		B041CA64EA8B55F27B7A7950 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B227AD5E93295D24081A24EE /* BarosLiveActivity.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BarosLiveActivity.xcconfig; sourceTree = "<group>"; };
 		B2587D5EEC35D1F502DC01B4 /* ExerciseQuickHistorySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseQuickHistorySheet.swift; sourceTree = "<group>"; };
 		B6795620478217A9EB5FD5B3 /* AddExerciseSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddExerciseSheet.swift; sourceTree = "<group>"; };
 		B718A68C7A96E4B9318B7C53 /* RestTimerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerTests.swift; sourceTree = "<group>"; };
@@ -338,7 +344,10 @@
 		BEBF45506B4DCDC606830E81 /* AppUpdatePrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdatePrompt.swift; sourceTree = "<group>"; };
 		BF2386D026311F4720EF90CE /* WorkoutHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHeaderView.swift; sourceTree = "<group>"; };
 		BFC3EE9597A8BD9057976931 /* ReorderExerciseRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReorderExerciseRow.swift; sourceTree = "<group>"; };
+		C1938C08170DEF730BA85F8F /* Base.Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.Release.xcconfig; sourceTree = "<group>"; };
 		C2C8BD39E5D0646802D76DFA /* ReorderSwipeToRemove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReorderSwipeToRemove.swift; sourceTree = "<group>"; };
+		C32F4F4B6FF2073BDBE9103A /* Base.Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.Debug.xcconfig; sourceTree = "<group>"; };
+		C5B984DE9C1C927362DC5D09 /* Baros.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Baros.xcconfig; sourceTree = "<group>"; };
 		C5C5359815DACFAE48D37B5B /* BodyFigureArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyFigureArtwork.swift; sourceTree = "<group>"; };
 		C712C286971BE7C1978A666F /* ExercisePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExercisePickerView.swift; sourceTree = "<group>"; };
 		C73CDBC33A46B6B1171799D1 /* PrivacyDataSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyDataSection.swift; sourceTree = "<group>"; };
@@ -352,6 +361,7 @@
 		D531081F595D8867EA34D882 /* WorkoutLiveActivityCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityCoordinator.swift; sourceTree = "<group>"; };
 		D6076A894B94E6680C16125F /* HomeYearRingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeYearRingView.swift; sourceTree = "<group>"; };
 		D6BD2ACCC1481D31808F5C38 /* DeveloperDiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperDiagnosticsView.swift; sourceTree = "<group>"; };
+		D6D4F0B585FE857402138319 /* Baros.Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Baros.Debug.xcconfig; sourceTree = "<group>"; };
 		D80A5E794B9F11690E9AE977 /* ActiveWorkoutAccessoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveWorkoutAccessoryView.swift; sourceTree = "<group>"; };
 		D98BD4C40E1C5B8977BF9AC5 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D9A749A4674CD381222EFD74 /* BarosApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarosApp.swift; sourceTree = "<group>"; };
@@ -363,16 +373,20 @@
 		DD2BF38D6F76C8271E2051F5 /* SurfaceCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceCard.swift; sourceTree = "<group>"; };
 		DD6E1503832B8DA7DF9BC9D0 /* OnboardingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingFlow.swift; sourceTree = "<group>"; };
 		DDAF79438867AE4B03C833D2 /* SyncObservabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncObservabilityTests.swift; sourceTree = "<group>"; };
+		DEF173180BE62C7109D19A77 /* BarosWatch.Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BarosWatch.Release.xcconfig; sourceTree = "<group>"; };
 		DF18349C45B491C4A98201DB /* Baros.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Baros.entitlements; sourceTree = "<group>"; };
 		E0800BEE55FAC603B1A30047 /* CurrentOwnerLaunchConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentOwnerLaunchConfigurationTests.swift; sourceTree = "<group>"; };
 		E0860B4CF6212261D81CE187 /* WhatsNewVersion1_4View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_4View.swift; sourceTree = "<group>"; };
 		E324D579AB4041EAC8A66D20 /* Baros.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Baros.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E471F5A52D5B0BE2C2D5B819 /* TemplatesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplatesListView.swift; sourceTree = "<group>"; };
 		EA5DFD9A5F54B86E22381E51 /* ReorderExercisesList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReorderExercisesList.swift; sourceTree = "<group>"; };
+		EAE36B030211553E9688507A /* BarosWatch.Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BarosWatch.Debug.xcconfig; sourceTree = "<group>"; };
 		EB732FB124E408DF3B3BC320 /* SyncOutboxIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncOutboxIntegrationTests.swift; sourceTree = "<group>"; };
 		EB8BEE03F664DDD4F87D5FAE /* DeleteDataConfirmationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteDataConfirmationView.swift; sourceTree = "<group>"; };
 		EBE5665A291D732FD47B1CFE /* HomeRingModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeRingModelTests.swift; sourceTree = "<group>"; };
 		EC72CE677AAA5F7EF79C6CCA /* ConvexSyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvexSyncClient.swift; sourceTree = "<group>"; };
+		EC7F62DADB5131A7BC2FD4F5 /* BarosLiveActivity.Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BarosLiveActivity.Debug.xcconfig; sourceTree = "<group>"; };
+		EC8ABF56E732F4B1C0492C14 /* BarosUITests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BarosUITests.xcconfig; sourceTree = "<group>"; };
 		EC8E1B67B4DBB25F31C6B21F /* WhatsNewVersion1_5View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_5View.swift; sourceTree = "<group>"; };
 		ED6FD1AFCBF39F0871519249 /* WorkoutFocusTransitionCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutFocusTransitionCoordinatorTests.swift; sourceTree = "<group>"; };
 		EED5BFD652D5E785F0B322F2 /* TemplateEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateEditorSheet.swift; sourceTree = "<group>"; };
@@ -446,6 +460,27 @@
 				78C1E552B94BD12C68370E57 /* SwipeToDeleteRow.swift */,
 			);
 			path = Components;
+			sourceTree = "<group>";
+		};
+		0BF5B9AA9EFB84F5B4D6899D /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				C5B984DE9C1C927362DC5D09 /* Baros.xcconfig */,
+				D6D4F0B585FE857402138319 /* Baros.Debug.xcconfig */,
+				8FF48E0590CCA82EAAE6EB8D /* Baros.Release.xcconfig */,
+				B227AD5E93295D24081A24EE /* BarosLiveActivity.xcconfig */,
+				EC7F62DADB5131A7BC2FD4F5 /* BarosLiveActivity.Debug.xcconfig */,
+				7900319395AE77E56BF4DA6B /* BarosLiveActivity.Release.xcconfig */,
+				6A67C829C9EB5750431AAD20 /* BarosTests.xcconfig */,
+				EC8ABF56E732F4B1C0492C14 /* BarosUITests.xcconfig */,
+				A62A2106261B08FD20A1CBDF /* BarosWatch.xcconfig */,
+				EAE36B030211553E9688507A /* BarosWatch.Debug.xcconfig */,
+				DEF173180BE62C7109D19A77 /* BarosWatch.Release.xcconfig */,
+				1A5E05E940A028AD29657FE9 /* Base.xcconfig */,
+				C32F4F4B6FF2073BDBE9103A /* Base.Debug.xcconfig */,
+				C1938C08170DEF730BA85F8F /* Base.Release.xcconfig */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 		113AFCFACF27E2C7A15AB7EE /* Home */ = {
@@ -574,6 +609,7 @@
 				7D52346070662A2FF1FCC198 /* BarosTests */,
 				2A71A5654E556B5348150ADC /* BarosUITests */,
 				DA64CD2B5D8241EAE22F2F2B /* BarosWatch */,
+				0BF5B9AA9EFB84F5B4D6899D /* Config */,
 				1530FFD420C369A719A656AF /* Packages */,
 				EFFB0976949E3BBB72DAD21B /* Products */,
 			);
@@ -1301,343 +1337,85 @@
 /* Begin XCBuildConfiguration section */
 		262335E7D17AB960DF0FB06D /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = DEF173180BE62C7109D19A77 /* BarosWatch.Release.xcconfig */;
 			buildSettings = {
-				APP_DISPLAY_NAME = Baros;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				BAROS_COMPANION_BUNDLE_ID = com.kevintatooles.LiftingLog;
-				CODE_SIGN_ENTITLEMENTS = BarosWatch/BarosWatch.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = RJGJJ38RV9;
-				INFOPLIST_FILE = BarosWatch/Info.plist;
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog.watchkitapp;
-				PRODUCT_NAME = BarosWatch;
-				SDKROOT = watchos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = 4;
-				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Release;
 		};
 		2CF5DF74E09C780C5F77B069 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = EC8ABF56E732F4B1C0492C14 /* BarosUITests.xcconfig */;
 			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.BarosUITests;
-				PRODUCT_NAME = BarosUITests;
-				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = Baros;
 			};
 			name = Release;
 		};
 		3658325F90EC786FBE1C05E1 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = EC8ABF56E732F4B1C0492C14 /* BarosUITests.xcconfig */;
 			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.BarosUITests;
-				PRODUCT_NAME = BarosUITests;
-				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = Baros;
 			};
 			name = Debug;
 		};
 		4270D1369563E199C49E7702 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6A67C829C9EB5750431AAD20 /* BarosTests.xcconfig */;
 			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.BarosTests;
-				PRODUCT_NAME = BarosTests;
-				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Baros.app/Baros";
 			};
 			name = Debug;
 		};
 		524DD855C47AD0F567934344 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = C32F4F4B6FF2073BDBE9103A /* Base.Debug.xcconfig */;
 			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ANALYZER_NONNULL = YES;
-				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
-				CLANG_CXX_LIBRARY = "libc++";
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
-				CLANG_WARN_BOOL_CONVERSION = YES;
-				CLANG_WARN_COMMA = YES;
-				CLANG_WARN_CONSTANT_CONVERSION = YES;
-				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
-				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
-				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
-				CLANG_WARN_EMPTY_BODY = YES;
-				CLANG_WARN_ENUM_CONVERSION = YES;
-				CLANG_WARN_INFINITE_RECURSION = YES;
-				CLANG_WARN_INT_CONVERSION = YES;
-				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
-				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
-				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
-				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
-				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
-				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
-				CLANG_WARN_STRICT_PROTOTYPES = YES;
-				CLANG_WARN_SUSPICIOUS_MOVE = YES;
-				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
-				CLANG_WARN_UNREACHABLE_CODE = YES;
-				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ENABLE_TESTABILITY = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu11;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_NO_COMMON_BLOCKS = YES;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_PREPROCESSOR_DEFINITIONS = (
-					"$(inherited)",
-					"DEBUG=1",
-				);
-				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
-				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
-				GCC_WARN_UNDECLARED_SELECTOR = YES;
-				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				GCC_WARN_UNUSED_FUNCTION = YES;
-				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.6;
-				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
-				MTL_FAST_MATH = YES;
-				ONLY_ACTIVE_ARCH = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
 		6411907FD1EB04D5C8388890 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D6D4F0B585FE857402138319 /* Baros.Debug.xcconfig */;
 			buildSettings = {
-				APP_DISPLAY_NAME = "Baros Dev";
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				BAROS_ENVIRONMENT = Development;
-				CLERK_ASSOCIATED_DOMAIN = "webcredentials:glad-krill-22.clerk.accounts.dev";
-				CLERK_PUBLISHABLE_KEY = pk_test_Z2xhZC1rcmlsbC0yMi5jbGVyay5hY2NvdW50cy5kZXYk;
-				CODE_SIGN_ENTITLEMENTS = Baros/Baros.entitlements;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CODE_SIGN_STYLE = Automatic;
-				CONVEX_DEPLOYMENT_URL = "https://glad-cow-603.convex.cloud";
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = RJGJJ38RV9;
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				INFOPLIST_FILE = Baros/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog.dev;
-				PRODUCT_NAME = Baros;
-				SDKROOT = iphoneos;
-				SENTRY_DSN = "";
-				SENTRY_ENABLED = NO;
-				SUPPORTS_MACCATALYST = NO;
-				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
 		7278A90DA4FB7EC83B1CCDF2 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = C1938C08170DEF730BA85F8F /* Base.Release.xcconfig */;
 			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ANALYZER_NONNULL = YES;
-				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
-				CLANG_CXX_LIBRARY = "libc++";
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
-				CLANG_WARN_BOOL_CONVERSION = YES;
-				CLANG_WARN_COMMA = YES;
-				CLANG_WARN_CONSTANT_CONVERSION = YES;
-				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
-				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
-				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
-				CLANG_WARN_EMPTY_BODY = YES;
-				CLANG_WARN_ENUM_CONVERSION = YES;
-				CLANG_WARN_INFINITE_RECURSION = YES;
-				CLANG_WARN_INT_CONVERSION = YES;
-				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
-				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
-				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
-				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
-				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
-				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
-				CLANG_WARN_STRICT_PROTOTYPES = YES;
-				CLANG_WARN_SUSPICIOUS_MOVE = YES;
-				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
-				CLANG_WARN_UNREACHABLE_CODE = YES;
-				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				ENABLE_NS_ASSERTIONS = NO;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu11;
-				GCC_NO_COMMON_BLOCKS = YES;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
-				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
-				GCC_WARN_UNDECLARED_SELECTOR = YES;
-				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				GCC_WARN_UNUSED_FUNCTION = YES;
-				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.6;
-				MTL_ENABLE_DEBUG_INFO = NO;
-				MTL_FAST_MATH = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_COMPILATION_MODE = wholemodule;
-				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
 		9B65BBBDE2FBDD87A42C6492 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = EC7F62DADB5131A7BC2FD4F5 /* BarosLiveActivity.Debug.xcconfig */;
 			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = RJGJJ38RV9;
-				INFOPLIST_FILE = BarosLiveActivity/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog.dev.LiveActivity;
-				PRODUCT_NAME = BarosLiveActivity;
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
 		9CC6B2067B81083087810F81 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = EAE36B030211553E9688507A /* BarosWatch.Debug.xcconfig */;
 			buildSettings = {
-				APP_DISPLAY_NAME = "Baros Dev";
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				BAROS_COMPANION_BUNDLE_ID = com.kevintatooles.LiftingLog.dev;
-				CODE_SIGN_ENTITLEMENTS = BarosWatch/BarosWatch.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = RJGJJ38RV9;
-				INFOPLIST_FILE = BarosWatch/Info.plist;
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog.dev.watchkitapp;
-				PRODUCT_NAME = BarosWatch;
-				SDKROOT = watchos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = 4;
-				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
 		A057104EEEEFB7FF7E954785 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6A67C829C9EB5750431AAD20 /* BarosTests.xcconfig */;
 			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.BarosTests;
-				PRODUCT_NAME = BarosTests;
-				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Baros.app/Baros";
 			};
 			name = Release;
 		};
 		AE87FE3287BE532AD6983912 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8FF48E0590CCA82EAAE6EB8D /* Baros.Release.xcconfig */;
 			buildSettings = {
-				APP_DISPLAY_NAME = Baros;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				BAROS_ENVIRONMENT = Production;
-				CLERK_ASSOCIATED_DOMAIN = "webcredentials:clerk.baros.fit";
-				CLERK_PUBLISHABLE_KEY = pk_live_Y2xlcmsuYmFyb3MuZml0JA;
-				CODE_SIGN_ENTITLEMENTS = Baros/Baros.entitlements;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CODE_SIGN_STYLE = Automatic;
-				CONVEX_DEPLOYMENT_URL = "https://sensible-reindeer-16.convex.cloud";
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = RJGJJ38RV9;
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
-				INFOPLIST_FILE = Baros/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog;
-				PRODUCT_NAME = Baros;
-				SDKROOT = iphoneos;
-				SENTRY_DSN = "https://7e078530be3bfc7c45aaeecc13fc5cab@o4511860701855744.ingest.us.sentry.io/4511860712210432";
-				SENTRY_ENABLED = YES;
-				SUPPORTS_MACCATALYST = NO;
-				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
 		DC2D8B6C05AC1293C204EA0D /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7900319395AE77E56BF4DA6B /* BarosLiveActivity.Release.xcconfig */;
 			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = RJGJJ38RV9;
-				INFOPLIST_FILE = BarosLiveActivity/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog.LiveActivity;
-				PRODUCT_NAME = BarosLiveActivity;
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};

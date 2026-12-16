@@ -1,0 +1,10 @@
+// Hosted unit tests. Used for both Debug and Release.
+
+PRODUCT_NAME = BarosTests
+PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.BarosTests
+SDKROOT = iphoneos
+TARGETED_DEVICE_FAMILY = 1,2
+GENERATE_INFOPLIST_FILE = YES
+TEST_HOST = $(BUILT_PRODUCTS_DIR)/Baros.app/Baros
+BUNDLE_LOADER = $(TEST_HOST)
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @loader_path/Frameworks
