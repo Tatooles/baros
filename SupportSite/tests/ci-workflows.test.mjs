@@ -21,9 +21,10 @@ const appPaths = [
   "Baros.xcodeproj/**",
   "LiftingLog.xcodeproj/**",
   "ci_scripts/**",
+  "Config/**",
+  "scripts/xcode/**",
   "convex/auth.config.ts",
   "convex/syncSim/merge-vectors.json",
-  "project.yml",
 ];
 const convexPaths = [
   ".github/workflows/convex-ci.yml",
