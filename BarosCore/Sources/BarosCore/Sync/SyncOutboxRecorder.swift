@@ -109,7 +109,7 @@ struct SyncOutboxRecorder {
         now: Date
     ) -> SyncOutboxEntry {
         if let entry = existingEntry {
-            if entry.operation != .delete {
+            if entry.operation != .delete && entry.fieldScope == nil {
                 entry.operation = .create
             }
             entry.refreshPending(now: now)
@@ -138,6 +138,8 @@ struct SyncOutboxRecorder {
         entityKind: SyncEntityKind,
         entityID: UUID,
         ownerTokenIdentifier: String?,
+        fieldScope: SyncFieldScope? = nil,
+        previousUpdatedAt: Date? = nil,
         context: ModelContext,
         now: Date
     ) throws {
@@ -149,22 +151,29 @@ struct SyncOutboxRecorder {
             ownerTokenIdentifier: ownerTokenIdentifier,
             context: context
         ) {
-            if entry.operation != .delete {
-                entry.operation = entry.operation == .create ? .create : .update
+            if entityKind == .loggedExercise, entry.operation == .create, let fieldScope {
+                // The server may already have the row even if its reply was lost.
+                entry.operation = .update
+                entry.fieldScope = fieldScope
+                entry.pendingCreateUpdatedAt = previousUpdatedAt?.timeIntervalSince1970
+            } else if entry.operation == .update, entry.fieldScope != fieldScope {
+                // Mixed edits must send the whole record until acknowledged.
+                entry.fieldScope = nil
+                entry.pendingCreateUpdatedAt = nil
             }
             entry.refreshPending(now: now)
             return
         }
 
-        context.insert(
-            SyncOutboxEntry(
-                entityKind: entityKind,
-                entityID: entityID,
-                operation: .update,
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                now: now
-            )
+        let entry = SyncOutboxEntry(
+            entityKind: entityKind,
+            entityID: entityID,
+            operation: .update,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            now: now
         )
+        entry.fieldScope = fieldScope
+        context.insert(entry)
     }
 
     func recordDelete(

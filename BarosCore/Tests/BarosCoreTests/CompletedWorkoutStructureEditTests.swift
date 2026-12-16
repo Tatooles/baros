@@ -170,6 +170,27 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertEqual(entries[session.id], .update)
     }
 
+    func testHistoryScopesExerciseUploadsToTheFieldsEdited() throws {
+        let (context, session) = try makeWorkout(names: ["Bench", "Row", "Squat"])
+        let ids = session.sortedLoggedExercises.map(\.id)
+        // An older build could lose the create reply without saving the attempt.
+        let pending = SyncOutboxEntry(entityKind: .loggedExercise, entityID: ids[1], operation: .create,
+                                      ownerTokenIdentifier: owner, now: start)
+        context.insert(pending)
+        var draft = CompletedWorkoutEditDraft(session: session)
+        draft.exercises[0].notes = "Moved and noted"
+        draft.exercises[2].notes = "Only noted"
+        draft.reorderExercises([ids[1], ids[0], ids[2]])
+        try save(draft, session, context)
+
+        let entries = try context.fetch(FetchDescriptor<SyncOutboxEntry>())
+        let mixed = try XCTUnwrap(entries.first { $0.entityID == ids[0] })
+        XCTAssertNil(mixed.fieldScope)
+        XCTAssertEqual(pending.fieldScope, .layout)
+        XCTAssertEqual(pending.pendingCreateUpdatedAt, start.timeIntervalSince1970)
+        XCTAssertEqual(entries.first { $0.entityID == ids[2] }?.fieldScope, .content)
+    }
+
     func testReorderIgnoresAnIncompleteOrder() throws {
         let (_, session) = try makeWorkout(names: ["Bench", "Row"])
         var draft = CompletedWorkoutEditDraft(session: session)
@@ -201,6 +222,8 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertEqual(entries[ids[0]], .update)
         XCTAssertEqual(entries[ids[1]], .update)
         XCTAssertNil(entries[ids[2]])
+        let updates = try context.fetch(FetchDescriptor<SyncOutboxEntry>()).filter { $0.entityKind == .loggedExercise }
+        XCTAssertEqual(updates.map(\.fieldScope), [.layout, .layout])
     }
 
     func testSplitAndRejoinedSupersetIsNotAChange() throws {

@@ -223,6 +223,12 @@ enum ConvexSyncArgumentMapper {
         if let trackingMethodRaw = record.trackingMethodRaw {
             args["trackingMethodRaw"] = trackingMethodRaw
         }
+        if let fieldScope = record.fieldScope {
+            args["fieldScope"] = fieldScope
+            if let pendingCreateUpdatedAt = record.pendingCreateUpdatedAt {
+                args["pendingCreateUpdatedAt"] = pendingCreateUpdatedAt
+            }
+        }
         // Always sent, null for a record never synced (convex/sync/validators.ts).
         args.updateValue(record.baseUpdatedAt, forKey: "baseUpdatedAt")
         return args
