@@ -131,6 +131,34 @@ final class SyncSchedulerStatusTests: XCTestCase {
         XCTAssertEqual(store.ownerTokenIdentifier, owner)
     }
 
+    func testSchedulerCountsTemplatesWhenInferringTheLocalOwner() throws {
+        let ownerA = "issuer|owner_a"
+        let ownerB = "issuer|owner_b"
+        let cases: [(name: String, settingsOwners: [String], templateOwners: [String], restoredOwner: String?)] = [
+            ("the only local owner has just a template", [], [ownerA], ownerA),
+            ("another owner has just a template", [ownerA], [ownerB], nil),
+        ]
+        for testCase in cases {
+            let container = try SwiftDataTestSupport.makeInMemoryContainer()
+            let context = container.mainContext
+            for owner in testCase.settingsOwners {
+                context.insert(UserSettings(syncOwnerTokenIdentifier: owner))
+            }
+            for owner in testCase.templateOwners {
+                context.insert(WorkoutTemplate(name: "Push", syncOwnerTokenIdentifier: owner))
+            }
+            try context.save()
+            let scheduler = SyncScheduler(modelContext: context, lastKnownOwnerTokenStore: makeOwnerStore())
+
+            XCTAssertEqual(
+                scheduler.restoreLastKnownOwnerTokenIdentifier(matchingOwnerSubject: "owner_a"),
+                testCase.restoredOwner != nil,
+                testCase.name
+            )
+            XCTAssertEqual(scheduler.currentOwnerTokenIdentifier, testCase.restoredOwner, testCase.name)
+        }
+    }
+
     func testSchedulerDoesNotInferLocalOwnerWhenSubjectDoesNotMatch() throws {
         let store = makeOwnerStore()
         let owner = "issuer|owner_a"

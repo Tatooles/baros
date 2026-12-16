@@ -149,6 +149,32 @@ final class SignedOutOwnerDataTests: XCTestCase {
         XCTAssertEqual(scheduler.signedOutOwnerData, SignedOutOwnerData(ownerTokenIdentifier: owner, completedWorkoutCount: 1))
     }
 
+    func testSchedulerTreatsAnOwnerWithOnlyATemplateAsSignedOut() throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        context.insert(WorkoutTemplate(name: "Push", syncOwnerTokenIdentifier: owner))
+        try context.save()
+        let scheduler = makeScheduler(context: context)
+        scheduler.currentOwnerTokenIdentifier = owner
+
+        scheduler.enterSignedOutMode()
+
+        XCTAssertEqual(scheduler.signedOutOwnerData, SignedOutOwnerData(ownerTokenIdentifier: owner, completedWorkoutCount: 0))
+    }
+
+    func testSchedulerIgnoresAnOwnersDeletedTemplate() throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        context.insert(WorkoutTemplate(name: "Push", syncOwnerTokenIdentifier: owner, deletedAt: .now))
+        try context.save()
+        let scheduler = makeScheduler(context: context)
+        scheduler.currentOwnerTokenIdentifier = owner
+
+        scheduler.enterSignedOutMode()
+
+        XCTAssertNil(scheduler.signedOutOwnerData)
+    }
+
     func testSchedulerKeepsCountScopedToSignedOutOwnerAcrossLaterChecks() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -242,18 +268,7 @@ final class SignedOutOwnerDataTests: XCTestCase {
     }
 
     private func find(in context: ModelContext, preferredOwners: [String?]) -> SignedOutOwnerData? {
-        SignedOutOwnerData.find(
-            in: context,
-            preferredOwnerTokenIdentifiers: preferredOwners,
-            localOwnerTokenIdentifiers: { Self.localOwners(in: context) }
-        )
-    }
-
-    private static func localOwners(in context: ModelContext) -> Set<String> {
-        let sessions = (try? context.fetch(FetchDescriptor<WorkoutSession>())) ?? []
-        let exercises = (try? context.fetch(FetchDescriptor<Exercise>())) ?? []
-        return Set(sessions.compactMap(\.syncOwnerTokenIdentifier))
-            .union(exercises.compactMap(\.syncOwnerTokenIdentifier))
+        SignedOutOwnerData.find(in: context, preferredOwnerTokenIdentifiers: preferredOwners)
     }
 
     private func makeDefaults() -> UserDefaults {
