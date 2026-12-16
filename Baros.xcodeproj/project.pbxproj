@@ -1103,7 +1103,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\n\n# A normal Release build does not require upload credentials. Archives do.\nif [ \"${CONFIGURATION}\" != \"Release\" ] || [ \"${ACTION}\" != \"install\" ]; then\n  exit 0\nfi\n\nif [ -z \"${SENTRY_AUTH_TOKEN:-}\" ]; then\n  echo \"error: SENTRY_AUTH_TOKEN is required to upload archive dSYMs\"\n  exit 1\nfi\n\nif ! command -v sentry-cli >/dev/null 2>&1; then\n  echo \"error: sentry-cli is required to upload archive dSYMs\"\n  exit 1\nfi\n\nexport SENTRY_ORG=kevin-tatooles\nexport SENTRY_PROJECT=baros-ios\nsentry-cli debug-files upload \"${DWARF_DSYM_FOLDER_PATH}\"\n";
+			shellScript = "/bin/sh \"${SRCROOT}/scripts/xcode/upload-sentry-dsyms.sh\"\n";
 		};
 		1BE28BD9A0FE10AF53495929 /* Write Build Source Metadata */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -1122,7 +1122,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\n\nmetadata_path=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BuildSourceMetadata.plist\"\n\nif [ \"${CONFIGURATION}\" != \"Debug\" ]; then\n  rm -f \"${metadata_path}\"\n  exit 0\nfi\n\nmkdir -p \"$(dirname \"${metadata_path}\")\"\n\nbranch=\"Unknown\"\nshort_commit=\"\"\nhas_local_changes=\"NO\"\n\nif /usr/bin/git -C \"${SRCROOT}\" rev-parse --is-inside-work-tree >/dev/null 2>&1; then\n  branch=\"$(/usr/bin/git -C \"${SRCROOT}\" symbolic-ref --short HEAD 2>/dev/null || true)\"\n  if [ -z \"${branch}\" ]; then\n    branch=\"Detached HEAD\"\n  fi\n\n  short_commit=\"$(/usr/bin/git -C \"${SRCROOT}\" rev-parse --short HEAD 2>/dev/null || true)\"\n\n  if ! /usr/bin/git -C \"${SRCROOT}\" diff --quiet --ignore-submodules -- 2>/dev/null; then\n    has_local_changes=\"YES\"\n  fi\n  if ! /usr/bin/git -C \"${SRCROOT}\" diff --cached --quiet --ignore-submodules -- 2>/dev/null; then\n    has_local_changes=\"YES\"\n  fi\n  if [ -n \"$(/usr/bin/git -C \"${SRCROOT}\" ls-files --others --exclude-standard 2>/dev/null)\" ]; then\n    has_local_changes=\"YES\"\n  fi\nfi\n\nrm -f \"${metadata_path}\"\n/usr/bin/plutil -create xml1 \"${metadata_path}\"\n/usr/bin/plutil -insert Branch -string \"${branch}\" \"${metadata_path}\"\n/usr/bin/plutil -insert ShortCommit -string \"${short_commit}\" \"${metadata_path}\"\n/usr/bin/plutil -insert HasLocalChanges -bool \"${has_local_changes}\" \"${metadata_path}\"\n/usr/bin/plutil -insert BuiltAt -string \"$(/bin/date '+%Y-%m-%d %H:%M:%S %z')\" \"${metadata_path}\"\n/usr/bin/plutil -insert Configuration -string \"${CONFIGURATION}\" \"${metadata_path}\"\n";
+			shellScript = "/bin/sh \"${SRCROOT}/scripts/xcode/write-build-source-metadata.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
