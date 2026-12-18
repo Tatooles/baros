@@ -167,7 +167,9 @@
   .set-row:has(+ #rest:not([hidden])) { margin-bottom: 1cqw; }
   #rest:not([hidden]) + .set-row { margin-top: 1cqw; }
   .set-row b { font-size: 4.05cqw; font-weight: 550; }
-  .set-row small { font-size: 3.55cqw; white-space: nowrap; }
+  .set-row .previous { font-size: 3.55cqw; white-space: nowrap; }
+  .set-row .previous:enabled:hover { color: #85baff; }
+  .set-row .previous:disabled { cursor: default; }
   .set-row input {
     width: 81%;
     min-width: 0;
@@ -193,7 +195,7 @@
     padding: 0;
     border-radius: 40px;
   }
-  .set-row button::before {
+  .set-row .check::before {
     content: "";
     box-sizing: border-box;
     width: 5.8cqw;
@@ -201,15 +203,15 @@
     border: max(1.7px, 0.5cqw) solid #939399;
     border-radius: 50%;
   }
-  .set-row button:hover::before { border-color: #579aff; }
-  .set-row.invite button::before {
+  .set-row .check:hover::before { border-color: #579aff; }
+  .set-row.invite .check::before {
     border-color: #67a6ff;
     animation: workout-invite 2s ease-out infinite;
   }
   .set-row.done { border-radius: 2.7cqw; background: #0a1930; }
-  .done small { opacity: 0.51; }
+  .done .previous { opacity: 0.51; }
   .done input { background: transparent; }
-  .done button::before {
+  .done .check::before {
     border: none;
     background: #1768e5 url("data:image/svg+xml,%3Csvg viewBox='0 0 30 30' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m9 16 4 5 8-12' fill='none' stroke='%23091221' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.3'/%3E%3C/svg%3E") center / 100%;
   }
@@ -321,12 +323,12 @@
 
   @media (max-width: 370px) {
     .set-row b { font-size: 13px; }
-    .set-row small { font-size: 11px; }
+    .set-row .previous { font-size: 11px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .switch::before { transition: none; }
-    .set-row.invite button::before { animation: none; }
+    .set-row.invite .check::before { animation: none; }
   }
 }
 

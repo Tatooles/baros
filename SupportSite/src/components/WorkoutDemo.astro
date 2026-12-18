@@ -78,15 +78,17 @@ const screen = {
   <template id="set-row">
     <div class="set-row">
       <b></b>
-      <small></small>
-      <input inputmode="decimal" maxlength="5" placeholder="205" />
-      <input inputmode="numeric" maxlength="2" placeholder="5" />
-      <button type="button"></button>
+      <button type="button" class="previous"></button>
+      <input inputmode="decimal" maxlength="7" />
+      <input inputmode="numeric" maxlength="4" />
+      <button type="button" class="check"></button>
     </div>
   </template>
 </section>
 
 <script>
+  import { lastWorkout, resolveSets } from "./workoutSets.js";
+
   const demo = document.getElementById("log")!;
   const find = <T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = demo) =>
     root.querySelector<T>(selector)!;
@@ -120,7 +122,7 @@ const screen = {
     clearInterval(interval);
     // Hiding the timer would drop keyboard focus, so return it to the set.
     if (rest.contains(document.activeElement)) {
-      rest.previousElementSibling?.querySelector("button")?.focus({ preventScroll: true });
+      rest.previousElementSibling?.querySelector<HTMLButtonElement>(".check")?.focus({ preventScroll: true });
     }
     rest.hidden = true;
   }
@@ -156,6 +158,22 @@ const screen = {
 
   const rows = () => [...sets.querySelectorAll<HTMLElement>(".set-row")];
 
+  function readSets() {
+    const fields = rows().map(row => row.querySelectorAll("input"));
+    const values = fields.map(([weight, reps]) => ({ weight: weight.value, reps: reps.value }));
+    return { fields, resolved: resolveSets(values) };
+  }
+
+  function updateSuggestions() {
+    const { fields, resolved } = readSets();
+    fields.forEach(([weight, reps], i) => {
+      const { suggestions } = resolved[i];
+      weight.placeholder = weight.readOnly ? "" : suggestions.weight;
+      reps.placeholder = reps.readOnly ? "" : suggestions.reps;
+    });
+  }
+  sets.addEventListener("input", updateSuggestions);
+
   function updateTally() {
     const all = rows();
     const done = all.filter((row) => row.classList.contains("done")).length;
@@ -170,16 +188,27 @@ const screen = {
     const number = rows().length + 1;
     const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     const [weight, reps] = row.querySelectorAll("input");
-    const check = find("button", row);
+    const check = find(".check", row);
+    const previous = lastWorkout[number - 1];
+    const fill = find<HTMLButtonElement>(".previous", row);
 
     find("b", row).textContent = String(number);
-    find("small", row).textContent = number <= 4 ? "205 × 5" : "—";
+    fill.textContent = previous ? `${previous.weight} × ${previous.reps}` : "—";
+    fill.setAttribute("aria-label", previous
+      ? `Use previous ${previous.weight} pounds × ${previous.reps} reps for set ${number}`
+      : `No previous set ${number}`);
+    fill.onclick = () => {
+      if (!previous || fill.disabled) return;
+      weight.value = previous.weight;
+      reps.value = previous.reps;
+      updateSuggestions();
+    };
     weight.setAttribute("aria-label", `Set ${number} weight in pounds`);
     reps.setAttribute("aria-label", `Set ${number} reps`);
     check.setAttribute("aria-label", `Complete set ${number}`);
-    if (number === 3) {
-      weight.value = "205";
-      reps.value = "6";
+    if (number <= 3) {
+      weight.value = previous.weight;
+      reps.value = number === 3 ? "6" : previous.reps;
     }
 
     weight.oninput = () => {
@@ -192,9 +221,8 @@ const screen = {
       reps.value = reps.value.replace(/\D/g, "");
     };
     for (const field of [weight, reps]) {
-      field.onfocus = () => field.select();
-      field.onblur = () => {
-        if (!(Number(field.value) > 0)) field.value = "";
+      field.onfocus = () => {
+        if (!field.readOnly) field.select();
       };
       field.onkeydown = (event) => {
         if (event.key === "Enter") field.blur();
@@ -204,23 +232,27 @@ const screen = {
     function complete(done: boolean) {
       row.classList.toggle("done", done);
       check.setAttribute("aria-pressed", String(done));
-      if (done) {
-        weight.value ||= weight.placeholder;
-        reps.value ||= reps.placeholder;
-      }
+      fill.disabled = done || !previous;
       weight.readOnly = reps.readOnly = done;
     }
     check.onclick = () => {
       const done = !row.classList.contains("done");
+      if (done) {
+        const { completed } = readSets().resolved[number - 1];
+        weight.value = completed.weight;
+        reps.value = completed.reps;
+      }
       complete(done);
       if (done) startRest(row);
       else if (rest.previousElementSibling === row) stopRest();
       updateTally();
+      updateSuggestions();
     };
 
     complete(number < 3);
     sets.append(row);
     updateTally();
+    updateSuggestions();
   }
 
   function initialize() {
