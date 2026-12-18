@@ -1,305 +1,97 @@
 ---
+import { siteVideo } from "../../../docs/release/listing.json";
 import "./WorkoutDemo.css";
-
-const screen = {
-  src: "/assets/baros-active-workout.jpg",
-  width: 1206,
-  height: 2622,
-  alt: "",
-};
 ---
 
 <section id="log" aria-labelledby="log-title">
   <div class="layout">
     <div>
       <h2 id="log-title">One more <span>rep.</span></h2>
-      <div class="switch" hidden role="group" aria-label="Compare bench press workouts">
-        <button id="past" type="button" aria-pressed="false" aria-controls="history">Last time</button>
-        <button id="current" type="button" aria-pressed="true" aria-controls="today">Today</button>
+      <div class="controls" hidden>
+        <div class="switch" role="group" aria-label="Compare bench press workouts">
+          <button id="past" type="button" aria-pressed="false" aria-controls="history">Last time</button>
+          <button id="current" type="button" aria-pressed="true" aria-controls="today">Today</button>
+        </div>
+        <button id="playback" type="button" aria-label="Play recording" aria-controls="today">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="play-icon" d="M8 5v14l11-7z" />
+            <path class="pause-icon" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
+          </svg>
+        </button>
       </div>
     </div>
     <div class="workout">
-      <div id="history">
-        <time datetime="2026-11-10">Push Day · Nov 10, 2026</time>
-        <div class="crop">
-          <img
-            src="/assets/baros-workout-history.jpg"
-            width="1206"
-            height="2622"
-            alt="Bench Press. Four sets of 205 pounds for 5 reps. Final set RPE 8."
-          />
-        </div>
-        <blockquote>“Paused the first rep of every bench set.”</blockquote>
-      </div>
-      <div
-        id="today"
+      <img
+        id="history"
         hidden
-        role="group"
-        aria-label="Bench Press demo. Previous, pounds, reps and completion."
-      >
-        <div class="crop top-crop">
-          <img {...screen} />
-          <button
-            id="collapse"
-            type="button"
-            aria-label="Bench Press, Barbell, Chest"
-            aria-expanded="true"
-            aria-controls="logbook"></button>
-          <button
-            class="options"
-            type="button"
-            aria-label="Bench Press options"
-            aria-expanded="false"
-            aria-controls="reset"></button>
-          <span class="tally" role="status">2/4</span>
-        </div>
-        <button id="reset" type="button" hidden>Reset demo</button>
-        <div id="logbook">
-          <div class="sets">
-            <div id="rest" hidden>
-              <div class="timer" role="group" aria-label="Rest timer">
-                <button type="button" aria-label="Subtract 15 seconds">−15</button>
-                <output role="timer">1:30</output>
-                <button type="button" aria-label="Add 15 seconds">+15</button>
-                <button type="button">Skip</button>
-              </div>
-            </div>
-          </div>
-          <input id="note" placeholder="Exercise note" aria-label="Exercise note" hidden />
-          <div class="crop tools">
-            <img {...screen} />
-            <button id="add" type="button" aria-label="Add set"></button>
-            <button class="note" type="button" aria-label="Add exercise note"></button>
-          </div>
-        </div>
-      </div>
+        src="/assets/baros-workout-history.jpg"
+        width="1206"
+        height="2622"
+        alt="Last Push Day. Bench Press: four sets of 205 pounds for 5 reps, the last at RPE 8. Note: Paused the first rep of every bench set."
+      />
+      <video
+        id="today"
+        src={`/assets/${siteVideo.file}`}
+        poster={`/assets/${siteVideo.poster}`}
+        width="804"
+        height="1748"
+        preload="none"
+        controls
+        muted
+        loop
+        playsinline
+        aria-label="Silent recording of Baros. The third bench press set changes from 5 reps to 6, then is completed, and the rest timer starts."
+      ></video>
     </div>
   </div>
-  <template id="set-row">
-    <div class="set-row">
-      <b></b>
-      <button type="button" class="previous"></button>
-      <input inputmode="decimal" maxlength="7" />
-      <input inputmode="numeric" maxlength="4" />
-      <button type="button" class="check"></button>
-    </div>
-  </template>
 </section>
 
 <script>
-  import { lastWorkout, resolveSets } from "./workoutSets.js";
-
-  const demo = document.getElementById("log")!;
-  const find = <T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = demo) =>
-    root.querySelector<T>(selector)!;
-
-  const today = find("#today");
-  const history = find("#history");
-  const past = find("#past");
-  const current = find("#current");
-  const sets = find(".sets");
-  const rest = find("#rest");
-  const options = find(".options");
-  const reset = find("#reset");
-  const collapse = find("#collapse");
-  const note = find<HTMLInputElement>("#note");
-  const template = find<HTMLTemplateElement>("#set-row");
+  const find = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const video = find<HTMLVideoElement>("today");
+  const history = find<HTMLImageElement>("history");
+  const past = find<HTMLButtonElement>("past");
+  const current = find<HTMLButtonElement>("current");
+  const playback = find<HTMLButtonElement>("playback");
 
   function selectDay(previous: boolean) {
     history.hidden = !previous;
-    today.hidden = previous;
+    video.hidden = previous;
+    playback.hidden = previous || video.error !== null;
     past.setAttribute("aria-pressed", String(previous));
     current.setAttribute("aria-pressed", String(!previous));
   }
   past.onclick = () => selectDay(true);
   current.onclick = () => selectDay(false);
 
-  let interval: number | undefined;
-  let end = 0;
-  let duration = 90;
+  // If the browser blocks playback, the poster and the play button stay.
+  const play = () => video.play().catch(() => {});
+  let wantsPlayback = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  function stopRest() {
-    clearInterval(interval);
-    // Hiding the timer would drop keyboard focus, so return it to the set.
-    if (rest.contains(document.activeElement)) {
-      rest.previousElementSibling?.querySelector<HTMLButtonElement>(".check")?.focus({ preventScroll: true });
-    }
-    rest.hidden = true;
-  }
-
-  function tick() {
-    const left = Math.ceil((end - Date.now()) / 1000);
-    if (left <= 0) return stopRest();
-    find("output").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-    rest.style.setProperty("--left", String(left / duration));
-  }
-
-  function startRest(row: HTMLElement) {
-    stopRest();
-    row.after(rest);
-    rest.hidden = false;
-    duration = 90;
-    end = Date.now() + duration * 1000;
-    tick();
-    interval = window.setInterval(tick, 250);
-  }
-
-  const [less, more, skip] = rest.querySelectorAll("button");
-  less.onclick = () => {
-    end -= 15_000;
-    tick();
+  playback.onclick = () => {
+    wantsPlayback = video.paused;
+    if (wantsPlayback) play();
+    else video.pause();
   };
-  more.onclick = () => {
-    end = Math.min(Date.now() + 300_000, end + 15_000);
-    duration = Math.max(duration, Math.ceil((end - Date.now()) / 1000));
-    tick();
+  video.onplay = video.onpause = () => {
+    playback.classList.toggle("playing", !video.paused);
+    playback.setAttribute("aria-label", video.paused ? "Play recording" : "Pause recording");
   };
-  skip.onclick = stopRest;
-
-  const rows = () => [...sets.querySelectorAll<HTMLElement>(".set-row")];
-
-  function readSets() {
-    const fields = rows().map(row => row.querySelectorAll("input"));
-    const values = fields.map(([weight, reps]) => ({ weight: weight.value, reps: reps.value }));
-    return { fields, resolved: resolveSets(values) };
-  }
-
-  function updateSuggestions() {
-    const { fields, resolved } = readSets();
-    fields.forEach(([weight, reps], i) => {
-      const { suggestions } = resolved[i];
-      weight.placeholder = weight.readOnly ? "" : suggestions.weight;
-      reps.placeholder = reps.readOnly ? "" : suggestions.reps;
-    });
-  }
-  sets.addEventListener("input", updateSuggestions);
-
-  function updateTally() {
-    const all = rows();
-    const done = all.filter((row) => row.classList.contains("done")).length;
-    find(".tally").textContent = `${done}/${all.length}`;
-    all.forEach((row) => row.classList.remove("invite"));
-    if (done === 2 && rest.hidden) {
-      all.find((row) => !row.classList.contains("done"))?.classList.add("invite");
-    }
-  }
-
-  function addRow() {
-    const number = rows().length + 1;
-    const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
-    const [weight, reps] = row.querySelectorAll("input");
-    const check = find(".check", row);
-    const previous = lastWorkout[number - 1];
-    const fill = find<HTMLButtonElement>(".previous", row);
-
-    find("b", row).textContent = String(number);
-    fill.textContent = previous ? `${previous.weight} × ${previous.reps}` : "—";
-    fill.setAttribute("aria-label", previous
-      ? `Use previous ${previous.weight} pounds × ${previous.reps} reps for set ${number}`
-      : `No previous set ${number}`);
-    fill.onclick = () => {
-      if (!previous || fill.disabled) return;
-      weight.value = previous.weight;
-      reps.value = previous.reps;
-      updateSuggestions();
-    };
-    weight.setAttribute("aria-label", `Set ${number} weight in pounds`);
-    reps.setAttribute("aria-label", `Set ${number} reps`);
-    check.setAttribute("aria-label", `Complete set ${number}`);
-    if (number <= 3) {
-      weight.value = previous.weight;
-      reps.value = number === 3 ? "6" : previous.reps;
-    }
-
-    weight.oninput = () => {
-      weight.value = weight.value
-        .replace(/,/g, ".")
-        .replace(/[^\d.]/g, "")
-        .replace(/(\..*)\./, "$1");
-    };
-    reps.oninput = () => {
-      reps.value = reps.value.replace(/\D/g, "");
-    };
-    for (const field of [weight, reps]) {
-      field.onfocus = () => {
-        if (!field.readOnly) field.select();
-      };
-      field.onkeydown = (event) => {
-        if (event.key === "Enter") field.blur();
-      };
-    }
-
-    function complete(done: boolean) {
-      row.classList.toggle("done", done);
-      check.setAttribute("aria-pressed", String(done));
-      fill.disabled = done || !previous;
-      weight.readOnly = reps.readOnly = done;
-    }
-    check.onclick = () => {
-      const done = !row.classList.contains("done");
-      if (done) {
-        const { completed } = readSets().resolved[number - 1];
-        weight.value = completed.weight;
-        reps.value = completed.reps;
-      }
-      complete(done);
-      if (done) startRest(row);
-      else if (rest.previousElementSibling === row) stopRest();
-      updateTally();
-      updateSuggestions();
-    };
-
-    complete(number < 3);
-    sets.append(row);
-    updateTally();
-    updateSuggestions();
-  }
-
-  function initialize() {
-    stopRest();
-    rows().forEach((row) => row.remove());
-    note.value = "";
-    note.hidden = true;
-    for (let i = 0; i < 4; i++) addRow();
-  }
-
-  function setFolded(folded: boolean) {
-    today.classList.toggle("folded", folded);
-    find("#logbook").hidden = folded;
-    collapse.setAttribute("aria-expanded", String(!folded));
-  }
-
-  function showReset(show: boolean) {
-    reset.hidden = !show;
-    options.setAttribute("aria-expanded", String(show));
-  }
-
-  find("#add").onclick = addRow;
-  find(".tools .note").onclick = () => {
-    note.hidden = false;
-    note.focus();
+  video.onerror = () => {
+    playback.hidden = true;
   };
-  collapse.onclick = () => setFolded(!today.classList.contains("folded"));
-  options.onclick = () => showReset(options.getAttribute("aria-expanded") === "false");
-  reset.onclick = () => {
-    initialize();
-    setFolded(false);
-    showReset(false);
-    options.focus({ preventScroll: true });
-  };
-  document.addEventListener("click", (event) => {
-    if (event.target !== options) showReset(false);
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !reset.hidden) {
-      showReset(false);
-      options.focus();
-    }
-  });
 
-  // The real history card stays visible until the demo is ready.
-  initialize();
-  selectDay(false);
-  find(".switch").hidden = false;
-  find(".jump-label", document).textContent = "Try a set";
+  // Choosing Last time hides the video, which counts as leaving the screen.
+  new IntersectionObserver(
+    (entries) => {
+      const onScreen = entries[entries.length - 1].intersectionRatio >= 0.5;
+      if (!onScreen) video.pause();
+      else if (wantsPlayback) play();
+    },
+    { threshold: [0, 0.5] },
+  ).observe(video);
+
+  // Without JavaScript, the video keeps the browser's own controls.
+  video.controls = false;
+  document.querySelector<HTMLElement>("#log .controls")!.hidden = false;
 </script>
