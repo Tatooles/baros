@@ -1,0 +1,97 @@
+---
+import { siteVideo } from "../../../docs/release/listing.json";
+import "./WorkoutDemo.css";
+---
+
+<section id="log" aria-labelledby="log-title">
+  <div class="layout">
+    <div>
+      <h2 id="log-title">One more <span>rep.</span></h2>
+      <div class="controls" hidden>
+        <div class="switch" role="group" aria-label="Compare bench press workouts">
+          <button id="past" type="button" aria-pressed="false" aria-controls="history">Last time</button>
+          <button id="current" type="button" aria-pressed="true" aria-controls="today">Today</button>
+        </div>
+        <button id="playback" type="button" aria-label="Play recording" aria-controls="today">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="play-icon" d="M8 5v14l11-7z" />
+            <path class="pause-icon" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="workout">
+      <img
+        id="history"
+        hidden
+        src="/assets/baros-workout-history.jpg"
+        width="1206"
+        height="2622"
+        alt="Last Push Day. Bench Press: four sets of 205 pounds for 5 reps, the last at RPE 8. Note: Paused the first rep of every bench set."
+      />
+      <video
+        id="today"
+        src={`/assets/${siteVideo.file}`}
+        poster={`/assets/${siteVideo.poster}`}
+        width="804"
+        height="1748"
+        preload="none"
+        controls
+        muted
+        loop
+        playsinline
+        aria-label="Silent recording of Baros. The third bench press set changes from 5 reps to 6, then is completed, and the rest timer starts."
+      ></video>
+    </div>
+  </div>
+</section>
+
+<script>
+  const find = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const video = find<HTMLVideoElement>("today");
+  const history = find<HTMLImageElement>("history");
+  const past = find<HTMLButtonElement>("past");
+  const current = find<HTMLButtonElement>("current");
+  const playback = find<HTMLButtonElement>("playback");
+
+  function selectDay(previous: boolean) {
+    history.hidden = !previous;
+    video.hidden = previous;
+    playback.hidden = previous || video.error !== null;
+    past.setAttribute("aria-pressed", String(previous));
+    current.setAttribute("aria-pressed", String(!previous));
+  }
+  past.onclick = () => selectDay(true);
+  current.onclick = () => selectDay(false);
+
+  // If the browser blocks playback, the poster and the play button stay.
+  const play = () => video.play().catch(() => {});
+  let wantsPlayback = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  playback.onclick = () => {
+    wantsPlayback = video.paused;
+    if (wantsPlayback) play();
+    else video.pause();
+  };
+  video.onplay = video.onpause = () => {
+    playback.classList.toggle("playing", !video.paused);
+    playback.setAttribute("aria-label", video.paused ? "Play recording" : "Pause recording");
+  };
+  video.onerror = () => {
+    playback.hidden = true;
+  };
+
+  // Choosing Last time hides the video, which counts as leaving the screen.
+  new IntersectionObserver(
+    (entries) => {
+      const onScreen = entries[entries.length - 1].intersectionRatio >= 0.5;
+      if (!onScreen) video.pause();
+      else if (wantsPlayback) play();
+    },
+    { threshold: [0, 0.5] },
+  ).observe(video);
+
+  // Without JavaScript, the video keeps the browser's own controls.
+  video.controls = false;
+  document.querySelector<HTMLElement>("#log .controls")!.hidden = false;
+</script>

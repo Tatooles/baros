@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-udid="${1:?usage: capture-screens.sh <simulator-udid> <out-dir>}"
-out="${2:?usage: capture-screens.sh <simulator-udid> <out-dir>}"
+udid="${1:?usage: capture-screens.sh <simulator-udid> <out-dir> <agent-device>}"
+out="${2:?usage: capture-screens.sh <simulator-udid> <out-dir> <agent-device>}"
+ad="${3:?pass the agentDevice.command bound to this simulator by device_open}"
+[[ -x "$ad" ]] || { echo "error: invalid agent-device command: $ad" >&2; exit 1; }
+if ! ffmpeg -hide_banner -encoders 2>/dev/null | grep -w libx264 >/dev/null; then
+  echo "error: recording the site clip requires ffmpeg with libx264" >&2
+  exit 1
+fi
 root="$(git rev-parse --show-toplevel)"
 derived="$root/.build/marketing-capture"
 result="$derived/MarketingCapture.xcresult"
@@ -18,15 +24,14 @@ name="$(xcrun simctl list devices -j | node -e '
 }
 
 mkdir -p "$out"
+rm -f "$out/set.mp4" "$out/set.jpg"
 rm -rf "$result" "$derived/attachments"
-xcrun simctl boot "$udid" 2>/dev/null || true
-xcrun simctl bootstatus "$udid" >/dev/null
 trap 'xcrun simctl status_bar "$udid" clear || true' EXIT
 xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
   --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
 
 TEST_RUNNER_BAROS_MARKETING_CAPTURE=1 xcodebuild test \
-  -project "$root/Baros.xcodeproj" -scheme Baros \
+  -project "$root/Baros.xcodeproj" -scheme Baros -configuration Debug \
   -destination "platform=iOS Simulator,id=$udid" \
   -derivedDataPath "$derived" -resultBundlePath "$result" \
   -only-testing:BarosUITests/MarketingScreenshotTests \
@@ -56,3 +61,5 @@ if (missing.length) {
   process.exit(1);
 }
 EOF
+
+"$(dirname "$0")/capture-set.sh" "$ad" "$out"

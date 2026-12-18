@@ -17,7 +17,7 @@ Every release keeps the **listing** (the App Store page and baros.fit) showing t
 Scripts are in `scripts/` beside this file:
 
 - `asc.mjs` — App Store Connect client (`check`, `runs`, `versions`, `status`, `prepare`, `listing`, `submit`, `release`). Writes print a plan and send only with `--apply`.
-- `capture-screens.sh` — captures the listing's app screens on a simulator.
+- `capture-screens.sh` — captures the listing screenshots and records the baros.fit workout loop on the same simulator.
 - `release-diff.mjs` — merged PRs, changed areas, and regression signals between two refs.
 - `bump-version.sh`, `tag-release.sh` — mechanical edits; each prints what it changed.
 
