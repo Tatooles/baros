@@ -50,12 +50,12 @@ public protocol AppleHealthWatchLinking: AnyObject {
     /// Launches the Watch app into a workout and waits for its mirrored session to report ready
     /// (`WatchLaunchHandshake`). A failure is definite or timed out, before any claim, so the iPhone records
     /// the workout itself. The reconciler doesn't hold up other Health work while this waits.
-    func prepareWatchSession(workoutID: UUID) async -> AppleHealthWatchLaunchResult
+    func prepareWatchSession(_ completion: @escaping @MainActor (AppleHealthWatchLaunchResult) -> Void)
     /// The workout ended while `prepareWatchSession` waits: stop waiting, fail, and tell the
     /// Watch to end the session this launch started.
     func cancelLaunch()
     /// Sends the claim that lets the Watch save this workout. Sent only after the ledger names the Watch.
-    func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) async
+    func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64)
     /// Best-effort delivery over every channel; the reconciler resends until acknowledged.
     func send(_ command: AppleHealthWatchCommand)
 }

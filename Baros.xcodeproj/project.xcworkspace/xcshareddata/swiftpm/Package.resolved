@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/clerk/clerk-ios",
       "state" : {
-        "revision" : "0c4daea12d95d02408105a82447cb33172c3c015",
-        "version" : "1.7.4"
+        "revision" : "5cf3120d114ba33383a3c98cb56c62da8f109520",
+        "version" : "1.8.0"
       }
     },
     {
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PhoneNumberKit/PhoneNumberKit",
       "state" : {
-        "revision" : "3c9c4e9f084c7bf8b51b1f078867dbd8f51eb1b2",
-        "version" : "5.0.15"
+        "revision" : "77bee85ba05da94379b8863e78720a2e61472307",
+        "version" : "5.0.16"
       }
     },
     {
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/getsentry/sentry-cocoa.git",
       "state" : {
-        "revision" : "485e0622e00d60d71eb6b519822188e2eb7c29e3",
-        "version" : "9.35.0"
+        "revision" : "344d969872e431ccb9c5b4fc1d02fe6933436e9f",
+        "version" : "9.36.1"
       }
     }
   ],

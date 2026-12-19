@@ -198,7 +198,6 @@ struct WorkoutSessionView: View {
             .background {
                 PreviousSetsCacheLoader(session: session) {
                     cachedPreviousSets = $0
-                    engine.previousSetsByLoggedExerciseID = $0
                 }
                 .frame(width: 0, height: 0)
             }
@@ -246,7 +245,6 @@ struct WorkoutSessionView: View {
         .background(AppTheme.canvasBackground.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            engine.setInputRegistry = setInputRegistry
             updateUIHangWorkoutContext(becameCurrent: true)
             focusTransitionCoordinator.synchronizeFocus(focusedField)
             onMinimizePreparationChanged {

@@ -62,7 +62,6 @@ final class AppleHealthWatchWriterTests: XCTestCase {
     private func startOnWatch(_ reconciler: AppleHealthWorkoutReconciler) async {
         source.snapshots = [snapshot(.active)]
         await reconciler.requestReconciliation().value
-        await reconciler.watchLaunchTask?.value
     }
 
     /// A 50-minute workout the Watch recorded and saved.
@@ -187,7 +186,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         reconciler.handleWatchAcknowledgement(workoutID: id, token: token, outcome: .discarded)
         XCTAssertEqual(reconciler.watchCommand(forStatusOf: id, token: token, isEndRequest: false),
                        .discard(workoutID: id, token: token), "A claim already given up is never resumed")
-        XCTAssertEqual(ledger.entry(for: id)?.state, .abandoned(.pairedDevice(token: token)))
+        XCTAssertEqual(ledger.entry(for: id)?.state, .abandoned)
     }
 
     func testAcknowledgementForAnOldClaimIsIgnored() async {
@@ -215,13 +214,10 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         watch.holdsLaunch = true
         let reconciler = makeReconciler()
         source.snapshots = [snapshot(.active)]
-        let pass = reconciler.requestReconciliation()
-        while !watch.isLaunchHeld { await Task.yield() }
+        await reconciler.requestReconciliation().value
 
         source.snapshots = [snapshot(.discarded)]
-        reconciler.requestReconciliation()
-        await pass.value
-        await reconciler.watchLaunchTask?.value
+        await reconciler.requestReconciliation().value
 
         XCTAssertEqual(watch.launchCancellations, 1)
         XCTAssertTrue(recorder.liveIDs.isEmpty, "No iPhone session for a workout discarded during the launch")
@@ -233,13 +229,10 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         watch.holdsLaunch = true
         let reconciler = makeReconciler()
         source.snapshots = [snapshot(.active)]
-        let pass = reconciler.requestReconciliation()
-        while !watch.isLaunchHeld { await Task.yield() }
+        await reconciler.requestReconciliation().value
 
         source.snapshots = [snapshot(.completed, endedAfter: 1)]
-        reconciler.requestReconciliation()
-        await pass.value
-        await reconciler.watchLaunchTask?.value
+        await reconciler.requestReconciliation().value
 
         XCTAssertEqual(watch.launchCancellations, 1)
         XCTAssertTrue(recorder.liveIDs.isEmpty)
@@ -275,8 +268,16 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         await reconciler.requestReconciliation().value
         XCTAssertEqual(ledger.entry(for: id)?.phase, .launchingPairedDevice)
 
-        watch.finishLaunch(.ready)
-        await reconciler.watchLaunchTask?.value
+        // Another edit is in flight when the Watch answers. Claim before the save returns.
+        recorder.onWrite = { [unowned self] in
+            watch.finishLaunch(.ready)
+            XCTAssertEqual(watch.claims.count, 1)
+        }
+        source.snapshots[1] = AppleHealthWorkoutSnapshot(
+            workoutID: editedID, status: .completed, startedAt: edited.startedAt,
+            endedAt: savedEnd.addingTimeInterval(900), updatedAt: start, isDeleted: false, isVisible: true
+        )
+        await reconciler.requestReconciliation().value
 
         XCTAssertEqual(watch.claims.count, 1)
         XCTAssertEqual(ledger.entry(for: id)?.writer, .pairedDevice(token: watch.claims.first!.token))
@@ -291,7 +292,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         await reconciler.requestReconciliation().value
 
         watch.finishLaunch(.failed(.timedOut))
-        await reconciler.watchLaunchTask?.value
+        await reconciler.requestReconciliation().value
 
         XCTAssertTrue(watch.claims.isEmpty)
         XCTAssertEqual(recorder.liveIDs, [id])
@@ -309,7 +310,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(watch.launchCancellations, 1, "The Watch session is told to end")
         source.snapshots = []
         reconciler.resumeAfterLocalDataReset(succeeded: true)
-        await reconciler.watchLaunchTask?.value
+        await reconciler.requestReconciliation().value
 
         XCTAssertTrue(watch.claims.isEmpty)
         XCTAssertTrue(recorder.liveIDs.isEmpty)
@@ -372,6 +373,43 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
     }
 
+    func testAWatchCopyThatNeverReachesTheIPhoneIsLookedForOnlyForTwoWeeks() async {
+        let reconciler = makeReconciler()
+        await saveOnWatch(reconciler)
+        source.snapshots = [snapshot(.completed, endedAfter: 50, isDeleted: true)]
+
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.copy?.missingSince, now, "The wait starts at the first miss")
+
+        now = now.addingTimeInterval(13 * 24 * 60 * 60)
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved, "Still waiting for Health to sync it")
+
+        now = now.addingTimeInterval(2 * 24 * 60 * 60)
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .removedInHealth)
+
+        let lookups = recorder.lookups
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(recorder.lookups, lookups, "No lookup on every pass forever")
+        XCTAssertTrue(recorder.deletedIDs.isEmpty)
+    }
+
+    func testAnUnconfirmedCopyFoundDuringTheWaitIsConfirmed() async {
+        let reconciler = makeReconciler()
+        await saveOnWatch(reconciler)
+        source.snapshots = [snapshot(.completed, endedAfter: 65)]
+        await reconciler.requestReconciliation().value
+        XCTAssertNotNil(ledger.entry(for: id)?.copy?.missingSince)
+
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.saveAttempts, 1, "The edit replaced it")
+        XCTAssertNil(ledger.entry(for: id)?.copy?.missingSince)
+        XCTAssertEqual(ledger.entry(for: id)?.copy?.isSaveConfirmed, true)
+    }
+
     func testAnEditMadeWhileWaitingOnTheWatchReachesTheHealthCopyWhenItSaves() async {
         let reconciler = makeReconciler()
         await finishOnWatchThenChange(reconciler, to: snapshot(.completed, endedAfter: 65))
@@ -426,28 +464,28 @@ private final class FakeWatchLink: AppleHealthWatchLinking {
     /// When set, a launch waits until `cancelLaunch`, like a Watch that never answers.
     var holdsLaunch = false
     var launchCancellations = 0
-    private var heldLaunch: CheckedContinuation<AppleHealthWatchLaunchResult, Never>?
+    private var heldLaunch: (@MainActor (AppleHealthWatchLaunchResult) -> Void)?
 
-    func prepareWatchSession(workoutID: UUID) async -> AppleHealthWatchLaunchResult {
-        guard holdsLaunch else { return isReady ? .ready : .failed(.timedOut) }
-        return await withCheckedContinuation { heldLaunch = $0 }
+    func prepareWatchSession(_ completion: @escaping @MainActor (AppleHealthWatchLaunchResult) -> Void) {
+        heldLaunch = completion
+        if !holdsLaunch { finishLaunch(isReady ? .ready : .failed(.timedOut)) }
     }
 
     func cancelLaunch() {
         launchCancellations += 1
-        heldLaunch?.resume(returning: .failed(.workoutEnded))
-        heldLaunch = nil
+        finishLaunch(.failed(.workoutEnded))
     }
 
     var isLaunchHeld: Bool { heldLaunch != nil }
 
     /// Ends a held launch, like a Watch that answers late or a launch that times out.
     func finishLaunch(_ result: AppleHealthWatchLaunchResult) {
-        heldLaunch?.resume(returning: result)
+        let completion = heldLaunch
         heldLaunch = nil
+        completion?(result)
     }
 
-    func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) async {
+    func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) {
         writerWhenClaimWasSent = ledger?.entry(for: workoutID)?.writer
         claims.append((workoutID, token))
     }
@@ -472,6 +510,7 @@ private final class WatchTestRecorder: AppleHealthWorkoutRecording {
     var saveAttempts = 0
     var savedCopy: AppleHealthSavedCopy?
     var deletedIDs: [UUID] = []
+    var lookups = 0
     /// Called after each save or delete reaches Health.
     var onWrite: (() -> Void)?
 
@@ -486,7 +525,10 @@ private final class WatchTestRecorder: AppleHealthWorkoutRecording {
         return .visible
     }
     func discardSession(workoutID: UUID) { liveIDs.remove(workoutID) }
-    func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy? { savedCopy }
+    func savedWorkout(workoutID: UUID) async throws(AppleHealthRecordingFailure) -> AppleHealthSavedCopy? {
+        lookups += 1
+        return savedCopy
+    }
     func saveWorkout(
         workoutID: UUID, startedAt: Date, endedAt: Date, syncVersion: Int64
     ) async throws(AppleHealthRecordingFailure) -> AppleHealthSaveConfirmation {

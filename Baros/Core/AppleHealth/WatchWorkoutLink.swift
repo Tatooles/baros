@@ -21,7 +21,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     /// Every mirrored session not yet ended, so the handshake's choice of mirror can be reached.
     private var mirrors: [WatchLaunchHandshake.MirrorID: HKWorkoutSession] = [:]
     private var launchTimeout: Task<Void, Never>?
-    private var launchResult: CheckedContinuation<AppleHealthWatchLaunchResult, Never>?
+    private var launchResult: (@MainActor (AppleHealthWatchLaunchResult) -> Void)?
     /// Called on the main actor with each message from the Watch.
     var onMessage: ((WatchWorkoutMessage) -> Void)?
 
@@ -47,13 +47,14 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
 
     /// Ready only when a freshly launched Watch session reports `readyForClaim`; an older session that
     /// reconnects meanwhile doesn't count.
-    func prepareWatchSession(workoutID: UUID) async -> AppleHealthWatchLaunchResult {
-        guard launchResult == nil else { return .failed(.earlierLaunchUnresolved) }
-        return await withCheckedContinuation { continuation in
-            launchResult = continuation
-            let unresolved = defaults.object(forKey: Self.unresolvedLaunchKey) as? Date
-            dispatch(.launchRequested(at: .now, unresolvedSince: unresolved))
+    func prepareWatchSession(_ completion: @escaping @MainActor (AppleHealthWatchLaunchResult) -> Void) {
+        guard launchResult == nil else {
+            completion(.failed(.earlierLaunchUnresolved))
+            return
         }
+        launchResult = completion
+        let unresolved = defaults.object(forKey: Self.unresolvedLaunchKey) as? Date
+        dispatch(.launchRequested(at: .now, unresolvedSince: unresolved))
     }
 
     func cancelLaunch() {
@@ -61,7 +62,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         dispatch(.cancelled(at: .now))
     }
 
-    func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) async {
+    func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) {
         dispatch(.claimRequested(workoutID: workoutID, startedAt: startedAt, token: token, syncVersion: syncVersion))
     }
 
@@ -127,9 +128,9 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         case let .sendNow(message, mirror):
             sendNow(message, over: mirror)
         case let .finished(result):
-            let continuation = launchResult
+            let completion = launchResult
             launchResult = nil
-            continuation?.resume(returning: result)
+            completion?(result)
         }
     }
 

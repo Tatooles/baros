@@ -18,11 +18,11 @@
     }
   },
   "dependencies": {
-    "convex": "~1.51.0"
+    "convex": "~1.51.2"
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",
-    "convex-test": "^0.0.75",
+    "convex-test": "^0.0.76",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

@@ -11,7 +11,7 @@ final class BarosUITests: XCTestCase {
         app.launch()
         tapTab(.settings, in: app)
         let toggle = app.switches["SettingsRPEToggle"]
-        revealSettingsRow(toggle, in: app)
+        app.revealSettingsRow(toggle)
         XCTAssertEqual(toggle.value as? String, "1")
         toggle.switches.firstMatch.tap()
         XCTAssertEqual(toggle.value as? String, "0")
@@ -35,7 +35,7 @@ final class BarosUITests: XCTestCase {
         minimizeActiveWorkout(in: app)
         tapTab(.settings, in: app)
         let toggle = app.switches["SettingsRPEToggle"]
-        revealSettingsRow(toggle, in: app)
+        app.revealSettingsRow(toggle)
         XCTAssertEqual(toggle.value as? String, "0")
         toggle.switches.firstMatch.tap()
         XCTAssertEqual(toggle.value as? String, "1")
@@ -46,7 +46,7 @@ final class BarosUITests: XCTestCase {
         app.launchArguments.removeAll { $0 == "--uitest-enable-rpe" || $0 == "--uitest-reset-rpe" }
         app.launch()
         tapTab(.settings, in: app)
-        revealSettingsRow(toggle, in: app)
+        app.revealSettingsRow(toggle)
         XCTAssertEqual(toggle.value as? String, "1")
     }
 
@@ -143,7 +143,7 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Finish Workout and Manage Account"].waitToExist(timeout: 3))
         app.buttons["Cancel"].tap()
         app.buttons["Done"].tap()
-        revealSettingsRow(app.buttons["SettingsDeleteAccountRow"], in: app)
+        app.revealSettingsRow(app.buttons["SettingsDeleteAccountRow"])
         app.buttons["SettingsDeleteAccountRow"].tap()
         enterDeleteConfirmation(in: app)
         app.buttons["DeleteDataConfirmButton"].tap()
@@ -175,7 +175,7 @@ final class BarosUITests: XCTestCase {
             "--uitest-fail-cloud-deletion-once", "--uitest-delay-cloud-deletion"])
         app.launch()
         tapTab(.settings, in: app)
-        revealSettingsRow(app.buttons["SettingsDeleteAccountRow"], in: app)
+        app.revealSettingsRow(app.buttons["SettingsDeleteAccountRow"])
         app.buttons["SettingsDeleteAccountRow"].tap()
         enterDeleteConfirmation(in: app)
         app.buttons["DeleteDataConfirmButton"].tap()
@@ -513,7 +513,7 @@ final class BarosUITests: XCTestCase {
         tapTab(.settings, in: app)
         let toggle = app.switches["SettingsRestTimerToggle"]
         let stepper = app.steppers["SettingsRestTimerStepper"]
-        XCTAssertTrue(toggle.waitToExist(timeout: 3))
+        app.revealSettingsRow(toggle)
         XCTAssertEqual(toggle.label, "Rest Timer")
         XCTAssertEqual(toggle.value as? String, "1")
         XCTAssertTrue(stepper.exists)
@@ -540,7 +540,7 @@ final class BarosUITests: XCTestCase {
 
         minimizeActiveWorkout(in: app)
         tapTab(.settings, in: app)
-        XCTAssertTrue(toggle.waitToExist(timeout: 3))
+        app.revealSettingsRow(toggle)
         toggle.switches.firstMatch.tap()
         XCTAssertEqual(toggle.value as? String, "1")
         XCTAssertTrue(stepper.waitToExist(timeout: 3))
@@ -1890,18 +1890,22 @@ final class BarosUITests: XCTestCase {
         let units = app.segmentedControls["WeightUnitPicker"]
         let restToggle = app.switches["SettingsRestTimerToggle"]
         let rpeToggle = app.switches["SettingsRPEToggle"]
-        XCTAssertTrue(units.waitToExist(timeout: 3))
+        let restStepper = app.steppers["SettingsRestTimerStepper"]
+        app.revealSettingsRow(units)
         XCTAssertTrue(units.buttons["Kilograms"].isSelected)
-        XCTAssertEqual(restToggle.value as? String, "0")
-        XCTAssertFalse(app.steppers["SettingsRestTimerStepper"].exists)
-        XCTAssertEqual(rpeToggle.value as? String, "1")
-
         units.buttons["Pounds"].tap()
-        restToggle.switches.firstMatch.tap()
-        rpeToggle.switches.firstMatch.tap()
         XCTAssertTrue(units.buttons["Pounds"].isSelected)
+
+        app.revealSettingsRow(restToggle)
+        XCTAssertEqual(restToggle.value as? String, "0")
+        XCTAssertFalse(restStepper.exists)
+        restToggle.switches.firstMatch.tap()
         XCTAssertEqual(restToggle.value as? String, "1")
-        XCTAssertTrue(app.steppers["SettingsRestTimerStepper"].waitToExist(timeout: 3))
+        XCTAssertTrue(restStepper.waitToExist(timeout: 3))
+
+        app.revealSettingsRow(rpeToggle)
+        XCTAssertEqual(rpeToggle.value as? String, "1")
+        rpeToggle.switches.firstMatch.tap()
         XCTAssertEqual(rpeToggle.value as? String, "0")
     }
 
@@ -2042,7 +2046,7 @@ final class BarosUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Appearance"].exists)
 
         let appearancePicker = app.descendants(matching: .any)["AppAppearancePicker"]
-        revealSettingsRow(appearancePicker, in: app)
+        app.revealSettingsRow(appearancePicker)
         XCTAssertEqual(appearancePicker.value as? String, "Dark")
         XCTAssertLessThan(
             appearancePicker.frame.width,
@@ -2082,7 +2086,7 @@ final class BarosUITests: XCTestCase {
         app.tabButton(.settings).tap()
 
         let appearancePicker = app.descendants(matching: .any)["AppAppearancePicker"]
-        revealSettingsRow(appearancePicker, in: app)
+        app.revealSettingsRow(appearancePicker)
         XCTAssertEqual(appearancePicker.value as? String, "Dark")
         XCTAssertGreaterThanOrEqual(appearancePicker.frame.height, 44)
 
@@ -4202,7 +4206,7 @@ final class BarosUITests: XCTestCase {
         app.launch()
 
         tapTab(.settings, in: app)
-        revealSettingsRow(app.buttons["SettingsDeleteLocalDataRow"], in: app)
+        app.revealSettingsRow(app.buttons["SettingsDeleteLocalDataRow"])
         app.buttons["SettingsDeleteLocalDataRow"].tap()
 
         XCTAssertTrue(app.navigationBars["Delete Local Data"].waitToExist(timeout: readyTimeout))
@@ -4223,7 +4227,7 @@ final class BarosUITests: XCTestCase {
         tapTab(.history, in: app)
         XCTAssertTrue(app.buttons["WorkoutHistoryButton-0"].waitToExist(timeout: 3))
         tapTab(.settings, in: app)
-        revealSettingsRow(app.buttons["SettingsDeleteLocalDataRow"], in: app)
+        app.revealSettingsRow(app.buttons["SettingsDeleteLocalDataRow"])
         XCTAssertTrue(app.staticTexts["Privacy & Data"].exists)
         XCTAssertFalse(app.buttons["SettingsDeleteAccountRow"].exists)
         XCTAssertTrue(app.staticTexts["Privacy Policy"].exists)
@@ -4241,7 +4245,7 @@ final class BarosUITests: XCTestCase {
         app.buttons["WorkoutHistoryButton-0"].tap()
         XCTAssertTrue(app.staticTexts["Bench Press"].waitToExist(timeout: 3))
         tapTab(.settings, in: app)
-        revealSettingsRow(app.buttons["SettingsDeleteLocalDataRow"], in: app)
+        app.revealSettingsRow(app.buttons["SettingsDeleteLocalDataRow"])
         app.buttons["SettingsDeleteLocalDataRow"].tap()
         enterDeleteConfirmation(in: app)
         app.buttons["DeleteDataConfirmButton"].tap()
@@ -4260,7 +4264,7 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(accountRow.waitToExist(timeout: 3))
         XCTAssertEqual(accountRow.label, "UI Test Account, ui-test@example.com")
         XCTAssertFalse(app.buttons["SettingsSignInButton"].exists)
-        revealSettingsRow(app.buttons["SettingsDeleteAccountRow"], in: app)
+        app.revealSettingsRow(app.buttons["SettingsDeleteAccountRow"])
         XCTAssertTrue(app.staticTexts["Privacy & Data"].exists)
         XCTAssertFalse(app.buttons["SettingsDeleteLocalDataRow"].exists)
 
@@ -4704,18 +4708,6 @@ final class BarosUITests: XCTestCase {
         launchArguments.append("--uitest-reset-app-appearance")
         app.launchArguments = launchArguments
         return app
-    }
-
-    @MainActor
-    private func revealSettingsRow(_ row: XCUIElement, in app: XCUIApplication) {
-        XCTAssertTrue(app.navigationBars["Settings"].waitToExist(timeout: readyTimeout))
-        for _ in 0..<5 where !(row.exists && row.isHittable) {
-            app.swipeUp()
-        }
-        XCTAssertTrue(
-            waitForHittable(row, timeout: readyTimeout),
-            "Expected Settings row \(row.identifier) to be revealed"
-        )
     }
 
     @MainActor
@@ -5361,6 +5353,22 @@ extension XCUIApplication {
         tabBars.buttons.matching(
             NSPredicate(format: "identifier == %@ OR label == %@", tab.identifier, tab.label)
         ).firstMatch
+    }
+
+    /// Swipes Settings up until `row` is on screen. Settings is a lazy `Form`, so a row below the
+    /// fold doesn't exist until it scrolls into view. It only swipes up, so reveal rows top to bottom.
+    @MainActor
+    func revealSettingsRow(_ row: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(navigationBars["Settings"].waitToExist(timeout: 10), file: file, line: line)
+        for _ in 0..<5 where !(row.exists && row.isHittable) {
+            swipeUp()
+        }
+        XCTAssertTrue(
+            waitUntil(timeout: 10) { row.exists && row.isHittable },
+            "Expected Settings row \(row.description) to be revealed",
+            file: file,
+            line: line
+        )
     }
 }
 

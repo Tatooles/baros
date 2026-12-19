@@ -1,0 +1,5 @@
+#include "BarosWatch.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog.dev.watchkitapp
+BAROS_COMPANION_BUNDLE_ID = com.kevintatooles.LiftingLog.dev
+APP_DISPLAY_NAME = Baros Dev

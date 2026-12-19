@@ -107,8 +107,7 @@ struct SetRowView: View, @MainActor Equatable {
             commitRegistrationID = setInputRegistry.register(
                 fields: ownFields,
                 commit: { commitDraftsIfNeeded() },
-                prepareForRPESelection: prepareValuesForSetAction,
-                prepareLinked: prepareLinkedValues
+                prepareForRPESelection: prepareValuesForSetAction
             )
         }
         .onChange(of: previous) { _, _ in
@@ -543,16 +542,6 @@ struct SetRowView: View, @MainActor Equatable {
         }
     }
 
-    private func prepareLinkedValues(
-        current: ActiveWorkoutSetInput.Values,
-        previous: PreviousSetPerformance?,
-        suggestions: ActiveWorkoutSetInput.Values
-    ) -> ActiveWorkoutSetInput.Values {
-        defer { onPreviewChange(nil) }
-        return input.preparedValuesForSetAction(current: current, weightUnit: weightUnit,
-            completesSet: true, isCompleted: set.isCompleted, previous: previous, suggestions: suggestions)
-    }
-
     private func prepareValuesForSetAction(
         completesSet: Bool
     ) -> ActiveWorkoutSetInput.Values {
@@ -607,8 +596,7 @@ struct SetRowView: View, @MainActor Equatable {
         setInputRegistry.updateRegistration(
             commitRegistrationID,
             commit: { commitDraftsIfNeeded() },
-            prepareForRPESelection: prepareValuesForSetAction,
-            prepareLinked: prepareLinkedValues
+            prepareForRPESelection: prepareValuesForSetAction
         )
     }
 

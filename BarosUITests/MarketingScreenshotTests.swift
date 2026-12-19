@@ -51,8 +51,11 @@ final class MarketingScreenshotTests: XCTestCase {
         let complete = app.buttons["SetCompletionButton-0-0"]
         XCTAssertTrue(complete.waitToExist(timeout: timeout))
         complete.tap()
+        XCTAssertTrue(waitUntil(timeout: timeout) { complete.label == "Mark set incomplete" })
         let partner = app.buttons["SetCompletionButton-1-0"]
-        XCTAssertTrue(waitUntil(timeout: timeout) { partner.exists && partner.label == "Mark set incomplete" })
+        XCTAssertTrue(partner.waitToExist(timeout: timeout))
+        partner.tap()
+        XCTAssertTrue(waitUntil(timeout: timeout) { partner.label == "Mark set incomplete" })
         Thread.sleep(forTimeInterval: 3)
         capture("superset")
     }

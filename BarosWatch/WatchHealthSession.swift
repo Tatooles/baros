@@ -86,7 +86,7 @@ final class WatchHealthSession: NSObject {
             do {
                 try await builder.beginCollection(at: startedAt)
                 try await builder.addMetadata([
-                    HKMetadataKeySyncIdentifier: workoutID.uuidString.lowercased(),
+                    HKMetadataKeySyncIdentifier: AppleHealthSyncIdentifier.make(for: workoutID),
                     HKMetadataKeySyncVersion: NSNumber(value: syncVersion),
                 ])
                 return true

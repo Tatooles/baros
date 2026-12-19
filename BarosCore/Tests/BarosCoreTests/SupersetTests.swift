@@ -136,106 +136,82 @@ final class SupersetWorkoutTests: XCTestCase {
         XCTAssertTrue(grouped(session, [0, 1]), "The replacement takes the swapped exercise's place in the superset")
     }
 
-    func testCheckingASetChecksTheRoundAndFillsEachPartnerLikeItsOwnCheck() throws {
+    func testCompletingOneSupersetSetLeavesItsPartnersAloneAndRestsOnceTheRoundIsDone() throws {
         let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, 0], setCount: 2)
         let timer = RestTimerCoordinator(schedulesTasks: false)
         let engine = ActiveWorkoutEngine(restTimer: timer)
-        let (a, b, c) = (session.sortedLoggedExercises[0], session.sortedLoggedExercises[1], session.sortedLoggedExercises[2])
-        engine.previousSetsByLoggedExerciseID = [
-            b.id: [PreviousSetPerformance(weight: 95, reps: 12)],
-            c.id: [PreviousSetPerformance(weight: 40, reps: 15)],
-        ]
-        c.sortedSets[0].weight = 50
+        let (a, b, c) = (session.sortedLoggedExercises[0].sortedSets[0],
+                         session.sortedLoggedExercises[1].sortedSets[0],
+                         session.sortedLoggedExercises[2].sortedSets[0])
+        b.weight = 95
         try context.save()
-        let now = Date(timeIntervalSince1970: 900)
+        let bUpdatedAt = b.updatedAt
 
-        try engine.toggleSetCompletion(a.sortedSets[0], preparedValues: .init(weight: 135, reps: 8), context: context, now: now)
+        try engine.applyActiveSetRPESelection(a, rpe: 8, preparedValues: .init(weight: 135, reps: 8), context: context)
+        XCTAssertTrue(a.isCompleted)
+        XCTAssertEqual(a.rpe, 8)
+        XCTAssertFalse(b.isCompleted)
+        XCTAssertFalse(c.isCompleted)
+        XCTAssertEqual(b.weight, 95)
+        XCTAssertNil(b.reps)
+        XCTAssertEqual(b.updatedAt, bUpdatedAt, "The partner isn't saved at all")
+        XCTAssertNil(timer.current, "No rest until every member finishes the round")
 
-        XCTAssertTrue([a, b, c].allSatisfy { $0.sortedSets[0].isCompleted })
-        XCTAssertTrue([a, b, c].allSatisfy { !$0.sortedSets[1].isCompleted })
-        XCTAssertEqual(b.sortedSets[0].weight, 95)
-        XCTAssertEqual(b.sortedSets[0].reps, 12)
-        XCTAssertEqual(c.sortedSets[0].weight, 50)
-        XCTAssertEqual(c.sortedSets[0].reps, 15)
-        XCTAssertEqual(b.sortedSets[0].completedAt, now)
-        XCTAssertEqual(timer.current?.rest.setID, a.sortedSets[0].id, "Rest starts once, after the round")
+        try engine.toggleSetCompletion(c, context: context)
+        XCTAssertFalse(b.isCompleted)
+        XCTAssertNil(timer.current)
 
-        try engine.toggleSetCompletion(c.sortedSets[1], context: context)
-        XCTAssertEqual(b.sortedSets[1].weight, 95)
-        XCTAssertEqual(b.sortedSets[1].reps, 12)
-        XCTAssertTrue(a.sortedSets[1].isCompleted)
+        try engine.toggleSetCompletion(b, context: context)
+        XCTAssertEqual(Set(try XCTUnwrap(timer.current).rest.setIDs), [a.id, b.id, c.id])
 
-        try engine.toggleSetCompletion(b.sortedSets[1], context: context)
-        XCTAssertFalse(b.sortedSets[1].isCompleted)
-        XCTAssertTrue(a.sortedSets[1].isCompleted)
-        XCTAssertTrue(c.sortedSets[1].isCompleted)
-    }
-
-    func testLinkedCompletionPreservesRejectedPartnerInputAfterCommit() throws {
-        let (context, session) = try makeWorkout(names: ["A", "B"], groups: [0, 0])
-        let engine = ActiveWorkoutEngine()
-        let registry = ActiveSetInputRegistry()
-        engine.setInputRegistry = registry
-        let a = session.sortedLoggedExercises[0].sortedSets[0]
-        let b = session.sortedLoggedExercises[1].sortedSets[0]
-        var input = ActiveWorkoutSetInput()
-        input.update("1001", for: .reps, isFocused: true)
-        _ = input.commit(current: .init(weight: nil, reps: nil), weightUnit: .pounds)
-        registry.register(fields: [.setReps(b.id)], commit: {}, prepareLinked: { current, previous, suggestions in
-            input.preparedValuesForSetAction(current: current, weightUnit: .pounds,
-                completesSet: true, isCompleted: false, previous: previous, suggestions: suggestions)
-        })
-        engine.previousSetsByLoggedExerciseID = [session.sortedLoggedExercises[1].id: [.init(weight: 50, reps: 12)]]
         try engine.toggleSetCompletion(a, context: context)
-        XCTAssertTrue(b.isCompleted, "Direct completion also permits a blank rejected field")
-        XCTAssertNil(b.reps, "Never replace rejected reps with history")
-        XCTAssertEqual(b.weight, 50, "Other empty fields still fill normally")
+        XCTAssertNil(timer.current, "Unchecking any member cancels the round's rest")
+        XCTAssertTrue(b.isCompleted)
+        XCTAssertTrue(c.isCompleted)
+
+        try engine.toggleSetCompletion(a, context: context)
+        XCTAssertNotNil(timer.current)
+        try engine.toggleSetCompletion(session.sortedLoggedExercises[0].sortedSets[1], context: context)
+        XCTAssertNil(timer.current, "Starting the next round ends the last round's rest")
     }
 
-    func testExtraSetsAndUngroupedExercisesCompleteAlone() throws {
-        let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, nil], setCount: 2)
-        let engine = ActiveWorkoutEngine()
-        let exercises = session.sortedLoggedExercises
-        try engine.addSet(to: exercises[0], context: context)
-
-        try engine.toggleSetCompletion(exercises[0].sortedSets[2], context: context)
-        XCTAssertFalse(exercises[1].sortedSets.contains(where: \.isCompleted))
-
-        try engine.toggleSetCompletion(exercises[1].sortedSets[0], context: context)
-        XCTAssertTrue(exercises[0].sortedSets[0].isCompleted)
-        XCTAssertFalse(exercises[2].sortedSets[0].isCompleted, "Ungrouped exercises are not in the round")
-    }
-
-    func testChoosingAnRPECompletesTheRoundToo() throws {
+    func testFailedSaveOfTheRoundsLastSetStartsNoRestAndRetryRestsTheRound() throws {
         let (context, session) = try makeWorkout(names: ["A", "B"], groups: [0, 0], setCount: 1)
-        let engine = ActiveWorkoutEngine()
-        let exercises = session.sortedLoggedExercises
-        try engine.applyActiveSetRPESelection(
-            exercises[1].sortedSets[0], rpe: 8, preparedValues: .init(weight: 100, reps: 5), context: context
-        )
-        XCTAssertTrue(exercises[0].sortedSets[0].isCompleted)
-    }
-
-    func testFailedRoundSaveRestoresPartnersAndRetryCompletesTheRound() throws {
-        let (context, session) = try makeWorkout(names: ["A", "B"], groups: [0, 0], setCount: 1)
-        let engine = ActiveWorkoutEngine(reportSetSaveFailure: { _ in })
-        let exercises = session.sortedLoggedExercises
-        let partner = exercises[1].sortedSets[0]
-        let partnerUpdatedAt = partner.updatedAt
-        let sessionUpdatedAt = session.updatedAt
-        engine.previousSetsByLoggedExerciseID = [exercises[1].id: [PreviousSetPerformance(weight: 60, reps: 10)]]
+        let timer = RestTimerCoordinator(schedulesTasks: false)
+        let engine = ActiveWorkoutEngine(restTimer: timer, reportSetSaveFailure: { _ in })
+        let (a, b) = (session.sortedLoggedExercises[0].sortedSets[0], session.sortedLoggedExercises[1].sortedSets[0])
+        try engine.toggleSetCompletion(a, context: context)
 
         XCTAssertThrowsError(try engine.toggleSetCompletion(
-            exercises[0].sortedSets[0], context: context, save: { _ in throw CocoaError(.fileWriteUnknown) }
+            b, context: context, save: { _ in throw CocoaError(.fileWriteUnknown) }
         ))
-        XCTAssertFalse(partner.isCompleted)
-        XCTAssertNil(partner.weight)
-        XCTAssertEqual(partner.updatedAt, partnerUpdatedAt)
-        XCTAssertEqual(session.updatedAt, sessionUpdatedAt)
+        XCTAssertTrue(a.isCompleted)
+        XCTAssertFalse(b.isCompleted)
+        XCTAssertNil(timer.current)
 
         try engine.retrySetSave(in: session, context: context)
-        XCTAssertTrue(partner.isCompleted)
-        XCTAssertEqual(partner.weight, 60)
+        XCTAssertTrue(b.isCompleted)
+        XCTAssertEqual(Set(try XCTUnwrap(timer.current).rest.setIDs), [a.id, b.id])
+    }
+
+    func testRoundRestWaitsOnlyForGroupedMembersWithASetAtThatPosition() throws {
+        let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, nil], setCount: 1)
+        let timer = RestTimerCoordinator(schedulesTasks: false)
+        let engine = ActiveWorkoutEngine(restTimer: timer)
+        let exercises = session.sortedLoggedExercises
+        let extra = try engine.addSet(to: exercises[0], context: context)
+        let (a, b) = (exercises[0].sortedSets[0], exercises[1].sortedSets[0])
+
+        try engine.toggleSetCompletion(b, context: context)
+        XCTAssertFalse(a.isCompleted)
+        XCTAssertNil(timer.current)
+
+        try engine.applyActiveSetRPESelection(a, rpe: 9, preparedValues: .init(weight: 100, reps: 5), context: context)
+        XCTAssertEqual(Set(try XCTUnwrap(timer.current).rest.setIDs), [a.id, b.id],
+                       "The ungrouped exercise isn't in the round")
+
+        try engine.toggleSetCompletion(extra, context: context)
+        XCTAssertEqual(timer.current?.rest.setIDs, [extra.id], "B has no second set, so A's extra set rests alone")
     }
 
     func testSheetMovesSupersetsAsBlocksAndKeepsGroupingThroughRemovalsAndAdditions() throws {

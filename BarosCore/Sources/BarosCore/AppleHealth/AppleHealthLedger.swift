@@ -29,8 +29,19 @@ public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
         var syncVersion: Int64?
         var startedAt: Date?
         var endedAt: Date?
-        /// A save completed on this device, so a later missing copy means the person deleted it in Health.
+        /// A save completed on this device, or a lookup found the copy, so a later missing copy means the
+        /// person deleted it in Health. Otherwise the copy may not be readable here yet: saved while the
+        /// phone was locked, or saved on the paired device and still syncing to this one.
         var isSaveConfirmed: Bool
+        /// When a lookup first missed an unconfirmed copy. After `unconfirmedCopyWait` without it appearing,
+        /// it's treated as deleted in Health, so edits and deletes stop looking for it.
+        ///
+        /// Added after build 212, which ignores it. Left out of the stored entry while `nil`.
+        var missingSince: Date? = nil
+
+        /// How long an unconfirmed copy may stay missing before it counts as deleted in Health. A Watch copy
+        /// reaches the iPhone only when Health syncs, which can wait until the Watch is back in range.
+        static let unconfirmedCopyWait: TimeInterval = 14 * 24 * 60 * 60
     }
 
     /// The command the paired device hasn't acknowledged yet. It is resent until it is.
@@ -72,11 +83,15 @@ public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
         /// the workout is saved again.
         case deletedWithWorkout(HealthCopy)
         /// Terminal: the person deleted the Health copy in the Health app. It is never restored.
-        case removedInHealth(Writer)
-        /// Terminal: this workout never gets a Health copy from this device. A paired-device writer keeps
-        /// its token to name the claim; nothing the paired device sends later revives it. `nil` means no
-        /// writer, for example after write permission was revoked.
-        case abandoned(Writer?)
+        ///
+        /// Builds before #554 stored the copy's writer here. It's ignored when read; those builds can't read
+        /// the entry without it and drop it, which for a terminal entry changes nothing.
+        case removedInHealth
+        /// Terminal: this workout never gets a Health copy from this device. Nothing the paired device sends
+        /// later revives it: its messages act only on a live claim.
+        ///
+        /// Builds before #554 stored an optional writer here. It's ignored when read.
+        case abandoned
     }
 
     /// The state's case without its data, for checks and display that don't need the data.
@@ -111,15 +126,14 @@ public struct AppleHealthLedgerEntry: Codable, Equatable, Sendable {
         }
     }
 
-    /// `nil` until a writer is chosen, and for a workout abandoned without one.
+    /// `nil` until a writer is chosen, and once the entry is terminal.
     var writer: Writer? {
         switch state {
         case .observed, .launchingPairedDevice: nil
         case .recording, .sessionLost: .thisDevice
         case let .pairedDeviceRecording(token, _), let .awaitingPairedDevice(token, _): .pairedDevice(token: token)
         case let .saved(copy), let .deletingWithWorkout(copy), let .deletedWithWorkout(copy): copy.writer
-        case let .removedInHealth(writer): writer
-        case let .abandoned(writer): writer
+        case .removedInHealth, .abandoned: nil
         }
     }
 
@@ -184,6 +198,14 @@ public final class AppleHealthLedgerStore {
         guard cache[entry.workoutID] != entry else { return }
         cache[entry.workoutID] = entry
         persist()
+    }
+
+    public func remove(_ workoutIDs: some Sequence<UUID>) {
+        var didRemove = false
+        for workoutID in workoutIDs where cache.removeValue(forKey: workoutID) != nil {
+            didRemove = true
+        }
+        if didRemove { persist() }
     }
 
     public func removeAll() {

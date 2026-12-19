@@ -270,7 +270,7 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
         if kilograms {
             app.tabButton(.settings).tap()
             let units = app.segmentedControls["WeightUnitPicker"]
-            XCTAssertTrue(units.waitToExist(timeout: 3))
+            app.revealSettingsRow(units)
             units.buttons["Kilograms"].tap()
         }
         let history = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "HistoryTab", "History")).firstMatch

@@ -64,8 +64,6 @@ public final class ActiveWorkoutEngine {
     @ObservationIgnored private var injectedSetSaveFailureCount = 0
     #endif
     public var hasPendingSetSave: Bool { pendingSetSave != nil }
-    @ObservationIgnored public var previousSetsByLoggedExerciseID: [UUID: [PreviousSetPerformance]] = [:]
-    @ObservationIgnored public weak var setInputRegistry: ActiveSetInputRegistry?
     public var pendingSetSaveID: UUID? { pendingSetSave?.id }
 
     public func loadActiveSession(ownerTokenIdentifier: String? = nil, context: ModelContext) {
@@ -889,7 +887,6 @@ public final class ActiveWorkoutEngine {
             set.completedAt = isCompleted ? now : nil
             set.touch(now: now)
         }
-        let roundPartners = !before.isCompleted && set.isCompleted ? completeSupersetRound(of: set, now: now) : []
         do {
             #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
@@ -905,18 +902,23 @@ public final class ActiveWorkoutEngine {
             if before.isCompleted != set.isCompleted {
                 if set.isCompleted, restTimer.isEnabled, let exercise = set.loggedExercise,
                    let session = exercise.session, session.status == .active {
-                    let records = (try? context.fetch(FetchDescriptor<UserSettings>())) ?? []
-                    let settings = UserSettings.visibleSettingsRecords(from: records,
-                        ownerTokenIdentifier: restSettingsOwnerTokenIdentifier ?? session.syncOwnerTokenIdentifier).first
-                    restTimer.start(sessionID: session.id, setID: set.id,
-                        duration: RestDurationLookup.seconds(settings: settings),
-                        participatingSetIDs: roundSetIDs(for: set))
+                    let round = roundSets(for: set)
+                    if round.allSatisfy(\.isCompleted) {
+                        let records = (try? context.fetch(FetchDescriptor<UserSettings>())) ?? []
+                        let settings = UserSettings.visibleSettingsRecords(from: records,
+                            ownerTokenIdentifier: restSettingsOwnerTokenIdentifier ?? session.syncOwnerTokenIdentifier).first
+                        restTimer.start(sessionID: session.id, setID: set.id,
+                            duration: RestDurationLookup.seconds(settings: settings),
+                            participatingSetIDs: round.map(\.id))
+                    } else {
+                        // Starting the next round ends the last rest, as completing any set does.
+                        restTimer.cancel(sessionID: session.id)
+                    }
                 } else {
                     restTimer.cancel(ifStartedBy: set.id)
                 }
             }
         } catch {
-            for (partner, snapshot) in roundPartners.reversed() { snapshot.restore(partner) }
             before.restore(set)
             pendingSetSave = PendingSetSave(set: set, action: action, date: now,
                 sessionID: set.loggedExercise?.session?.id,
@@ -928,45 +930,16 @@ public final class ActiveWorkoutEngine {
         }
     }
 
-    private func roundSetIDs(for set: LoggedSet) -> [UUID] {
+    /// A superset member with no set at this position sits the round out.
+    private func roundSets(for set: LoggedSet) -> [LoggedSet] {
         guard let exercise = set.loggedExercise, let session = exercise.session,
               let position = exercise.sortedSets.firstIndex(where: { $0.id == set.id }),
               let block = SupersetGrouping.blocks(session.sortedLoggedExercises, groupID: \.supersetGroupID)
-                .first(where: { $0.members.contains { $0.id == exercise.id } }) else { return [set.id] }
+                .first(where: { $0.members.contains { $0.id == exercise.id } }) else { return [set] }
         return block.members.compactMap { member in
             let sets = member.sortedSets
-            return sets.indices.contains(position) && sets[position].isCompleted ? sets[position].id : nil
+            return sets.indices.contains(position) ? sets[position] : nil
         }
-    }
-
-    private func completeSupersetRound(of set: LoggedSet, now: Date) -> [(LoggedSet, SetSaveSnapshot)] {
-        guard let exercise = set.loggedExercise, let session = exercise.session, session.status == .active,
-              let position = exercise.sortedSets.firstIndex(where: { $0.id == set.id }),
-              let block = SupersetGrouping.blocks(session.sortedLoggedExercises, groupID: \.supersetGroupID)
-                .first(where: { $0.members.contains { $0.id == exercise.id } }),
-              block.isSuperset else { return [] }
-
-        var partners: [(LoggedSet, SetSaveSnapshot)] = []
-        for partnerExercise in block.members where partnerExercise.id != exercise.id {
-            let sets = partnerExercise.sortedSets
-            guard sets.indices.contains(position), !sets[position].isCompleted else { continue }
-            let partner = sets[position]
-            let snapshot = SetSaveSnapshot(partner)
-            let above = ActiveWorkoutSetSuggestions.resolve(for: sets.map { .init($0) })[position]
-            let previous = previousSetsByLoggedExerciseID[partnerExercise.id].flatMap {
-                $0.indices.contains(position) ? $0[position] : nil
-            }
-            let values = setInputRegistry?.prepareLinkedSet(id: partner.id,
-                current: .init(partner), previous: previous, suggestions: above)
-                ?? ActiveWorkoutSetInput().preparedLinkedValues(
-                    current: .init(partner), previous: previous, suggestions: above)
-            values.write(to: partner)
-            partner.isCompleted = true
-            partner.completedAt = now
-            partner.touch(now: now)
-            partners.append((partner, snapshot))
-        }
-        return partners
     }
 
     private struct SetSaveSnapshot {
