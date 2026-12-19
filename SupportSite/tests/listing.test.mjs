@@ -40,3 +40,10 @@ test("every baros.fit screenshot and recording has an approved hash", () => {
     assert.match(approvedAssets[`assets/${asset}`] ?? "", /^[0-9a-f]{64}$/, `${asset} has no approved hash`);
   }
 });
+
+test("the built homepage uses the recording and poster from the release listing", async () => {
+  const home = await read("SupportSite/dist/index.html");
+  const video = home.match(/<video\b[^>]*>/)?.[0] ?? "";
+  assert.ok(video.includes(`src="/assets/${listing.siteVideo.file}"`));
+  assert.ok(video.includes(`poster="/assets/${listing.siteVideo.poster}"`));
+});
