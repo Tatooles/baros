@@ -172,7 +172,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
             return
         }
         let mirror = session.flatMap { session in mirrors.first { $0.value === session }?.key }
-        dispatch(.received(message, over: mirror))
+        dispatch(.received(message, over: mirror, at: .now))
     }
 
     private func dropMirroredSession(_ session: HKWorkoutSession) {

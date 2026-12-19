@@ -155,7 +155,7 @@ final class WatchWorkoutStateTests: XCTestCase {
             row("a claim for a workout already answered is refused", answered, claimMessage(sessionID: sessionID), answered, []),
             row("a second claim is ignored", recording, claimMessage(sessionID: sessionID), recording, []),
             row("a claim with no session is ignored", idle, claimMessage(sessionID: sessionID), idle, []),
-            row("no claim by the deadline: the session ends", waiting, .timerFired(.claimDeadline), idle, discarded),
+            row("an unclaimed session ends and tells the phone to fall back", waiting, .timerFired(.claimDeadline), idle, discarded + [launchFailed(now)]),
             row("the deadline is moot once claimed", settingUp, .timerFired(.claimDeadline), settingUp, []),
             row("the iPhone declines this session", waiting, .received(.declineClaim(sessionID: sessionID)), idle, discarded),
             row("a decline for another session is ignored", waiting, .received(.declineClaim(sessionID: otherSessionID)), waiting, []),
@@ -182,7 +182,6 @@ final class WatchWorkoutStateTests: XCTestCase {
                 waiting, .received(.declineClaim(sessionID: sessionID, isIPhoneRecording: false)), idle, discarded
             ),
             row("abandoned because the workout ended: idle", waiting, abandon(isIPhoneRecording: false), idle, discarded),
-            row("a decline from a build without the flag: idle", waiting, .received(.declineClaim(sessionID: sessionID)), idle, discarded),
             row("a claimed session isn't declined", recording, declined, recording, []),
             row("OK returns to the idle screen", onIPhone, .noticeDismissed, idle, [.cancelTimers([.iPhoneRecordingNotice])]),
             row("after a while it returns to the idle screen", onIPhone, .timerFired(.iPhoneRecordingNotice), idle, []),

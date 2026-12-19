@@ -79,7 +79,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case recordingOnIPhone
     }
 
-    /// Without a claim by then, the session ends and discards (the iPhone has given up on the Watch).
+    /// Without a claim by then, end the session and tell a still-waiting phone to take over.
     static let claimDeadline: TimeInterval = 45
     static let maximumSessionAge: TimeInterval = 6 * 60 * 60
     /// After End, how long to wait for the iPhone's answer before discarding.
@@ -355,9 +355,10 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case .readiness:
             announceReadiness(&effects)
         case .claimDeadline:
-            guard case .waitingForClaim = phase else { return }
+            guard case let .waitingForClaim(session) = phase else { return }
             effects.append(.log("claim deadline passed: ending"))
             discard(acknowledging: nil, &effects)
+            effects.append(.sendNow(.launchFailed(attemptedAt: session.startDate)))
         case .ageLimit:
             switch phase {
             case .idle, .ending, .iPhoneRecording: break // Cancelled when the finish began.

@@ -33,8 +33,8 @@ final class WatchLaunchHandshakeTests: XCTestCase {
 
     // MARK: Events and effects that recur
 
-    private func readiness(startedAfter seconds: TimeInterval, over mirror: Handshake.MirrorID?) -> WatchLaunchEvent {
-        .received(.readyForClaim(sessionID: sessionID, sessionStartedAt: after(seconds)), over: mirror)
+    private func readiness(startedAfter seconds: TimeInterval, over mirror: Handshake.MirrorID?, at receipt: Date? = nil) -> WatchLaunchEvent {
+        .received(.readyForClaim(sessionID: sessionID, sessionStartedAt: after(seconds)), over: mirror, at: receipt ?? after(max(0, seconds) + 2))
     }
 
     private func decline(isIPhoneRecording: Bool, over mirror: Handshake.MirrorID?) -> [WatchLaunchEffect] {
@@ -160,7 +160,7 @@ final class WatchLaunchHandshakeTests: XCTestCase {
             row("the ready session repeats: ignored", ready, readiness(startedAfter: 30, over: mirror), ready, []),
             row(
                 "another session while one is ready: declined",
-                ready, .received(.readyForClaim(sessionID: otherSessionID, sessionStartedAt: after(30)), over: otherMirror),
+                ready, .received(.readyForClaim(sessionID: otherSessionID, sessionStartedAt: after(30)), over: otherMirror, at: after(32)),
                 ready, [.sendNow(.declineClaim(sessionID: otherSessionID, isIPhoneRecording: false), over: otherMirror)]
             ),
             row(
@@ -199,6 +199,21 @@ final class WatchLaunchHandshakeTests: XCTestCase {
         }
         check([
             row(
+                "readiness queued before the Watch discarded its session arrives before mirror end",
+                mirrored, readiness(startedAfter: 1, over: mirror, at: after(48)), fellBack,
+                decline(isIPhoneRecording: true, over: mirror) + failed(.timedOut)
+            ),
+            row(
+                "readiness with no safe delivery margin falls back before the Watch discards",
+                mirrored, readiness(startedAfter: 1, over: mirror, at: after(36)), fellBack,
+                decline(isIPhoneRecording: true, over: mirror) + failed(.timedOut)
+            ),
+            row(
+                "a fresh session after the launch deadline cannot beat a delayed timer",
+                mirrored, readiness(startedAfter: 89, over: mirror, at: abandonedAt), fellBack,
+                decline(isIPhoneRecording: true, over: mirror) + failed(.timedOut)
+            ),
+            row(
                 "timed out with no session: the iPhone records, and launches wait out the quarantine",
                 launching, .timedOut(requestedAt: requestedAt, at: abandonedAt),
                 fellBack,
@@ -231,13 +246,13 @@ final class WatchLaunchHandshakeTests: XCTestCase {
             row("a throw for another launch is ignored", launching, .watchAppLaunchFailed(requestedAt: after(-1)), launching, []),
             row(
                 "the Watch couldn't start a session for this launch",
-                mirrored, .received(.launchFailed(attemptedAt: after(-5)), over: nil), idle, failed(.launchFailed)
+                mirrored, .received(.launchFailed(attemptedAt: after(-5)), over: nil, at: after(1)), idle, failed(.launchFailed)
             ),
             row(
                 "a failure from before this launch is ignored",
-                mirrored, .received(.launchFailed(attemptedAt: after(-6)), over: nil), mirrored, []
+                mirrored, .received(.launchFailed(attemptedAt: after(-6)), over: nil, at: after(1)), mirrored, []
             ),
-            row("a failure once ready is ignored", ready, .received(.launchFailed(attemptedAt: after(1)), over: nil), ready, []),
+            row("a failure once ready is ignored", ready, .received(.launchFailed(attemptedAt: after(1)), over: nil, at: after(2)), ready, []),
         ])
     }
 

@@ -43,6 +43,9 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
     static let abandonedLaunchQuarantine: TimeInterval = 5 * 60
     /// Allows for clock differences between iPhone and Watch.
     static let clockTolerance: TimeInterval = 5
+    /// The 90 seconds cover waking the app. Once the Watch starts its session it has its own deadline.
+    /// Leave room for both clock skew and delivery of the claim back to the Watch.
+    private static let claimDeliveryMargin: TimeInterval = 5
 
     var phase: Phase = .idle
     /// The Watch repeats readiness until a claim arrives, so readiness from the claimed session means the
@@ -95,8 +98,8 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
             }
             return []
 
-        case let .received(message, mirror):
-            return receive(message, over: mirror)
+        case let .received(message, mirror, receivedAt):
+            return receive(message, over: mirror, at: receivedAt)
 
         case let .timedOut(requestedAt, abandonedAt):
             guard case let .launching(launch) = phase, launch.requestedAt == requestedAt else { return [] }
@@ -122,7 +125,7 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
         }
     }
 
-    private mutating func receive(_ message: WatchWorkoutMessage, over mirror: MirrorID?) -> [WatchLaunchEffect] {
+    private mutating func receive(_ message: WatchWorkoutMessage, over mirror: MirrorID?, at receivedAt: Date) -> [WatchLaunchEffect] {
         switch message {
         case let .launchFailed(attemptedAt):
             // The Watch couldn't start a session for this launch: record on the iPhone now.
@@ -139,6 +142,13 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
                 // Over WatchConnectivity: wait for the repeat over this launch's mirror.
                 guard let mirror else { return [] }
                 if mirror == launch.mirror {
+                    let age = receivedAt.timeIntervalSince(sessionStartedAt)
+                    let cutoff = WatchWorkoutState.claimDeadline - Self.clockTolerance - Self.claimDeliveryMargin
+                    guard age < cutoff, receivedAt.timeIntervalSince(launch.requestedAt) < Self.launchTimeout else {
+                        fellBackLaunchRequestedAt = launch.requestedAt
+                        let decline = WatchWorkoutMessage.declineClaim(sessionID: sessionID, isIPhoneRecording: true)
+                        return [.sendNow(decline, over: mirror)] + fail(.timedOut)
+                    }
                     phase = .ready(ReadySession(sessionID: sessionID, mirror: mirror))
                     return [.cancelTimeout, .storeUnresolvedLaunch(nil), .finished(.ready)]
                 }
@@ -155,7 +165,7 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
         }
     }
 
-    /// The Watch said no session will follow: no quarantine, and nothing to tell it.
+    /// No more sessions can follow this launch. Clear the quarantine before completing it.
     private mutating func fail(_ failure: AppleHealthWatchLaunchFailure) -> [WatchLaunchEffect] {
         phase = .idle
         return [.cancelTimeout, .storeUnresolvedLaunch(nil), .finished(.failed(failure))]
@@ -195,7 +205,7 @@ public enum WatchLaunchEvent: Equatable, Sendable {
     case mirrorAdopted(WatchLaunchHandshake.MirrorID)
     case mirrorEnded(WatchLaunchHandshake.MirrorID)
     /// A message from the Watch, over a mirrored session or (with `nil`) WatchConnectivity.
-    case received(WatchWorkoutMessage, over: WatchLaunchHandshake.MirrorID?)
+    case received(WatchWorkoutMessage, over: WatchLaunchHandshake.MirrorID?, at: Date)
     case timedOut(requestedAt: Date, at: Date)
     /// The workout ended, or a local-data reset began, while the launch waited.
     case cancelled(at: Date)
