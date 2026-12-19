@@ -13,7 +13,9 @@ final class WatchWorkoutMessageTests: XCTestCase {
             .readyForClaim(sessionID: sessionID, sessionStartedAt: date),
             .launchFailed(attemptedAt: date),
             .declineClaim(sessionID: sessionID),
+            .declineClaim(sessionID: sessionID, isIPhoneRecording: true),
             .abandonLaunch(requestedAt: date, abandonedAt: date.addingTimeInterval(20)),
+            .abandonLaunch(requestedAt: date, abandonedAt: date.addingTimeInterval(20), isIPhoneRecording: false),
             .claim(workoutID: workoutID, startedAt: date, token: token, syncVersion: 7, sessionID: sessionID),
             .command(.finish(workoutID: workoutID, token: token, endedAt: date)),
             .command(.discard(workoutID: workoutID, token: token)),
@@ -44,6 +46,27 @@ final class WatchWorkoutMessageTests: XCTestCase {
             XCTAssertThrowsError(try WatchWorkoutMessage(data: data), json) { error in
                 XCTAssertEqual(error as? WatchWorkoutMessage.DecodingError, .malformed, json)
             }
+        }
+    }
+
+    /// A Watch or iPhone on a build before #553 can be paired with one after it, in either direction.
+    func testIPhoneRecordingFlagReadsAcrossBuilds() throws {
+        let olderDecline = #"{"message":{"declineClaim":{"sessionID":"C4A9E7F1-2B3D-4E5F-8A6B-9C0D1E2F3A03"}},"version":1}"#
+        XCTAssertEqual(try WatchWorkoutMessage(data: Data(olderDecline.utf8)), .declineClaim(sessionID: sessionID, isIPhoneRecording: nil))
+
+        /// The cases an older build decodes, without the flag.
+        enum OlderMessage: Decodable, Equatable {
+            case declineClaim(sessionID: UUID)
+            case abandonLaunch(requestedAt: Date, abandonedAt: Date)
+        }
+        struct OlderEnvelope: Decodable { let message: OlderMessage }
+        let newer: [(WatchWorkoutMessage, OlderMessage)] = [
+            (.declineClaim(sessionID: sessionID, isIPhoneRecording: true), .declineClaim(sessionID: sessionID)),
+            (.abandonLaunch(requestedAt: date, abandonedAt: date, isIPhoneRecording: true), .abandonLaunch(requestedAt: date, abandonedAt: date)),
+        ]
+        for (message, older) in newer {
+            let data = try XCTUnwrap(message.encoded())
+            XCTAssertEqual(try JSONDecoder().decode(OlderEnvelope.self, from: data).message, older)
         }
     }
 

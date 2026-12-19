@@ -27,6 +27,27 @@ struct WatchWorkoutView: View {
             }
         case .recording, .ending:
             workout
+        case .recordingOnIPhone:
+            // The iPhone gave up waiting for the Watch and records this workout itself (#553). The idle screen
+            // would ask the person to start a workout they already started.
+            ScrollView {
+                VStack(spacing: 6) {
+                    Image(systemName: "iphone")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text("Recording on your iPhone")
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                    Text("Your iPhone is saving this workout to Health.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("OK") { manager.dismissNotice() }
+                        .accessibilityIdentifier("BarosWatchRecordingOnIPhoneOK")
+                }
+            }
+            .accessibilityIdentifier("BarosWatchRecordingOnIPhone")
         }
     }
 

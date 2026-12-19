@@ -28,8 +28,14 @@ final class WatchWorkoutManager {
     private var state: WatchWorkoutState
     /// Debug builds' `--uitest-watch-recording` screen, shown until something happens.
     private var uiTestRecording: (startDate: Date, heartRate: Int)?
+    /// Debug builds' `--uitest-watch-recording-on-iphone` screen, shown until something happens.
+    private var isUITestRecordingOnIPhone = false
 
-    var phase: WatchWorkoutState.ScreenPhase { uiTestRecording == nil ? state.screenPhase : .recording }
+    var phase: WatchWorkoutState.ScreenPhase {
+        if uiTestRecording != nil { return .recording }
+        if isUITestRecordingOnIPhone { return .recordingOnIPhone }
+        return state.screenPhase
+    }
     var startDate: Date? { uiTestRecording?.startDate ?? state.startDate }
     var heartRate: Int? { uiTestRecording?.heartRate ?? state.heartRate }
 
@@ -57,6 +63,7 @@ final class WatchWorkoutManager {
         if ProcessInfo.processInfo.arguments.contains("--uitest-watch-recording") {
             uiTestRecording = (startDate: .now.addingTimeInterval(-754), heartRate: 132)
         }
+        isUITestRecordingOnIPhone = ProcessInfo.processInfo.arguments.contains("--uitest-watch-recording-on-iphone")
         #endif
     }
 
@@ -75,7 +82,7 @@ final class WatchWorkoutManager {
         #if DEBUG
         WatchDiagnostics.log("launch: start, phase \(phase), build \(Self.buildStamp), reachable \(messaging.isReachable)")
         #endif
-        uiTestRecording = nil
+        clearUITestScreens()
         // A session that's saving or setting up gets a moment to finish first.
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: Self.previousSessionTimeout)
@@ -105,9 +112,9 @@ final class WatchWorkoutManager {
     }
 
     private func recoverNow() async {
-        uiTestRecording = nil
+        clearUITestScreens()
         // A session already running here was started or recovered after the relaunch, which settled recovery.
-        guard state.phase == .idle else { return }
+        guard state.phase.session == nil else { return }
         guard let recovered = await health.recover() else {
             dispatch(.nothingRecovered)
             return
@@ -123,8 +130,19 @@ final class WatchWorkoutManager {
 
     /// The End button.
     func endFromWatch() {
-        uiTestRecording = nil
+        clearUITestScreens()
         dispatch(.endTapped(at: .now))
+    }
+
+    /// OK on the "Recording on your iPhone" screen.
+    func dismissNotice() {
+        clearUITestScreens()
+        dispatch(.noticeDismissed)
+    }
+
+    private func clearUITestScreens() {
+        uiTestRecording = nil
+        isUITestRecordingOnIPhone = false
     }
 
     private func afterLifecycle(_ work: @escaping @MainActor () async -> Void) async {

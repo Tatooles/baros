@@ -214,12 +214,10 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         watch.holdsLaunch = true
         let reconciler = makeReconciler()
         source.snapshots = [snapshot(.active)]
-        let pass = reconciler.requestReconciliation()
-        while !watch.isLaunchHeld { await Task.yield() }
+        await reconciler.requestReconciliation().value
 
         source.snapshots = [snapshot(.discarded)]
-        reconciler.requestReconciliation()
-        await pass.value
+        await reconciler.requestReconciliation().value
 
         XCTAssertEqual(watch.launchCancellations, 1)
         XCTAssertTrue(recorder.liveIDs.isEmpty, "No iPhone session for a workout discarded during the launch")
@@ -231,18 +229,105 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         watch.holdsLaunch = true
         let reconciler = makeReconciler()
         source.snapshots = [snapshot(.active)]
-        let pass = reconciler.requestReconciliation()
-        while !watch.isLaunchHeld { await Task.yield() }
+        await reconciler.requestReconciliation().value
 
         source.snapshots = [snapshot(.completed, endedAfter: 1)]
-        reconciler.requestReconciliation()
-        await pass.value
+        await reconciler.requestReconciliation().value
 
         XCTAssertEqual(watch.launchCancellations, 1)
         XCTAssertTrue(recorder.liveIDs.isEmpty)
         XCTAssertEqual(recorder.saveAttempts, 1)
         XCTAssertEqual(ledger.entry(for: id)?.writer, .thisDevice)
         XCTAssertEqual(outcomes.recorded, [.watchLaunchFellBack(.workoutEnded), .saved(by: .iPhone, method: .fallback, isConfirmed: true)])
+    }
+
+    /// #553: the iPhone now waits longer for a slow Watch, so the wait mustn't hold up other Health work.
+    func testASlowWatchLaunchDoesNotHoldUpOtherHealthWork() async {
+        // Sorts after `id`, so the launch starts first in the pass.
+        let editedID = UUID(uuidString: "FFFFFFFF-FFFF-4FFF-BFFF-FFFFFFFFFFFF")!
+        let savedEnd = start.addingTimeInterval(-3600)
+        ledger.save(AppleHealthLedgerEntry(workoutID: editedID, state: .saved(.init(
+            writer: .thisDevice, syncVersion: 1, startedAt: start.addingTimeInterval(-7200), endedAt: savedEnd, isSaveConfirmed: true
+        ))))
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start.addingTimeInterval(-7200), endedAt: savedEnd)
+        let edited = AppleHealthWorkoutSnapshot(
+            workoutID: editedID, status: .completed, startedAt: start.addingTimeInterval(-7200),
+            endedAt: savedEnd.addingTimeInterval(600), updatedAt: start, isDeleted: false, isVisible: true
+        )
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active), edited]
+
+        await reconciler.requestReconciliation().value
+
+        XCTAssertTrue(watch.isLaunchHeld)
+        XCTAssertEqual(recorder.saveAttempts, 1, "The edit reached Health while the Watch launch waited")
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .launchingPairedDevice)
+
+        // Another pass while the launch still waits leaves the launching workout alone.
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .launchingPairedDevice)
+
+        // Another edit is in flight when the Watch answers. Claim before the save returns.
+        recorder.onWrite = { [unowned self] in
+            watch.finishLaunch(.ready)
+            XCTAssertEqual(watch.claims.count, 1)
+        }
+        source.snapshots[1] = AppleHealthWorkoutSnapshot(
+            workoutID: editedID, status: .completed, startedAt: edited.startedAt,
+            endedAt: savedEnd.addingTimeInterval(900), updatedAt: start, isDeleted: false, isVisible: true
+        )
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(watch.claims.count, 1)
+        XCTAssertEqual(ledger.entry(for: id)?.writer, .pairedDevice(token: watch.claims.first!.token))
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+    }
+
+    func testALaunchThatTimesOutWhileOtherPassesRunFallsBackToTheIPhone() async {
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        await reconciler.requestReconciliation().value
+        await reconciler.requestReconciliation().value
+
+        watch.finishLaunch(.failed(.timedOut))
+        await reconciler.requestReconciliation().value
+
+        XCTAssertTrue(watch.claims.isEmpty)
+        XCTAssertEqual(recorder.liveIDs, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.writer, .thisDevice)
+        XCTAssertEqual(outcomes.recorded, [.watchLaunchFellBack(.timedOut)])
+    }
+
+    func testTurningOffHealthWhileWaitingCancelsBothWriters() async {
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        await startOnWatch(reconciler)
+        settingEnabled = false
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(watch.launchCancellations, 1)
+        XCTAssertTrue(watch.claims.isEmpty)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+    }
+
+    func testALocalDataResetDuringTheWatchLaunchEndsItAndClaimsNothing() async {
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        source.snapshots = [snapshot(.active)]
+        await reconciler.requestReconciliation().value
+
+        reconciler.prepareForLocalDataReset()
+        XCTAssertEqual(watch.launchCancellations, 1, "The Watch session is told to end")
+        source.snapshots = []
+        reconciler.resumeAfterLocalDataReset(succeeded: true)
+        await reconciler.requestReconciliation().value
+
+        XCTAssertTrue(watch.claims.isEmpty)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+        XCTAssertTrue(ledger.entries.isEmpty)
     }
 
     func testEditingAWatchSavedWorkoutReplacesItsHealthCopy() async {
@@ -392,22 +477,28 @@ private final class FakeWatchLink: AppleHealthWatchLinking {
     /// When set, a launch waits until `cancelLaunch`, like a Watch that never answers.
     var holdsLaunch = false
     var launchCancellations = 0
-    private var heldLaunch: CheckedContinuation<AppleHealthWatchLaunchResult, Never>?
+    private var heldLaunch: (@MainActor (AppleHealthWatchLaunchResult) -> Void)?
 
-    func prepareWatchSession(workoutID: UUID) async -> AppleHealthWatchLaunchResult {
-        guard holdsLaunch else { return isReady ? .ready : .failed(.timedOut) }
-        return await withCheckedContinuation { heldLaunch = $0 }
+    func prepareWatchSession(_ completion: @escaping @MainActor (AppleHealthWatchLaunchResult) -> Void) {
+        heldLaunch = completion
+        if !holdsLaunch { finishLaunch(isReady ? .ready : .failed(.timedOut)) }
     }
 
     func cancelLaunch() {
         launchCancellations += 1
-        heldLaunch?.resume(returning: .failed(.workoutEnded))
-        heldLaunch = nil
+        finishLaunch(.failed(.workoutEnded))
     }
 
     var isLaunchHeld: Bool { heldLaunch != nil }
 
-    func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) async {
+    /// Ends a held launch, like a Watch that answers late or a launch that times out.
+    func finishLaunch(_ result: AppleHealthWatchLaunchResult) {
+        let completion = heldLaunch
+        heldLaunch = nil
+        completion?(result)
+    }
+
+    func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) {
         writerWhenClaimWasSent = ledger?.entry(for: workoutID)?.writer
         claims.append((workoutID, token))
     }
