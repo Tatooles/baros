@@ -300,6 +300,19 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(outcomes.recorded, [.watchLaunchFellBack(.timedOut)])
     }
 
+    func testTurningOffHealthWhileWaitingCancelsBothWriters() async {
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        await startOnWatch(reconciler)
+        settingEnabled = false
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(watch.launchCancellations, 1)
+        XCTAssertTrue(watch.claims.isEmpty)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+    }
+
     func testALocalDataResetDuringTheWatchLaunchEndsItAndClaimsNothing() async {
         watch.holdsLaunch = true
         let reconciler = makeReconciler()

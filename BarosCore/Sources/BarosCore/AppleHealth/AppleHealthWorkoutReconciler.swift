@@ -67,7 +67,7 @@ public final class AppleHealthWorkoutReconciler {
     @discardableResult
     public func requestReconciliation() -> Task<Void, Never> {
         isReconciliationPending = true
-        cancelLaunchIfWorkoutEnded()
+        cancelIneligibleLaunch()
         if let recovery { return recovery }
         if let drainTask { return drainTask }
         let task = Task { [weak self] in
@@ -169,20 +169,19 @@ public final class AppleHealthWorkoutReconciler {
         requestReconciliation()
     }
 
-    /// A workout finished or discarded during its Watch launch would otherwise leave the Watch waiting for
-    /// the whole launch timeout. Stop the wait now.
-    private func cancelLaunchIfWorkoutEnded() {
+    /// End a pending launch as soon as the workout ends, the owner changes or writing turns off.
+    private func cancelIneligibleLaunch() {
         guard let watchLaunch, watchLaunchFailure == nil else { return }
-        guard !isStillActive(watchLaunch.workoutID) else { return }
+        guard !currentEnvironment().allowsWriting || !isStillActiveAndVisible(watchLaunch.workoutID) else { return }
         watchLink?.cancelLaunch()
     }
 
-    private func isStillActive(_ workoutID: UUID) -> Bool {
+    private func isStillActiveAndVisible(_ workoutID: UUID) -> Bool {
         guard let snapshots = try? snapshotSource.snapshots(includingWorkoutIDs: [workoutID]) else {
             return true // Unknown isn't "ended": record it as before.
         }
         guard let snapshot = snapshots.first(where: { $0.workoutID == workoutID }) else { return false }
-        return !snapshot.isDeleted && snapshot.status == .active
+        return !snapshot.isDeleted && snapshot.status == .active && snapshot.isVisible
     }
 
     private func drain() async {
@@ -498,7 +497,7 @@ public final class AppleHealthWorkoutReconciler {
         let workoutID = launch.workoutID
         guard isCurrent(launch.generation),
               case let .launchingPairedDevice(session)? = ledger.entry(for: workoutID)?.state else { return }
-        let active = isStillActive(workoutID)
+        let active = isStillActiveAndVisible(workoutID)
         outcomeReporter?.record(.watchLaunchFellBack(active ? failure : .workoutEnded))
         guard active, currentEnvironment().allowsWriting else {
             update(workoutID, launch.generation) { $0.state = .sessionLost(session) }
