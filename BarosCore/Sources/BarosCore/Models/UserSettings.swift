@@ -39,7 +39,7 @@ public final class UserSettings: Identifiable {
         self.deletedAt = deletedAt
     }
 
-    var isDeleted: Bool {
+    public var isDeleted: Bool {
         deletedAt != nil
     }
 

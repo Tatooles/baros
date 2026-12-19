@@ -72,7 +72,7 @@ public final class LoggedExercise: Identifiable {
             .sorted { $0.orderIndex < $1.orderIndex }
     }
 
-    var isDeleted: Bool {
+    public var isDeleted: Bool {
         deletedAt != nil
     }
 
