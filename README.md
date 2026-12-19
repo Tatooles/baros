@@ -176,21 +176,3 @@ For RC validation or production auth/sync troubleshooting, run a focused product
 4. If a direct `authSmoke:me` check is needed, run it from a Debug build temporarily pointed at the production Clerk and Convex values because Developer Diagnostics is Debug-only.
 
 Record smoke-test evidence on the relevant release issue when the check is part of release validation.
-
-## Agent / MCP Workflow
-
-This repo includes `.xcodebuildmcp/config.yaml` for agents that use XcodeBuildMCP.
-
-Install XcodeBuildMCP locally and install its MCP server skill:
-
-```sh
-xcodebuildmcp init --client agents --skill mcp
-```
-
-Then run project setup as needed:
-
-```sh
-xcodebuildmcp setup
-```
-
-Keep physical device IDs and machine-specific simulator UUIDs in local session defaults. Do not commit them to the repo config.
