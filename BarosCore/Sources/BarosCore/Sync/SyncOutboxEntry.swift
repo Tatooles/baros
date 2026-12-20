@@ -1,6 +1,11 @@
 import Foundation
 import SwiftData
 
+/// A nil scope sends the entire record, including updates from older builds.
+enum SyncFieldScope: String {
+    case layout, content
+}
+
 @Model
 public final class SyncOutboxEntry: Identifiable {
     @Attribute(.unique) public var id: UUID
@@ -23,6 +28,9 @@ public final class SyncOutboxEntry: Identifiable {
     var nextAttemptAt: Date?
     /// The server's error code for the last rejection, or nil when uncoded.
     var lastRejectionCode: String?
+    private var fieldScopeRaw: String?
+    /// A pending create on 1.5.1 could include a note edited before this reorder.
+    var pendingCreateUpdatedAt: Double?
 
     init(
         id: UUID = UUID(),
@@ -78,6 +86,11 @@ public final class SyncOutboxEntry: Identifiable {
     var operation: SyncOperation? {
         get { SyncOperation(rawValue: operationRaw) }
         set { operationRaw = newValue?.rawValue ?? "" }
+    }
+
+    var fieldScope: SyncFieldScope? {
+        get { operation == .update ? fieldScopeRaw.flatMap(SyncFieldScope.init(rawValue:)) : nil }
+        set { fieldScopeRaw = newValue?.rawValue }
     }
 
     public var status: SyncOutboxStatus? {
