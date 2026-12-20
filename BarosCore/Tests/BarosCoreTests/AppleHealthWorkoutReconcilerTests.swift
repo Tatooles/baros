@@ -576,6 +576,34 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertNotEqual(ledger.entry(for: id)?.phase, .recording, "Its session was discarded and isn't brought back")
     }
 
+    func testFailedResetResumesAnInterruptedHealthDelete() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .deletingWithWorkout(confirmedCopy)))
+        recorder.savedIDs = [id]
+        source.snapshots = [completed(endedAfter: 50, updatedAfter: 100, isDeleted: true)]
+        let reconciler = makeReconciler()
+
+        reconciler.prepareForLocalDataReset()
+        reconciler.resumeAfterLocalDataReset(succeeded: false)
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(recorder.deletedIDs, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
+    }
+
+    func testFailedResetKeepsADeletedHealthCopyRestorable() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .deletedWithWorkout(confirmedCopy)))
+        source.snapshots = [completed(endedAfter: 50, updatedAfter: 100, isDeleted: true)]
+        let reconciler = makeReconciler()
+
+        reconciler.prepareForLocalDataReset()
+        reconciler.resumeAfterLocalDataReset(succeeded: false)
+        await reconciler.requestReconciliation().value
+
+        source.snapshots = [completed(endedAfter: 50, updatedAfter: 200)]
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(recorder.fallbackSaves, [id])
+    }
+
     func testExistingCopyRecordsWhatHealthActuallyHolds() async {
         ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(.init(startedAt: start, syncVersion: 1))))
         source.snapshots = [snapshot(.completed, endedAfter: 50)]
@@ -657,6 +685,52 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(recorder.fallbackSaves, [id])
         XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt,start.addingTimeInterval(65 * 60))
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+    }
+
+    func testRefusedReplacementReachesTheSameCopyOnTheNextPass() async {
+        saveConfirmed()
+        recorder.savedIDs = [id]
+        recorder.saveFailure = .terminal
+        source.snapshots = [completed(endedAfter: 65, updatedAfter: 120)]
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(recorder.saveAttempts, 1)
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+
+        recorder.saveFailure = nil
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(recorder.fallbackSaves, [id])
+        XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt, start.addingTimeInterval(65 * 60))
+    }
+
+    func testRefusedDeleteChecksForTheCopyAgainOnTheNextPass() async {
+        saveConfirmed()
+        recorder.savedIDs = [id]
+        recorder.deleteFailure = .terminal
+        source.snapshots = [completed(endedAfter: 50, updatedAfter: 100, isDeleted: true)]
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+
+        recorder.deleteFailure = nil
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(recorder.deletedIDs, [id])
+    }
+
+    func testRefusedDeleteAfterAnInterruptionKeepsThePendingDelete() async {
+        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .deletingWithWorkout(confirmedCopy)))
+        recorder.deleteFailure = .terminal
+        source.snapshots = [completed(endedAfter: 50, updatedAfter: 100, isDeleted: true)]
+        let reconciler = makeReconciler()
+
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .deletingWithWorkout)
+
+        recorder.deleteFailure = nil
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
     }
 
     func testHealthAccessRevokedDuringTheReplacementLookupKeepsTheCopyLinked() async {
