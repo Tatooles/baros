@@ -188,7 +188,7 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
             return [.sendNow(.declineClaim(sessionID: sessionID, isIPhoneRecording: isIPhoneRecording), over: mirror)]
 
         case .declineClaim, .abandonLaunch, .claim, .command, .continueRecording, .acknowledged, .statusRequest,
-             .heartRate:
+             .heartRate, .rest:
             return []
         }
     }

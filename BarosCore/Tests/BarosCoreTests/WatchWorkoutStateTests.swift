@@ -416,6 +416,48 @@ final class WatchWorkoutStateTests: XCTestCase {
         ])
     }
 
+    func testRestCanArriveBeforeClaimAndExpiresWithoutAnotherMessage() throws {
+        var state = waiting
+        let rest = WatchRestSnapshot(workoutID: claim.workoutID, interval: DateInterval(start: now, duration: 90))
+        let data = try XCTUnwrap(WatchWorkoutMessage.rest(rest, updatedAt: now).encoded())
+        let message = try WatchWorkoutMessage(data: data)
+        XCTAssertFalse(message.isDurable)
+        XCTAssertTrue(state.handle(.received(message)).isEmpty)
+        XCTAssertNil(state.rest)
+        _ = state.handle(.received(.claim(
+            workoutID: claim.workoutID, startedAt: workoutStart, token: claim.token, syncVersion: 1, sessionID: sessionID
+        )))
+        _ = state.handle(.setUpFinished(sessionID: sessionID, succeeded: true))
+        let remaining = try XCTUnwrap(state.rest?.countdown(at: now.addingTimeInterval(30.5)))
+        XCTAssertEqual(remaining.seconds, 60)
+        XCTAssertEqual(remaining.fraction, 59.5 / 90, accuracy: 0.0001)
+        XCTAssertNil(state.rest?.countdown(at: now.addingTimeInterval(90)))
+        XCTAssertEqual(state.screenPhase, .recording)
+    }
+
+    func testRestReplayCannotUndoReplacementOrClearAndNeverChangesFinish() {
+        var state = recording
+        func receive(_ start: Date?, revision: TimeInterval, workoutID: UUID? = nil) {
+            let snapshot = WatchRestSnapshot(workoutID: workoutID ?? claim.workoutID,
+                                             interval: start.map { DateInterval(start: $0, duration: 90) })
+            XCTAssertTrue(state.handle(.received(.rest(snapshot, updatedAt: now.addingTimeInterval(revision)))).isEmpty)
+        }
+        receive(now, revision: 0)
+        receive(now.addingTimeInterval(10), revision: 10)
+        receive(now, revision: 0)
+        receive(nil, revision: 50, workoutID: otherWorkoutID)
+        XCTAssertEqual(state.rest?.countdown(at: now.addingTimeInterval(10))?.seconds, 90)
+        receive(nil, revision: 11)
+        receive(now, revision: 10)
+        XCTAssertNil(state.rest?.countdown(at: now.addingTimeInterval(12)))
+        receive(now, revision: 12)
+        var withoutRest = recording
+        XCTAssertEqual(state.handle(.received(.command(finish))), withoutRest.handle(.received(.command(finish))))
+        XCTAssertNil(state.rest)
+        receive(now, revision: 13)
+        XCTAssertNil(state.rest)
+    }
+
     func testHeartRate() {
         func recording(heartRate: Int?, sentAt: Date) -> State {
             var session = claimed

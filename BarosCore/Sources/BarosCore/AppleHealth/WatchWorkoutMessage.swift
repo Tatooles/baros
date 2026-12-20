@@ -30,6 +30,8 @@ public enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     case command(AppleHealthWatchCommand)
     /// iPhone → Watch: the Baros workout is still active; keep recording.
     case continueRecording(workoutID: UUID)
+    /// iPhone → Watch: display only. Older builds ignore this separate message.
+    case rest(WatchRestSnapshot, updatedAt: Date)
     /// Watch → iPhone: the result of a command.
     case acknowledged(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome)
     /// Watch → iPhone: what should happen to this session (after a relaunch, or from the End button).
@@ -79,7 +81,7 @@ public enum WatchWorkoutMessage: Codable, Equatable, Sendable {
         switch self {
         case .command, .acknowledged: true
         case .readyForClaim, .launchFailed, .declineClaim, .abandonLaunch, .claim, .continueRecording, .statusRequest,
-             .heartRate: false
+             .heartRate, .rest: false
         }
     }
 }
