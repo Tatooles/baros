@@ -106,7 +106,7 @@ When a user signs in, Baros uses Clerk for authentication and Convex for account
 - Authentication identifiers and session data processed by Clerk.
 - Synced exercises, workout history, sets (including durations), templates, notes, and user settings stored in Convex.
 
-For App Functionality, disclose synced exercise and workout data as Fitness and free-form notes as Other User Content. Both are linked to the signed-in account. The fitness data comes from the Baros log, independently of Apple Health permissions.
+For App Functionality, disclose Email Address, Name, and User ID for account features, Fitness for synced exercise and workout data, and Other User Content for free-form notes. These data types are linked to the signed-in account. The fitness data comes from the Baros log, independently of Apple Health permissions.
 
 ### Tracking
 
@@ -116,7 +116,7 @@ Baros does not use third-party advertising, cross-app tracking, or product analy
 
 Apple, Clerk, Convex, Sentry, Vercel, and platform providers may process diagnostics needed to operate, secure, and troubleshoot Baros and its services. Production Baros builds use Sentry for crash data, app-hang/performance data, and other diagnostic data such as classified Durable Sync Failures.
 
-Apple Health operation results also fall under Other Diagnostic Data. These events report the recording device, outcome, and a fixed reason or save method. Baros strips the user from these events and excludes workout identifiers, workout dates, durations, and Health measurements.
+Other Diagnostic Data also covers set-save errors and Apple Health operation results. Apple Health events report the recording device, outcome, and a fixed reason or save method. Baros strips the user from these events and excludes workout identifiers, workout dates, durations, and Health measurements.
 
 Sentry diagnostic events may be linked to an account through the Pseudonymous Current Owner ID used to count distinct affected Current Owners. App Store Connect privacy answers must therefore disclose Crash Data, Performance Data, and Other Diagnostic Data as linked to the user for App Functionality. Baros does not use this data for tracking or product analytics and does not send Sentry raw account identifiers, email, name, authentication tokens, workout content, record identifiers, or request/response payloads.
 
