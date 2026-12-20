@@ -864,7 +864,9 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         let harness = try CurrentOwnerCoordinatorHarness()
 
         harness.coordinator.start()
-        try await waitUntil { harness.authenticationClient.loginFromCacheCallCount == 1 }
+        try await waitUntil {
+            harness.authenticationClient.loginFromCacheCallCount == 1 && !harness.coordinator.isRecoveringAuthentication
+        }
         harness.succeedLogin(as: ownerA)
         harness.authenticationClient.waitsForLoginResume = true
         harness.coordinator.appDidEnterForeground()
