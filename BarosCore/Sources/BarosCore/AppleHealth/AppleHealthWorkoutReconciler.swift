@@ -152,7 +152,7 @@ public final class AppleHealthWorkoutReconciler {
         }
         // Kept until the reset ends: if it rolls back, the workouts stay, and so must their links to Health
         // copies, or later edits and deletes stop reaching Health. Live sessions were discarded above.
-        entriesKeptIfResetFails = ledger.entries.values.filter { $0.isTerminal || $0.phase == .saved }
+        entriesKeptIfResetFails = ledger.entries.values.filter { $0.isTerminal || $0.copy != nil }
         ledger.removeAll()
     }
 
@@ -367,8 +367,8 @@ public final class AppleHealthWorkoutReconciler {
                     saved.endedAt = endedAt
                 }
             } catch {
-                guard error == .terminal else { return } // Retried on the next pass.
-                update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned }
+                // Even a refused replacement leaves the original copy linked for the next pass.
+                return
             }
 
         case let .deleteSavedWorkout(workoutID):
@@ -379,7 +379,7 @@ public final class AppleHealthWorkoutReconciler {
                     // Confirm the copy exists before deleting, and record the pending delete, so a delete
                     // interrupted by a crash is never mistaken for one the person made in Health.
                     let existing = try await recorder.savedWorkout(workoutID: workoutID)
-                    // Without access the delete fails as refused, which would forget the copy for good.
+                    // Access may have changed during the lookup.
                     guard isCurrent(passGeneration), recorder.authorization() == .authorized else { return }
                     guard existing != nil else {
                         // Already gone: the person deleted it in Health first. Never bring it back.
@@ -396,9 +396,7 @@ public final class AppleHealthWorkoutReconciler {
                     entry.state = isRemovedInHealth ? .removedInHealth : .deletedWithWorkout(copy)
                 }
             } catch {
-                if error == .terminal {
-                    update(workoutID, passGeneration, reporting: .abandoned(.healthKitRefused)) { $0.state = .abandoned }
-                } else if isFirstAttempt {
+                if isFirstAttempt {
                     // HealthKit answered: this first delete didn't happen. Look the copy up again next time.
                     update(workoutID, passGeneration) { $0.state = .saved(copy) }
                 }
