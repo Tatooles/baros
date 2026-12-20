@@ -1,0 +1,143 @@
+#log {
+  display: grid;
+  align-items: center;
+  min-height: min(100svh, 940px);
+  padding: clamp(30px, calc(100svh - 695px), 96px) 0 104px;
+  color: #f8faff;
+  background:
+    radial-gradient(ellipse at 73% 46%, #14366880, transparent 58%),
+    linear-gradient(#0a1b34, #08101e 68%, #080a0d);
+
+  [hidden] { display: none !important; }
+
+  .layout {
+    grid-template-columns: 0.86fr 1.14fr;
+    align-items: center;
+    gap: 6%;
+    width: min(1100px, 88%);
+    margin: auto;
+  }
+
+  h2 {
+    margin: 0 0 38px;
+    font-size: clamp(60px, 7.6vw, 106px);
+    font-weight: 660;
+    line-height: 0.97;
+    letter-spacing: -0.065em;
+  }
+  h2 span { display: block; color: #84b7ff; }
+
+  .controls {
+    display: grid;
+    grid-template-columns: minmax(0, 302px) 50px;
+    gap: 10px;
+  }
+
+  /* Last time / Today */
+  .switch {
+    position: relative;
+    display: flex;
+    padding: 4px;
+    border-radius: 40px;
+    background: #ffffff0c;
+    box-shadow: inset 0 0 0 1px #ffffff21;
+  }
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset: 4px auto 4px 4px;
+    width: calc(50% - 4px);
+    border-radius: 30px;
+    background: #ffffff1a;
+    box-shadow: inset 0 1px 1px #ffffff38, 0 2px 4px #0003;
+    transform: translateX(100%);
+    transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .switch:has(#past[aria-pressed="true"])::before { transform: none; }
+  .switch button {
+    position: relative;
+    flex: 1;
+    height: 42px;
+    padding: 0;
+    border-radius: 32px;
+    color: #aebacb;
+    font-weight: 550;
+    letter-spacing: -0.015em;
+  }
+  .switch button[aria-pressed="true"] { color: white; }
+
+  #playback {
+    display: grid;
+    place-items: center;
+    height: 50px;
+    padding: 0;
+    border-radius: 50%;
+    background: #ffffff0c;
+    box-shadow: inset 0 0 0 1px #ffffff21;
+  }
+  #playback:hover { background: #ffffff1a; }
+  #playback svg { fill: currentColor; }
+  #playback.playing .play-icon,
+  #playback:not(.playing) .pause-icon { display: none; }
+
+  .workout {
+    justify-self: center;
+    width: 100%;
+    max-width: clamp(320px, calc(100svh - 194px), 532px);
+  }
+
+  /* Frame Bench Press using the 1206 × 2622 screen as the reference.
+     For a 1130px band that starts at y, use y / (2622 - 1130). */
+  #today, #history {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1206 / 1130;
+    object-fit: cover;
+    border-radius: 8.5% / 9.1%;
+    background: #000;
+    box-shadow: 0 0 0 1px #ffffff27, 0 26px 65px -18px #000a;
+  }
+  #today { object-position: 50% 51.7%; }
+  /* Keep the note and four sets in view without cutting into the next exercise. */
+  #history {
+    box-sizing: border-box;
+    padding-block: 6.2%;
+    object-position: 50% 51.2%;
+  }
+
+  @media (min-width: 690px) and (max-width: 900px) {
+    .layout { grid-template-columns: 40% 55%; gap: 5%; width: 91%; }
+    h2 { font-size: 6.9vw; }
+    .switch button { font-size: 15px; }
+  }
+
+  @media (max-width: 689px) {
+    padding: clamp(14px, calc(100svh - 655px), 48px) 0
+      calc(90px + env(safe-area-inset-bottom, 0px));
+
+    .layout {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(15px, calc(100svh - 648px), 26px);
+      width: min(92%, 480px);
+    }
+    .layout > div { width: 100%; }
+    h2 {
+      margin-bottom: clamp(10px, calc(100svh - 656px), 19px);
+      font-size: clamp(38px, 12.15vw, 62px);
+      text-align: center;
+    }
+    h2 span { display: inline; }
+    /* The empty first column keeps the switch centered. */
+    .controls {
+      grid-template-columns: 46px minmax(0, 278px) 46px;
+      gap: 8px;
+      justify-content: center;
+    }
+    .switch { grid-column: 2; font-size: 15px; }
+    .switch button { height: 38px; }
+    #playback { height: 46px; }
+    .workout { max-width: clamp(305px, calc(100svh - 300px), 480px); }
+  }
+}

@@ -20,7 +20,7 @@ async function readBuiltCss() {
   return (await Promise.all(cssFiles.map((name) => readFile(new URL(`_astro/${name}`, distUrl), "utf8")))).join("\n").toLowerCase();
 }
 
-test("every public route uses the production icon in its header and metadata", async () => {
+test("every public route uses the production icon in its navigation and metadata", async () => {
   for (const route of publicRoutes) {
     const html = await readBuiltRoute(route);
     assert.match(html, /<link rel="icon" type="image\/png" href="\/assets\/baros-app-icon\.png">/);
@@ -37,8 +37,13 @@ test("the built site uses the approved brand anchors without the superseded red 
   assert.doesNotMatch(css, /#b4231f|#b8322d|#ff6b65/);
 });
 
-test("every public route advertises automatic light and dark appearance", async () => {
-  for (const route of publicRoutes) {
+test("the homepage uses dark chrome and document pages follow the system appearance", async () => {
+  const home = await readBuiltRoute("index.html");
+  assert.match(home, /<meta name="color-scheme" content="dark">/);
+  assert.match(home, /<meta name="theme-color" content="#080a0d" media="\(prefers-color-scheme: light\)">/);
+  assert.match(home, /<meta name="theme-color" content="#080a0d" media="\(prefers-color-scheme: dark\)">/);
+
+  for (const route of publicRoutes.filter((path) => path !== "index.html")) {
     const html = await readBuiltRoute(route);
     assert.match(html, /<meta name="color-scheme" content="light dark">/);
     assert.match(html, /<meta name="theme-color" content="#f7f5f1" media="\(prefers-color-scheme: light\)">/);
