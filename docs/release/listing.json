@@ -3,6 +3,7 @@
   "promotionalText": "New in Baros 1.5: workout templates, supersets, and strength records that show your heaviest rep and estimated 1RM over time.",
   "keywords": "lifting,gym,strength,exercise,sets,reps,weight,training,bodybuilding,barbell,dumbbell,RPE,logging",
   "siteVideo": { "file": "baros-set.mp4", "poster": "baros-set.jpg" },
+  "siteWatch": "baros-watch.png",
   "shots": [
     {
       "id": "home-year",

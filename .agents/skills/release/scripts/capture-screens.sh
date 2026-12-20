@@ -24,7 +24,8 @@ name="$(xcrun simctl list devices -j | node -e '
 }
 
 mkdir -p "$out"
-rm -f "$out/set.mp4" "$out/set.jpg"
+# A new capture must not pick up an older Watch screen from this directory.
+rm -f "$out/set.mp4" "$out/set.jpg" "$out/watch.png"
 rm -rf "$result" "$derived/attachments"
 trap 'xcrun simctl status_bar "$udid" clear || true' EXIT
 xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \

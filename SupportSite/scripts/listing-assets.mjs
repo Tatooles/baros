@@ -104,7 +104,12 @@ function artworkSvg({ screenshotDataUrl, iconDataUrl, headline, glowX, fadeBotto
   `;
 }
 
-// The workout recording belongs only to baros.fit. Check it before replacing any assets.
+// Check the site-only captures before replacing any assets.
+const watch = await readFile(path.join(rawDirectory, "watch.png"));
+const screenInfo = await sharp(watch).metadata();
+if (screenInfo.format !== "png" || screenInfo.width !== 416 || screenInfo.height !== 496) {
+  throw new Error("Expected a 416×496 Apple Watch PNG from capture-watch.sh");
+}
 const recording = await readFile(path.join(rawDirectory, "set.mp4"));
 const poster = await readFile(path.join(rawDirectory, "set.jpg"));
 const { width, height } = await sharp(poster).metadata();
@@ -148,5 +153,6 @@ for (const [index, shot] of listing.shots.entries()) {
 }
 await publishSiteAsset(listing.siteVideo.file, recording);
 await publishSiteAsset(listing.siteVideo.poster, poster);
+await publishSiteAsset(listing.siteWatch, watch);
 await writeFile(approvedAssetsPath, `${JSON.stringify(approvedAssets, null, 2)}\n`);
 await writeFile(approvedListingPath, `${JSON.stringify(approvedListing, null, 2)}\n`);

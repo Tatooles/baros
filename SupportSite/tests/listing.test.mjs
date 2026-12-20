@@ -36,13 +36,14 @@ test("the approved App Store images match the shot list", () => {
 
 test("every baros.fit screenshot and recording has an approved hash", () => {
   const screenshots = listing.shots.flatMap((shot) => shot.site ?? []);
-  for (const asset of [...screenshots, listing.siteVideo.file, listing.siteVideo.poster]) {
+  for (const asset of [...screenshots, listing.siteVideo.file, listing.siteVideo.poster, listing.siteWatch]) {
     assert.match(approvedAssets[`assets/${asset}`] ?? "", /^[0-9a-f]{64}$/, `${asset} has no approved hash`);
   }
 });
 
-test("the built homepage uses the recording and poster from the release listing", async () => {
+test("the built homepage uses the recording, poster and Watch screen from the release listing", async () => {
   const home = await read("SupportSite/dist/index.html");
+  assert.ok(home.includes(`src="/assets/${listing.siteWatch}"`));
   const video = home.match(/<video\b[^>]*>/)?.[0] ?? "";
   assert.ok(video.includes(`src="/assets/${listing.siteVideo.file}"`));
   assert.ok(video.includes(`poster="/assets/${listing.siteVideo.poster}"`));

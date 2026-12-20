@@ -433,7 +433,7 @@ html {
   flex-shrink: 0;
 }
 
-.menu li:nth-child(4) {
+.menu .support-link {
   border-top: 1px solid #ffffff25;
   margin-top: 6px;
   padding-top: 6px;
@@ -531,6 +531,65 @@ footer {
   line-height: 1.5;
   letter-spacing: -0.018em;
   max-width: 24em;
+}
+#watch {
+  display: grid;
+  align-items: center;
+  min-height: min(100svh, 940px);
+  overflow: clip;
+  background: radial-gradient(ellipse 46% 55% at 28% 46%, #1a3556, transparent);
+  padding: 32px 0 102px;
+}
+#watch .layout {
+  width: min(1100px, 88%);
+  gap: 5%;
+}
+#watch h2 {
+  margin: 0 0 24px;
+  font-size: clamp(50px, 7.6vw, 106px);
+  letter-spacing: -0.065em;
+  line-height: 0.97;
+}
+#watch h2 span {
+  display: block;
+  color: #84b7ff;
+}
+#watch p {
+  max-width: 18em;
+  text-wrap: balance;
+  color: #b6c0cd;
+  font-size: clamp(18px, 1.8vw, 25px);
+  letter-spacing: -0.023em;
+}
+.watch-device {
+  grid-area: 1 / 1;
+  justify-self: center;
+  width: min(32vw, 45svh, 370px);
+  transform: rotate(-9deg);
+}
+@media (max-width: 670px) {
+  #watch {
+    padding: clamp(20px, 5svh, 44px) 0 calc(92px + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+    background: radial-gradient(ellipse 70% 40% at 50% 56%, #1a3556, transparent);
+  }
+  #watch .layout {
+    gap: 22px;
+  }
+  #watch h2 {
+    font-size: clamp(34px, 10.5vw, 60px);
+    margin-bottom: 14px;
+  }
+  #watch h2 span {
+    display: inline;
+  }
+  #watch p {
+    margin: auto;
+  }
+  .watch-device {
+    grid-area: auto;
+    width: min(70vw, max(185px, 36svh), 288px);
+  }
 }
 #questions {
   padding: clamp(42px, 6vw, 86px) 0 0;

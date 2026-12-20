@@ -17,7 +17,8 @@ Every release keeps the **listing** (the App Store page and baros.fit) showing t
 Scripts are in `scripts/` beside this file:
 
 - `asc.mjs` — App Store Connect client (`check`, `runs`, `versions`, `status`, `prepare`, `listing`, `submit`, `release`). Writes print a plan and send only with `--apply`.
-- `capture-screens.sh` — captures the listing screenshots and records the baros.fit workout loop on the same simulator.
+- `capture-screens.sh` — captures the iPhone listing screenshots and records the baros.fit workout loop.
+- `capture-watch.sh` — captures the baros.fit Watch image after the iPhone is released.
 - `release-diff.mjs` — merged PRs, changed areas, and regression signals between two refs.
 - `bump-version.sh`, `tag-release.sh` — mechanical edits; each prints what it changed.
 
@@ -103,7 +104,7 @@ Review usually takes a day or two. End the turn; when Kevin says Apple emailed:
 
 `main` stays on this version until approval so a rejection can still ship a new build.
 
-1. ⛔ If `status` shows `PENDING_DEVELOPER_RELEASE`, `node scripts/asc.mjs release <version>`, check the plan, `--apply`. Then, whatever the status, merge the release's site PR if it is still open, so baros.fit changes with the App Store. One yes covers both.
+1. ⛔ If `status` shows `PENDING_DEVELOPER_RELEASE`, `node scripts/asc.mjs release <version>`, check the plan, `--apply`. Confirm `status` shows `READY_FOR_SALE` for this version before merging its site PR if still open, so baros.fit only advertises available features. One yes covers both.
 2. Next version = the lowest open milestone above this one (`gh api 'repos/Tatooles/baros/milestones?state=open' --jq '.[].title'`).
 3. On a branch from `main`, run `scripts/bump-version.sh <next>`. Of the tests it lists, update those asserting the current release or its upgrade path the way commit `2ddae398` (the 1.5 bump) did — the upgrade test now expects an upgrade into an unannounced release to skip What's New. Run both unit suites (`swift test --package-path BarosCore` and the `BarosUnitTests` scheme) and the edited UI tests.
 4. Open the PR with the `file-pr` skill. ⛔ Merge it once checks are green.
