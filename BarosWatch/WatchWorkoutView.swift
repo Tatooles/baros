@@ -144,7 +144,7 @@ struct WatchWorkoutView: View {
                     .frame(width: size.width * 0.25, height: 18)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .accessibilityHidden(true)
-                VStack(spacing: 2) {
+                VStack(spacing: 0) {
                     Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
                         .font(.system(size: min(size.width * 0.29, size.height * 0.39), weight: .semibold, design: .rounded))
                         .monospacedDigit()
@@ -152,9 +152,12 @@ struct WatchWorkoutView: View {
                         .accessibilityLabel("Rest remaining")
                         .accessibilityValue(Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .wide)))
                     heartRate(compact: true)
+                        .font(.footnote)
+                        .frame(height: size.height * 0.21)
                 }
                 .padding(.horizontal, size.width * 0.14)
-                .padding(.top, 9)
+                .padding(.top, 17)
+                .padding(.bottom, 11)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
