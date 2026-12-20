@@ -257,8 +257,8 @@ public enum AppleHealthWorkoutPolicy {
             }
             let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: entry.lastWrittenVersion)
             let started = AppleHealthLedgerEntry.Session(startedAt: environment.now, syncVersion: version)
-            if environment.isWatchAvailable {
-                // Try the Watch first. There is no writer until the Watch is ready for a claim.
+            if let availability = environment.watchAvailability, availability.skipReason == nil {
+                // While connectivity activates, keep the first-start opportunity without choosing a writer.
                 entry.state = .launchingPairedDevice(started)
                 return AppleHealthWorkoutDecision(
                     entry: entry,

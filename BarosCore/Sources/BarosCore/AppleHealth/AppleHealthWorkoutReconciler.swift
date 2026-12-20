@@ -237,13 +237,14 @@ public final class AppleHealthWorkoutReconciler {
             guard isCurrent(passGeneration) else { return }
             // Read for each workout: an earlier workout's HealthKit call can take seconds, and the setting or
             // permission may change meanwhile.
+            let environment = currentEnvironment()
             let decision = AppleHealthWorkoutPolicy.decide(
                 workoutID: workoutID,
                 snapshot: snapshotsByID[workoutID],
                 entry: ledger.entry(for: workoutID),
                 hasLiveSession: recorder.liveSessionWorkoutIDs().contains(workoutID),
                 isWatchLaunchPending: watchLaunch?.workoutID == workoutID,
-                environment: currentEnvironment()
+                environment: environment
             )
             if let entry = decision.entry {
                 let previous = ledger.entry(for: workoutID)
@@ -261,6 +262,9 @@ public final class AppleHealthWorkoutReconciler {
                 settledIDs.append(workoutID)
             }
             guard let action = decision.action else { continue }
+            if case .startSession = action, let reason = environment.watchAvailability?.skipReason {
+                outcomeReporter?.record(.watchLaunchFellBack(reason))
+            }
             await perform(action, snapshot: snapshotsByID[workoutID], passGeneration: passGeneration)
         }
         // Removed together: each ledger write stores every entry.
@@ -273,7 +277,7 @@ public final class AppleHealthWorkoutReconciler {
             isSettingEnabled: isSettingEnabled(),
             authorization: recorder.authorization(),
             now: now(),
-            isWatchAvailable: watchLaunch == nil && watchLink?.isWatchAvailable == true
+            watchAvailability: watchLaunch == nil ? watchLink?.availability : nil
         )
     }
 

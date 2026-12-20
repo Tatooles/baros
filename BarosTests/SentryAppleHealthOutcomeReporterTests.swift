@@ -40,6 +40,17 @@ final class SentryAppleHealthOutcomeReporterTests: XCTestCase {
         XCTAssertNil(scrubbed.breadcrumbs)
     }
 
+    func testTestFlightDistinguishesSkippedLaunchesFromLaunchAndReadinessFailures() throws {
+        let failures: [AppleHealthWatchLaunchFailure] = [.watchUnavailable, .activationFailed, .activationTimedOut, .launchFailed, .timedOut]
+        let details = try failures.map { failure in
+            let event = SentryAppleHealthEvent.make(.watchLaunchFellBack(failure))
+            event.tags?["distribution_channel"] = "testflight"
+            let scrubbed = try XCTUnwrap(SentryAppleHealthEvent.scrub(event))
+            return try XCTUnwrap(scrubbed.tags?["detail"])
+        }
+        XCTAssertEqual(details, ["skipped_unavailable", "skipped_activation_failed", "skipped_activation_timeout", "launch_failed", "timed_out"])
+    }
+
     func testScrubberRejectsAnEventWithAnUnknownTagOrValue() {
         let extraTag = SentryAppleHealthEvent.make(.abandoned(.writingOff))
         extraTag.tags?["workout_id"] = UUID().uuidString

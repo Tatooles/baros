@@ -16,6 +16,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     private let healthStore: HKHealthStore
     private let defaults: UserDefaults
     private var handshake = WatchLaunchHandshake()
+    private var activationFailed = false
     /// The latest mirrored session, which replies and commands travel over.
     private var mirroredSession: (id: WatchLaunchHandshake.MirrorID, session: HKWorkoutSession)?
     /// Every mirrored session not yet ended, so the handshake's choice of mirror can be reached.
@@ -39,10 +40,13 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         }
     }
 
-    var isWatchAvailable: Bool {
-        guard WCSession.isSupported() else { return false }
+    var availability: AppleHealthWatchAvailability {
+        guard WCSession.isSupported() else { return .unavailable }
         let session = WCSession.default
-        return session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
+        guard session.activationState == .activated else {
+            return activationFailed ? .activationFailed : .activating
+        }
+        return session.isPaired && session.isWatchAppInstalled ? .available : .unavailable
     }
 
     /// Ready only when a freshly launched Watch session reports `readyForClaim`; an older session that
@@ -54,11 +58,10 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         }
         launchResult = completion
         let unresolved = defaults.object(forKey: Self.unresolvedLaunchKey) as? Date
-        dispatch(.launchRequested(at: .now, unresolvedSince: unresolved))
+        dispatch(.launchRequested(at: .now, unresolvedSince: unresolved, availability: availability))
     }
 
     func cancelLaunch() {
-        if launchResult != nil { LaunchTimings.mark("cancelled") }
         dispatch(.cancelled(at: .now))
     }
 
@@ -77,7 +80,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         if let session = mirroredSession?.session, let data = message.encoded() {
             Task { try? await session.sendToRemoteWorkoutSession(data: data) }
         }
-        guard message.isDurable, let data = message.encoded(), isWatchAvailable else { return }
+        guard message.isDurable, let data = message.encoded(), availability == .available else { return }
         let session = WCSession.default
         let isQueued = session.outstandingUserInfoTransfers.contains {
             ($0.userInfo[WatchWorkoutMessage.userInfoKey] as? Data) == data
@@ -113,7 +116,6 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
             launchTimeout = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled, let self else { return }
-                LaunchTimings.mark("timedOut")
                 dispatch(.timedOut(requestedAt: requestedAt, at: .now))
             }
         case .cancelTimeout:
@@ -128,6 +130,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         case let .sendNow(message, mirror):
             sendNow(message, over: mirror)
         case let .finished(result):
+            if result == .failed(.timedOut) { LaunchTimings.mark("timedOut") }
             let completion = launchResult
             launchResult = nil
             completion?(result)
@@ -139,6 +142,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         guard let data = message.encoded() else { return }
         switch message {
         case .claim: LaunchTimings.mark("claimSent")
+        case .abandonLaunch(_, _, false?): LaunchTimings.mark("cancelled")
         case .declineClaim(_, true?): LaunchTimings.mark("lateReadyDeclined")
         default: break
         }
@@ -207,12 +211,21 @@ extension WatchWorkoutLink: HKWorkoutSessionDelegate {
 }
 
 extension WatchWorkoutLink: WCSessionDelegate {
-    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {}
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
+        let failed = activationState == .notActivated
+        Task { @MainActor in
+            self.activationFailed = failed
+            self.dispatch(.activationChanged(self.availability, at: .now))
+        }
+    }
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 
     nonisolated func sessionDidDeactivate(_ session: WCSession) {
-        session.activate()
+        Task { @MainActor in
+            self.activationFailed = false
+            WCSession.default.activate()
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
