@@ -3,7 +3,7 @@ import Foundation
 /// Only the dates needed to draw the dial. A missing interval explicitly clears an earlier rest.
 public struct WatchRestSnapshot: Codable, Equatable, Sendable {
     public let workoutID: UUID
-    let interval: DateInterval?
+    public let interval: DateInterval?
 
     public init(workoutID: UUID, interval: DateInterval?) {
         self.workoutID = workoutID

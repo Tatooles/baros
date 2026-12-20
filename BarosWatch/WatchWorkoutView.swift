@@ -52,7 +52,9 @@ struct WatchWorkoutView: View {
     }
 
     private var workout: some View {
-        TimelineView(.periodic(from: manager.startDate ?? .now, by: 1)) { timeline in
+        // Tick on the same second boundaries as the iPhone rest timer.
+        let start = manager.rest?.interval?.start ?? manager.startDate ?? .now
+        return TimelineView(.periodic(from: start, by: 1)) { timeline in
             if let rest = manager.rest?.countdown(at: timeline.date) {
                 VStack(spacing: 6) {
                     HStack(spacing: 4) {
