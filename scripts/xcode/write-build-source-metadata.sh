@@ -35,6 +35,17 @@ if /usr/bin/git -C "${SRCROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1;
   fi
 fi
 
+# Xcode Cloud checks out a detached merge commit. Name the pull
+# request and its commit instead when Xcode Cloud provides them.
+if [ -n "${CI_PULL_REQUEST_NUMBER:-}" ]; then
+  branch="${CI_PULL_REQUEST_SOURCE_BRANCH:-Unknown} (PR #${CI_PULL_REQUEST_NUMBER})"
+elif [ -n "${CI_BRANCH:-}" ]; then
+  branch="${CI_BRANCH}"
+fi
+if [ -n "${CI_COMMIT:-}" ]; then
+  short_commit="$(printf '%s' "${CI_COMMIT}" | cut -c1-7)"
+fi
+
 rm -f "${metadata_path}"
 /usr/bin/plutil -create xml1 "${metadata_path}"
 /usr/bin/plutil -insert Branch -string "${branch}" "${metadata_path}"
