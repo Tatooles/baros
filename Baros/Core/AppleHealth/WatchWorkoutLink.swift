@@ -62,7 +62,6 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     }
 
     func cancelLaunch() {
-        if launchResult != nil { LaunchTimings.mark("cancelled") }
         dispatch(.cancelled(at: .now))
     }
 
@@ -143,6 +142,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         guard let data = message.encoded() else { return }
         switch message {
         case .claim: LaunchTimings.mark("claimSent")
+        case .abandonLaunch(_, _, false?): LaunchTimings.mark("cancelled")
         case .declineClaim(_, true?): LaunchTimings.mark("lateReadyDeclined")
         default: break
         }
