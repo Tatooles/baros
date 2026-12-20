@@ -95,7 +95,7 @@ public enum AppleHealthOutcome: Equatable, Sendable {
     public var severity: Severity {
         switch self {
         case .saved(_, _, true), .watchAcknowledgementDiscarded: .info
-        case .abandoned(.writingOff), .abandoned(.workoutRemoved): .info
+        case .abandoned(.writingOff), .abandoned(.workoutRemoved), .watchLaunchFellBack(.watchUnavailable): .info
         // A save HealthKit didn't confirm (the phone was locked) is the first place to look for a missing copy.
         case .saved(_, _, false), .watchLaunchFellBack: .warning
         case .abandoned(.healthKitRefused), .watchAcknowledgementFailed: .error

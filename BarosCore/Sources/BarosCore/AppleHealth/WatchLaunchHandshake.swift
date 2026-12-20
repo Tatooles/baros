@@ -12,6 +12,7 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
 
     struct Launch: Equatable, Sendable {
         let requestedAt: Date
+        var timeout: TimeInterval = WatchLaunchHandshake.launchTimeout
         /// The mirrored session adopted while this launch waited, if any.
         var mirror: MirrorID?
     }
@@ -29,6 +30,7 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
 
     enum Phase: Equatable, Sendable {
         case idle
+        case activating(since: Date)
         case launching(Launch)
         /// This launch's session reported ready; the claim goes to exactly it.
         case ready(ReadySession)
@@ -38,6 +40,8 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
     /// a Watch app took over 20 s on a real Watch (#553). A Watch left at home fails the launch quickly
     /// instead, and nothing else in Health waits on this.
     static let launchTimeout: TimeInterval = 90
+    /// Give a cold WCSession a short part of the launch budget to report pairing and installation.
+    static let activationTimeout: TimeInterval = 2
     /// Well past the Watch's 45 s claim deadline. Apple doesn't bound how late a launch can arrive, so a
     /// launch delayed past this could still be mistaken for the next one (see #464).
     static let abandonedLaunchQuarantine: TimeInterval = 5 * 60
@@ -59,21 +63,26 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
 
     public mutating func handle(_ event: WatchLaunchEvent) -> [WatchLaunchEffect] {
         switch event {
-        case let .launchRequested(requestedAt, unresolvedSince):
+        case let .launchRequested(requestedAt, unresolvedSince, availability):
             // A launch abandoned with no session may still produce one, and a new launch couldn't tell whose
             // readiness it is: the iPhone records this workout itself.
             if let unresolvedSince, requestedAt.timeIntervalSince(unresolvedSince) < Self.abandonedLaunchQuarantine {
                 return [.finished(.failed(.earlierLaunchUnresolved))]
             }
-            if case .launching = phase { return [.finished(.failed(.earlierLaunchUnresolved))] }
-            phase = .launching(Launch(requestedAt: requestedAt))
-            fellBackLaunchRequestedAt = nil
-            // Persisted before HealthKit is asked, so the launch survives a relaunch.
-            return [
-                .storeUnresolvedLaunch(requestedAt),
-                .startWatchApp(requestedAt: requestedAt),
-                .armTimeout(requestedAt: requestedAt, after: Self.launchTimeout),
-            ]
+            guard phase == .idle else { return [.finished(.failed(.earlierLaunchUnresolved))] }
+            if let reason = availability.skipReason { return [.finished(.failed(reason))] }
+            if availability == .activating {
+                phase = .activating(since: requestedAt)
+                return [.armTimeout(requestedAt: requestedAt, after: Self.activationTimeout)]
+            }
+            return launch(at: requestedAt, timeout: Self.launchTimeout)
+
+        case let .activationChanged(availability, now):
+            guard case let .activating(since) = phase, availability != .activating else { return [] }
+            let elapsed = max(0, now.timeIntervalSince(since))
+            guard elapsed < Self.activationTimeout else { return skip(.activationTimedOut) }
+            if let reason = availability.skipReason { return skip(reason) }
+            return launch(at: now, timeout: Self.launchTimeout - elapsed)
 
         case let .watchAppLaunchFailed(requestedAt):
             // A definite failure (for example, the Watch is out of range): no session can follow.
@@ -102,11 +111,13 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
             return receive(message, over: mirror, at: receivedAt)
 
         case let .timedOut(requestedAt, abandonedAt):
+            if case .activating(since: requestedAt) = phase { return skip(.activationTimedOut) }
             guard case let .launching(launch) = phase, launch.requestedAt == requestedAt else { return [] }
             fellBackLaunchRequestedAt = launch.requestedAt
             return abandon(launch, at: abandonedAt, result: .timedOut)
 
         case let .cancelled(cancelledAt):
+            if case .activating = phase { return skip(.workoutEnded) }
             guard case let .launching(launch) = phase else { return [] }
             return abandon(launch, at: cancelledAt, result: .workoutEnded)
 
@@ -123,6 +134,23 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
             if lastClaim?.workoutID == workoutID { lastClaim = nil }
             return []
         }
+    }
+
+    private mutating func launch(at requestedAt: Date, timeout: TimeInterval) -> [WatchLaunchEffect] {
+        phase = .launching(Launch(requestedAt: requestedAt, timeout: timeout))
+        fellBackLaunchRequestedAt = nil
+        // Persist only actual HealthKit requests. The timeout replaces any activation timer.
+        return [
+            .storeUnresolvedLaunch(requestedAt),
+            .startWatchApp(requestedAt: requestedAt),
+            .armTimeout(requestedAt: requestedAt, after: timeout),
+        ]
+    }
+
+    /// No HealthKit request went out, so there's nothing to abandon or quarantine.
+    private mutating func skip(_ reason: AppleHealthWatchLaunchFailure) -> [WatchLaunchEffect] {
+        phase = .idle
+        return [.cancelTimeout, .finished(.failed(reason))]
     }
 
     private mutating func receive(_ message: WatchWorkoutMessage, over mirror: MirrorID?, at receivedAt: Date) -> [WatchLaunchEffect] {
@@ -144,7 +172,7 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
                 if mirror == launch.mirror {
                     let age = receivedAt.timeIntervalSince(sessionStartedAt)
                     let cutoff = WatchWorkoutState.claimDeadline - Self.clockTolerance - Self.claimDeliveryMargin
-                    guard age < cutoff, receivedAt.timeIntervalSince(launch.requestedAt) < Self.launchTimeout else {
+                    guard age < cutoff, receivedAt.timeIntervalSince(launch.requestedAt) < launch.timeout else {
                         fellBackLaunchRequestedAt = launch.requestedAt
                         let decline = WatchWorkoutMessage.declineClaim(sessionID: sessionID, isIPhoneRecording: true)
                         return [.sendNow(decline, over: mirror)] + fail(.timedOut)
@@ -199,7 +227,8 @@ public struct WatchLaunchHandshake: Equatable, Sendable {
 public enum WatchLaunchEvent: Equatable, Sendable {
     /// The reconciler asked for a launch. `unresolvedSince` is the stored time of a launch abandoned with no
     /// session, if any.
-    case launchRequested(at: Date, unresolvedSince: Date?)
+    case launchRequested(at: Date, unresolvedSince: Date?, availability: AppleHealthWatchAvailability = .available)
+    case activationChanged(AppleHealthWatchAvailability, at: Date)
     /// `startWatchApp` threw.
     case watchAppLaunchFailed(requestedAt: Date)
     case mirrorAdopted(WatchLaunchHandshake.MirrorID)

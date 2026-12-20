@@ -80,6 +80,41 @@ final class WatchLaunchHandshakeTests: XCTestCase {
 
     // MARK: Behaviors
 
+    func testActivationUsesTheOriginalLaunchBudgetAndOnlyNewMirrors() {
+        var state = idle
+        XCTAssertEqual(state.handle(.launchRequested(at: requestedAt, unresolvedSince: nil, availability: .activating)),
+                       [.armTimeout(requestedAt: requestedAt, after: 2)])
+        XCTAssertEqual(state.handle(.mirrorAdopted(otherMirror)), [])
+        let launch = after(0.5)
+        XCTAssertEqual(state.handle(.activationChanged(.available, at: launch)), [
+            .storeUnresolvedLaunch(launch), .startWatchApp(requestedAt: launch), .armTimeout(requestedAt: launch, after: 89.5),
+        ])
+        XCTAssertEqual(state.handle(.activationChanged(.available, at: after(1))), [])
+        XCTAssertEqual(state.handle(.timedOut(requestedAt: requestedAt, at: after(2))), [])
+        XCTAssertEqual(state.handle(readiness(startedAfter: 1, over: otherMirror)), decline(isIPhoneRecording: false, over: otherMirror))
+        XCTAssertEqual(state.handle(.mirrorAdopted(mirror)), [])
+        var delayed = state
+        XCTAssertEqual(state.handle(readiness(startedAfter: 1, over: mirror)), readyEffects)
+        XCTAssertEqual(delayed.handle(readiness(startedAfter: 89, over: mirror, at: after(90))),
+                       decline(isIPhoneRecording: true, over: mirror) + failed(.timedOut))
+    }
+
+    func testSkippingBeforeLaunchNeverQuarantinesOrStartsALateWatch() {
+        let cases: [(WatchLaunchEvent, AppleHealthWatchLaunchFailure)] = [
+            (.activationChanged(.unavailable, at: after(0.5)), .watchUnavailable),
+            (.activationChanged(.activationFailed, at: after(0.5)), .activationFailed),
+            (.activationChanged(.available, at: after(2)), .activationTimedOut),
+            (.timedOut(requestedAt: requestedAt, at: after(2)), .activationTimedOut),
+            (.cancelled(at: after(0.5)), .workoutEnded),
+        ]
+        for (event, failure) in cases {
+            var state = Handshake(phase: .activating(since: requestedAt))
+            XCTAssertEqual(state.handle(event), [.cancelTimeout, .finished(.failed(failure))], "\(event)")
+            XCTAssertEqual(state, idle)
+            XCTAssertEqual(state.handle(.activationChanged(.available, at: after(3))), [])
+        }
+    }
+
     func testLaunch() {
         check([
             row(

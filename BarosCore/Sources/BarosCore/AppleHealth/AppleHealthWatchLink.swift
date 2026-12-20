@@ -23,8 +23,25 @@ public enum AppleHealthWatchOutcome: String, Codable, Equatable, Sendable {
     case failed
 }
 
+/// Pairing and installation are unknown until WatchConnectivity activates.
+public enum AppleHealthWatchAvailability: Equatable, Sendable {
+    case activating, available, unavailable, activationFailed
+
+    var skipReason: AppleHealthWatchLaunchFailure? {
+        switch self {
+        case .activating, .available: nil
+        case .unavailable: .watchUnavailable
+        case .activationFailed: .activationFailed
+        }
+    }
+}
+
 /// Why the Watch app wasn't ready for a claim, so the iPhone records the workout instead.
 public enum AppleHealthWatchLaunchFailure: String, CaseIterable, Equatable, Sendable {
+    /// Skipped before asking HealthKit to launch the Watch app.
+    case watchUnavailable = "skipped_unavailable"
+    case activationFailed = "skipped_activation_failed"
+    case activationTimedOut = "skipped_activation_timeout"
     /// The Watch's session didn't arrive in time.
     case timedOut = "timed_out"
     /// The system said no session will follow, for example because the Watch is out of range.
@@ -45,8 +62,7 @@ public enum AppleHealthWatchLaunchResult: Equatable, Sendable {
 /// workout session, and WatchConnectivity; tests use a fake.
 @MainActor
 public protocol AppleHealthWatchLinking: AnyObject {
-    /// The Baros Watch app is paired and installed.
-    var isWatchAvailable: Bool { get }
+    var availability: AppleHealthWatchAvailability { get }
     /// Launches the Watch app into a workout and waits for its mirrored session to report ready
     /// (`WatchLaunchHandshake`). A failure is definite or timed out, before any claim, so the iPhone records
     /// the workout itself. The reconciler doesn't hold up other Health work while this waits.

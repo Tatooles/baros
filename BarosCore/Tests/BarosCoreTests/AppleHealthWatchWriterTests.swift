@@ -64,6 +64,47 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         await reconciler.requestReconciliation().value
     }
 
+    func testActivationAfterFirstObservationStillGivesTheWatchOneChance() async {
+        watch.availability = .activating
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        await startOnWatch(reconciler)
+        XCTAssertTrue(watch.isLaunchHeld)
+        XCTAssertNil(ledger.entry(for: id)?.writer)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+
+        now.addTimeInterval(0.5)
+        watch.availability = .available
+        await reconciler.requestReconciliation().value
+        watch.finishLaunch(.ready)
+        XCTAssertEqual(watch.claims.count, 1)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+        XCTAssertTrue(outcomes.recorded.isEmpty)
+    }
+
+    func testDefiniteUnavailabilityStartsOnPhoneAndNeverSwitchesWriters() async {
+        watch.availability = .unavailable
+        let reconciler = makeReconciler()
+        await startOnWatch(reconciler)
+        XCTAssertEqual(recorder.liveIDs, [id])
+        watch.availability = .available
+        await reconciler.requestReconciliation().value
+        XCTAssertTrue(watch.claims.isEmpty)
+        XCTAssertEqual(outcomes.recorded, [.watchLaunchFellBack(.watchUnavailable)])
+    }
+
+    func testHidingTheOwnerDuringActivationCancelsBeforeChoosingAWriter() async {
+        watch.availability = .activating
+        watch.holdsLaunch = true
+        let reconciler = makeReconciler()
+        await startOnWatch(reconciler)
+        source.snapshots = [snapshot(.active, isVisible: false)]
+        await reconciler.requestReconciliation().value
+        XCTAssertEqual(watch.launchCancellations, 1)
+        XCTAssertTrue(watch.claims.isEmpty)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+    }
+
     /// A 50-minute workout the Watch recorded and saved.
     private func saveOnWatch(_ reconciler: AppleHealthWorkoutReconciler) async {
         await startOnWatch(reconciler)
@@ -468,7 +509,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
 @MainActor
 private final class FakeWatchLink: AppleHealthWatchLinking {
     weak var ledger: AppleHealthLedgerStore?
-    var isWatchAvailable = true
+    var availability = AppleHealthWatchAvailability.available
     var isReady = true
     var claims: [(workoutID: UUID, token: UUID)] = []
     var writerWhenClaimWasSent: AppleHealthLedgerEntry.Writer?
