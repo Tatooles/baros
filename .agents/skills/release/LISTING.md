@@ -6,7 +6,7 @@ The pipeline:
 
 - `MarketingScreenshotTests` (a UI test that runs only through the capture script) drives the app to each shot's screen on data from `MarketingScreenshotSeeder` (`--uitest-seed-marketing`): a year of push, pull, legs, and full-body training counted back from today, with templates and supersets.
 - `scripts/capture-screens.sh` runs those tests with a 9:41 status bar and writes `<shot>.png` per shot. It then runs `capture-set.sh` against the same Debug build with fresh in-memory marketing data. It records the third bench set in Push Day and exports a silent H.264 loop and its first frame for baros.fit.
-- `scripts/capture-watch.sh` builds the Watch companion and captures its workout screen with sample data. The Watch PNG is only for baros.fit.
+- `scripts/capture-watch.sh` builds the Watch companion and captures its workout screen with sample data. The generated `watch.png` goes to baros.fit.
 - `pnpm -C SupportSite listing-assets` frames the captures into the App Store set (1320×2868, for the 6.9" slot) and records each image's MD5 in `docs/release/listing-approved.json`. It also writes the baros.fit screenshots, video, poster and their hashes in `SupportSite/tests/approved-assets.json`. It needs SF Pro Display installed and stops without it.
 - `node scripts/asc.mjs listing <version>` compares App Store Connect with `listing.json`. With `--screenshots <dir> --apply` it uploads only the approved images, in order.
 - `SupportSite/tests/listing.test.mjs` checks on every PR that the text fits Apple's limits, every shot has a capture test, and the approved MD5s cover the shot list.
@@ -46,7 +46,9 @@ xcrun simctl bootstatus <Watch UUID> -b
 .agents/skills/release/scripts/capture-watch.sh <Watch UUID> .build/listing/<version>/raw
 ```
 
-Generate both outputs from that same capture directory.
+Before releasing the Watch, prepare the separate App Store Connect screenshots. Keep the rest capture from the script and launch the same app with `--uitest-watch-recording` alone for a second screenshot between rests. Use opaque 416 × 496 RGB PNGs in that order. Keep them outside the iPhone screenshot directory and upload them manually to the Apple Watch slot after approval.
+
+Generate the iPhone and site outputs from the same capture directory.
 
 ```sh
 pnpm -C SupportSite install
@@ -57,7 +59,7 @@ Inspect every framed image at full size and at thumbnail size. Each screen shoul
 
 Watch the clip on the homepage at phone and desktop widths. Confirm the frame starts with two completed sets, the third changes from 5 to 6 reps at 205 lb, and the check starts the rest timer. Check the loop, poster, crop and Last time switch. A missing or incorrect recording needs a new capture before approval. Keep the MP4 and poster out of the App Store directory.
 
-Inspect the Watch section on mobile and desktop. The Debug fixture shows a Rest countdown, a sample heart rate of 132 BPM, elapsed time and End. This verifies the screen only. Check the standalone PNG stays out of the iPhone App Store upload. For a patch pinned to a build without a Watch companion, use that version’s listing and capture tools.
+Inspect the Watch section on mobile and desktop. The Debug fixture shows a Rest countdown, a sample heart rate of 132 BPM, elapsed time and End. This verifies the screen only. For a patch pinned to a build without a Watch companion, use that version’s listing and capture tools.
 
 **Done when** the clip and every shot pass that inspection and `pnpm -C SupportSite test` passes.
 
