@@ -487,8 +487,11 @@ public final class AppleHealthWorkoutReconciler {
         case .ready:
             watchLaunch = nil
             let token = UUID()
-            update(workoutID, launch.generation) { $0.state = .pairedDeviceRecording(token: token, session) }
-            watchLink.sendClaim(workoutID: workoutID, startedAt: launch.startedAt, token: token, syncVersion: launch.syncVersion)
+            // This is the first copy for this workout ID. Watch HealthKit can reject a millisecond
+            // timestamp as a sync version. Later edits on the iPhone still advance the saved version.
+            let watchSession = AppleHealthLedgerEntry.Session(startedAt: session.startedAt, syncVersion: 1)
+            update(workoutID, launch.generation) { $0.state = .pairedDeviceRecording(token: token, watchSession) }
+            watchLink.sendClaim(workoutID: workoutID, startedAt: launch.startedAt, token: token, syncVersion: watchSession.syncVersion)
         case let .failed(failure):
             watchLaunchFailure = failure
             requestReconciliation()
