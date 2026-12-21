@@ -100,33 +100,37 @@ final class WatchHealthSession: NSObject {
         }
     }
 
-    /// Stops at `endedAt`, saves, and ends the session. `nil` if there's no session.
-    func finish(at endedAt: Date) async -> AppleHealthWatchOutcome? {
-        guard let session, let builder else { return nil }
+    /// Stops at `endedAt`, saves, and ends the session. Only the failing step leaves the Watch.
+    func finish(at endedAt: Date) async -> Result<AppleHealthWatchOutcome, AppleHealthWatchFailure> {
+        guard let session, let builder else { return .failure(.missingSession) }
         session.stopActivity(with: endedAt)
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: Self.stopTimeout)
         while !isStopped, session.state != .stopped, session.state != .ended, clock.now < deadline {
             try? await Task.sleep(for: .milliseconds(100))
         }
-        var outcome = AppleHealthWatchOutcome.failed
+        let result: Result<AppleHealthWatchOutcome, AppleHealthWatchFailure>
         if isStopped || session.state == .stopped {
+            var step = AppleHealthWatchFailure.endCollection
             do {
                 try await builder.endCollection(at: endedAt)
-                outcome = try await builder.finishWorkout() == nil ? .savedWhileLocked : .saved
+                step = .finish
+                result = .success(try await builder.finishWorkout() == nil ? .savedWhileLocked : .saved)
             } catch {
-                outcome = .failed
+                result = .failure(step)
             }
+        } else {
+            result = .failure(session.state == .ended ? .session : .stopTimedOut)
         }
         session.end()
         closingSession = session
-        if outcome == .failed { builder.discardWorkout() }
+        if case .failure = result { builder.discardWorkout() }
         // Only let go of the session this finish started with.
         if self.session === session {
             self.session = nil
             self.builder = nil
         }
-        return outcome
+        return result
     }
 
     /// Ends the session, if any, and discards its data.

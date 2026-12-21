@@ -252,20 +252,14 @@ final class WatchWorkoutStateTests: XCTestCase {
             row("finish saves", recording, .received(.command(finish)), ending, saving),
             row(
                 "saved: reported once the session has ended",
-                ending, .sessionFinished(claim, .savedWhileLocked),
+                ending, .sessionFinished(claim, .success(.savedWhileLocked)),
                 remembering((claim, .savedWhileLocked)), sessionCleared + acknowledged(.savedWhileLocked, claim)
             ),
             row(
-                "a save failure is distinct from an interrupted recording",
-                ending, .sessionFinished(claim, .failed),
-                remembering((claim, .failed), failure: .finish),
-                sessionCleared + acknowledged(.failed, claim, failure: .finish)
-            ),
-            row(
-                "the session disappeared before the save could start",
-                ending, .sessionFinished(claim, nil),
-                remembering((claim, .failed), failure: .missingSession),
-                sessionCleared + acknowledged(.failed, claim, failure: .missingSession)
+                "the reason survives clearing the session even if saving never started",
+                ending, .sessionFinished(claim, .failure(.stopTimedOut)),
+                remembering((claim, .failed), failure: .stopTimedOut),
+                sessionCleared + acknowledged(.failed, claim, failure: .stopTimedOut)
             ),
             row(
                 "discard ends without saving",

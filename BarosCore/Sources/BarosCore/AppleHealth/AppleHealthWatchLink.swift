@@ -24,11 +24,13 @@ public enum AppleHealthWatchOutcome: String, Codable, Equatable, Sendable {
 }
 
 /// Limited to the operation that failed or a known session interruption. Never send HealthKit errors.
-public enum AppleHealthWatchFailure: String, CaseIterable, Codable, Sendable {
+public enum AppleHealthWatchFailure: String, CaseIterable, Codable, Error {
     case beginCollection = "begin_collection"
     case addMetadata = "add_metadata"
     case session = "session_failed"
     case anotherWorkout = "another_workout"
+    case stopTimedOut = "stop_timed_out"
+    case endCollection = "end_collection"
     case finish = "finish_failed"
     case missingSession = "missing_session"
     case unknown = "none"

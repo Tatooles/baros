@@ -197,12 +197,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 phase = .recording(session, claim)
                 flushHeldCommands(&effects)
             }
-        case let .sessionFinished(claim, outcome):
+        case let .sessionFinished(claim, result):
             if case let .ending(_, current) = phase, current == claim { clear(&effects) }
-            if let outcome {
-                acknowledge(outcome, for: claim, failure: outcome == .failed ? .finish : nil, &effects)
-            } else {
-                acknowledge(.failed, for: claim, failure: .missingSession, &effects)
+            switch result {
+            case let .success(outcome):
+                acknowledge(outcome, for: claim, &effects)
+            case let .failure(failure):
+                acknowledge(.failed, for: claim, failure: failure, &effects)
             }
         case let .sessionFailed(failedAt, failure):
             // For example, another workout app took over the Watch: nothing from this session is saved.
@@ -482,8 +483,7 @@ public enum WatchWorkoutEvent: Equatable, Sendable {
     case mirroringFinished(sessionID: UUID, succeeded: Bool, attemptedAt: Date)
     case received(WatchWorkoutMessage)
     case setUpFinished(sessionID: UUID, failure: AppleHealthWatchFailure?)
-    /// A missing session returns nil before HealthKit can attempt a save.
-    case sessionFinished(WatchClaim, AppleHealthWatchOutcome?)
+    case sessionFinished(WatchClaim, Result<AppleHealthWatchOutcome, AppleHealthWatchFailure>)
     case sessionFailed(at: Date, reason: AppleHealthWatchFailure = .session)
     case endTapped(at: Date)
     /// OK on the "Recording on your iPhone" screen.

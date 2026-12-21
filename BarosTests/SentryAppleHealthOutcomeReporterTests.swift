@@ -52,15 +52,13 @@ final class SentryAppleHealthOutcomeReporterTests: XCTestCase {
     }
 
     func testWatchFailuresKeepTheirStageWithoutADistributionChannel() throws {
-        let failures: [AppleHealthWatchFailure] = [.beginCollection, .addMetadata, .session, .anotherWorkout, .finish, .missingSession, .unknown]
-        let details = try failures.map { failure in
+        for failure in AppleHealthWatchFailure.allCases {
             let event = SentryAppleHealthEvent.make(.watchAcknowledgementFailed(failure))
             let scrubbed = try XCTUnwrap(SentryEventScrubber.scrub(event))
+            XCTAssertNil(scrubbed.tags?["distribution_channel"])
             XCTAssertEqual(scrubbed.level, .error)
-            XCTAssertEqual(scrubbed.tags?["outcome"], "watch_acknowledgement_failed")
-            return try XCTUnwrap(scrubbed.tags?["detail"])
+            XCTAssertEqual(scrubbed.fingerprint, ["baros-apple-health-v1", "watch_acknowledgement_failed", "watch", failure.rawValue])
         }
-        XCTAssertEqual(details, ["begin_collection", "add_metadata", "session_failed", "another_workout", "finish_failed", "missing_session", "none"])
     }
 
     func testScrubberRejectsAnEventWithAnUnknownTagOrValue() {
