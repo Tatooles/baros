@@ -14,17 +14,17 @@ struct WhatsNewVersion1_6View: View {
                     LaunchExperienceFeatureRow(
                         systemImage: "heart.text.square",
                         title: "Save workouts to Apple Health",
-                        detail: "Turn it on in Settings, and with your permission, workouts you finish show up in Health and Fitness."
+                        detail: "Turn this on in Settings to see finished workouts in Health and Fitness."
                     )
                     LaunchExperienceFeatureRow(
                         systemImage: "applewatch",
                         title: "Baros on Apple Watch",
-                        detail: "With Apple Health on, the Baros Watch app, and your Watch nearby, start a workout on your iPhone and see live heart rate and time on your wrist."
+                        detail: "Start on iPhone and see your rest countdown, heart rate, and workout time on your wrist."
                     )
                     LaunchExperienceFeatureRow(
-                        systemImage: "heart.fill",
-                        title: "Live heart rate",
-                        detail: "See your heart rate in the workout header from your Apple Watch, AirPods Pro 3, or a Bluetooth strap."
+                        systemImage: "timer",
+                        title: "Timed exercises",
+                        detail: "Log planks, hangs, and carries in minutes and seconds."
                     )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

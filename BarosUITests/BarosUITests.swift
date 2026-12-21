@@ -2006,7 +2006,7 @@ final class BarosUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["What's new in Baros 1.6"].exists)
             XCTAssertTrue(app.staticTexts["Save workouts to Apple Health"].exists)
             XCTAssertTrue(app.staticTexts["Baros on Apple Watch"].exists)
-            XCTAssertTrue(app.staticTexts["Live heart rate"].exists)
+            XCTAssertTrue(app.staticTexts["Timed exercises"].exists)
             XCTAssertEqual(app.buttons["LaunchExperiencePrimaryButton"].label, "Continue")
 
             attachWhatsNewScreenshot("whats-new-1.6-\(appearance)")
