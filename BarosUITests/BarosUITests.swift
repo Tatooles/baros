@@ -3231,8 +3231,12 @@ final class BarosUITests: XCTestCase {
 
         replaceText(in: app.textFields["CompletedWorkoutTitleField"], with: "Edited Push")
         setCompletedWorkoutDuration(minutes: 45, in: app)
-        replaceText(in: app.textFields["CompletedWorkoutNotesField"], with: "Post edit notes")
-        XCTAssertTrue(app.keyboards.firstMatch.waitToExist(timeout: 3))
+        let completedNotesField = app.textFields["CompletedWorkoutNotesField"]
+        // The lower trailing padding must focus the field too.
+        completedNotesField.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.9)).tap()
+        XCTAssertTrue(waitForKeyboardFocus(on: completedNotesField))
+        completedNotesField.typeKey("a", modifierFlags: .command)
+        completedNotesField.typeText("Post edit notes")
         dismissKeyboard(in: app)
         replaceText(in: app.textFields["HistorySetWeightField-0-0"], with: "205.")
         XCTAssertEqual(app.textFields["HistorySetWeightField-0-0"].value as? String, "205.")
