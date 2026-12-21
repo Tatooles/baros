@@ -19,6 +19,8 @@ rm -f "$out/set.mp4" "$out/set.jpg"
   --launch-args=--uitest-skip-first-run-experience --launch-args=--uitest-reset-app-appearance \
   --launch-args=--uitest-reset-home-ring-period --launch-args=--uitest-reset-signed-out-reminder \
   --launch-args=--uitest-seed-marketing --launch-args=--uitest-marketing-capture \
+  --launch-args=--uitest-heart-rate --launch-args=132 \
+  --launch-args=-Baros.AppleHealth.saveWorkouts --launch-args=NO \
   --launch-args=-AppleLanguages '--launch-args=(en)' --launch-args=-AppleLocale --launch-args=en_US
 
 press() {
