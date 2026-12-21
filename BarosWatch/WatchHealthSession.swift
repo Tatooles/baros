@@ -12,7 +12,7 @@ final class WatchHealthSession: NSObject {
 
     private static let stopTimeout: Duration = .seconds(10)
 
-    var onFailure: (() -> Void)?
+    var onFailure: ((AppleHealthWatchFailure) -> Void)?
     var onHeartRate: ((_ beatsPerMinute: Int, _ measuredAt: Date?) -> Void)?
     /// Messages from the iPhone over the mirrored session.
     var onRemoteData: (([Data]) -> Void)?
@@ -79,19 +79,23 @@ final class WatchHealthSession: NSObject {
 
     /// Begins collection at the workout's start and tags the workout with its Baros sync identity, on the
     /// session running now even if another replaces it meanwhile.
-    func setUp(startedAt: Date, workoutID: UUID, syncVersion: Int64) -> Task<Bool, Never> {
+    func setUp(startedAt: Date, workoutID: UUID, syncVersion: Int64) -> Task<AppleHealthWatchFailure?, Never> {
         let builder = builder
         return Task {
-            guard let builder else { return false }
+            guard let builder else { return .missingSession }
             do {
                 try await builder.beginCollection(at: startedAt)
+            } catch {
+                return .beginCollection
+            }
+            do {
                 try await builder.addMetadata([
                     HKMetadataKeySyncIdentifier: AppleHealthSyncIdentifier.make(for: workoutID),
                     HKMetadataKeySyncVersion: NSNumber(value: syncVersion),
                 ])
-                return true
+                return nil
             } catch {
-                return false
+                return .addMetadata
             }
         }
     }
@@ -147,9 +151,9 @@ final class WatchHealthSession: NSObject {
         if state == .stopped { isStopped = true }
     }
 
-    private func sessionFailed(_ session: HKWorkoutSession) {
+    private func sessionFailed(_ session: HKWorkoutSession, reason: AppleHealthWatchFailure) {
         guard session === self.session else { return }
-        onFailure?()
+        onFailure?(reason)
     }
 
     private func collectedHeartRate(from builder: HKLiveWorkoutBuilder) {
@@ -174,7 +178,8 @@ extension WatchHealthSession: HKWorkoutSessionDelegate {
     }
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: any Error) {
-        Task { @MainActor in self.sessionFailed(workoutSession) }
+        let anotherWorkout = (error as? HKError)?.code == .errorAnotherWorkoutSessionStarted
+        Task { @MainActor in self.sessionFailed(workoutSession, reason: anotherWorkout ? .anotherWorkout : .session) }
     }
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {

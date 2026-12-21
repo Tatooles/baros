@@ -48,10 +48,12 @@ final class WatchWorkoutStateTests: XCTestCase {
         [.cancelTimers([.claimDeadline, .ageLimit, .endReply]), .finish(claim, endedAt: endedAt)]
     }
 
-    private func acknowledged(_ outcome: AppleHealthWatchOutcome, _ claim: WatchClaim) -> [WatchWorkoutEffect] {
+    private func acknowledged(
+        _ outcome: AppleHealthWatchOutcome, _ claim: WatchClaim, failure: AppleHealthWatchFailure? = nil
+    ) -> [WatchWorkoutEffect] {
         [
             .rememberOutcome(outcome, for: claim),
-            .send(.acknowledged(workoutID: claim.workoutID, token: claim.token, outcome: outcome)),
+            .send(.acknowledged(workoutID: claim.workoutID, token: claim.token, outcome: outcome, failure: failure)),
         ]
     }
 
@@ -226,17 +228,17 @@ final class WatchWorkoutStateTests: XCTestCase {
                 settingUp, .received(.command(.discard(workoutID: otherWorkoutID, token: claim.token))),
                 remembering((otherWorkout, .discarded), in: settingUp), acknowledged(.discarded, otherWorkout)
             ),
-            row("set up: recording", settingUp, .setUpFinished(sessionID: sessionID, succeeded: true), recording, []),
+            row("set up: recording", settingUp, .setUpFinished(sessionID: sessionID, failure: nil), recording, []),
             row(
                 "set up: held commands run in order (the discard waits for the save)",
-                held, .setUpFinished(sessionID: sessionID, succeeded: true), ending, saving
+                held, .setUpFinished(sessionID: sessionID, failure: nil), ending, saving
             ),
             row(
                 "setup failed: held commands are dropped and the failure reported",
-                heldCommands([finish], in: settingUp), .setUpFinished(sessionID: sessionID, succeeded: false),
-                remembering((claim, .failed)), discarded + acknowledged(.failed, claim)
+                heldCommands([finish], in: settingUp), .setUpFinished(sessionID: sessionID, failure: .beginCollection),
+                remembering((claim, .failed)), discarded + acknowledged(.failed, claim, failure: .beginCollection)
             ),
-            row("another session's setup is ignored", settingUp, .setUpFinished(sessionID: otherSessionID, succeeded: true), settingUp, []),
+            row("another session's setup is ignored", settingUp, .setUpFinished(sessionID: otherSessionID, failure: nil), settingUp, []),
         ])
     }
 
@@ -250,6 +252,11 @@ final class WatchWorkoutStateTests: XCTestCase {
                 remembering((claim, .savedWhileLocked)), sessionCleared + acknowledged(.savedWhileLocked, claim)
             ),
             row(
+                "a save failure is distinct from an interrupted recording",
+                ending, .sessionFinished(claim, .failed),
+                remembering((claim, .failed)), sessionCleared + acknowledged(.failed, claim, failure: .finish)
+            ),
+            row(
                 "discard ends without saving",
                 recording, .received(.command(discard)),
                 remembering((claim, .discarded)), discarded + acknowledged(.discarded, claim)
@@ -258,7 +265,7 @@ final class WatchWorkoutStateTests: XCTestCase {
             row(
                 "a finish naming an old token is answered failed and the session keeps recording",
                 recording, .received(.command(.finish(workoutID: claim.workoutID, token: otherToken, endedAt: endedAt))),
-                remembering((oldToken, .failed), in: recording), acknowledged(.failed, oldToken)
+                remembering((oldToken, .failed), in: recording), acknowledged(.failed, oldToken, failure: .missingSession)
             ),
             row(
                 "a discard with no session is answered discarded",
@@ -266,7 +273,7 @@ final class WatchWorkoutStateTests: XCTestCase {
             ),
             row(
                 "a finish with no session is answered failed",
-                idle, .received(.command(finish)), remembering((claim, .failed)), acknowledged(.failed, claim)
+                idle, .received(.command(finish)), remembering((claim, .failed)), acknowledged(.failed, claim, failure: .missingSession)
             ),
             row(
                 "a repeated command gets the remembered answer",
@@ -378,7 +385,8 @@ final class WatchWorkoutStateTests: XCTestCase {
             row(
                 "no session came back: held commands are answered",
                 heldCommands([finish], in: waitArmed), .nothingRecovered,
-                remembering((claim, .failed)), [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.failed, claim)
+                remembering((claim, .failed)),
+                [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.failed, claim, failure: .missingSession)
             ),
             row(
                 "the recovery wait passes with no session: held commands are answered",
@@ -403,14 +411,15 @@ final class WatchWorkoutStateTests: XCTestCase {
         check([
             row("before the claim: the launch fails", waiting, .sessionFailed(at: endedAt), idle, discarded + [launchFailed(endedAt)]),
             row(
-                "while recording: reported failed",
-                recording, .sessionFailed(at: endedAt), remembering((claim, .failed)), discarded + acknowledged(.failed, claim)
+                "another workout interrupts recording",
+                recording, .sessionFailed(at: endedAt, reason: .anotherWorkout),
+                remembering((claim, .failed)), discarded + acknowledged(.failed, claim, failure: .anotherWorkout)
             ),
             row(
                 // They're answered at the next flush, against whatever session is current then.
                 "while setting up: held commands outlive the session",
                 heldCommands([finish], in: settingUp), .sessionFailed(at: endedAt),
-                heldCommands([finish], in: remembering((claim, .failed))), discarded + acknowledged(.failed, claim)
+                heldCommands([finish], in: remembering((claim, .failed))), discarded + acknowledged(.failed, claim, failure: .session)
             ),
             row("while saving: ignored", ending, .sessionFailed(at: endedAt), ending, []),
         ])
@@ -427,7 +436,7 @@ final class WatchWorkoutStateTests: XCTestCase {
         _ = state.handle(.received(.claim(
             workoutID: claim.workoutID, startedAt: workoutStart, token: claim.token, syncVersion: 1, sessionID: sessionID
         )))
-        _ = state.handle(.setUpFinished(sessionID: sessionID, succeeded: true))
+        _ = state.handle(.setUpFinished(sessionID: sessionID, failure: nil))
         let remaining = try XCTUnwrap(state.rest?.countdown(at: now.addingTimeInterval(30.5)))
         XCTAssertEqual(remaining.seconds, 60)
         XCTAssertEqual(remaining.fraction, 59.5 / 90, accuracy: 0.0001)

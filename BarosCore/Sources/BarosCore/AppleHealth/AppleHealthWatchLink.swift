@@ -23,6 +23,23 @@ public enum AppleHealthWatchOutcome: String, Codable, Equatable, Sendable {
     case failed
 }
 
+/// Limited to the operation that failed or a known session interruption. Never send HealthKit errors.
+public enum AppleHealthWatchFailure: String, CaseIterable, Codable, Sendable {
+    case beginCollection = "begin_collection"
+    case addMetadata = "add_metadata"
+    case session = "session_failed"
+    case anotherWorkout = "another_workout"
+    case finish = "finish_failed"
+    case missingSession = "missing_session"
+    case unknown = "none"
+
+    /// An unfamiliar diagnostic must not prevent a newer Watch's acknowledgement from settling the claim.
+    public init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
+    }
+}
+
 /// Pairing and installation are unknown until WatchConnectivity activates.
 public enum AppleHealthWatchAvailability: Equatable, Sendable {
     case activating, available, unavailable, activationFailed

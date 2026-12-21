@@ -32,8 +32,8 @@ public enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     case continueRecording(workoutID: UUID)
     /// iPhone → Watch: display only. Older builds ignore this separate message.
     case rest(WatchRestSnapshot, updatedAt: Date)
-    /// Watch → iPhone: the result of a command.
-    case acknowledged(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome)
+    /// Watch → iPhone: the result for this claim. Older builds and replayed answers omit the diagnostic.
+    case acknowledged(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome, failure: AppleHealthWatchFailure? = nil)
     /// Watch → iPhone: what should happen to this session (after a relaunch, or from the End button).
     case statusRequest(workoutID: UUID, token: UUID, isEndRequest: Bool)
     /// Watch → iPhone: the latest heart rate for the workout header. Never stored.

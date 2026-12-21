@@ -559,8 +559,10 @@ public final class AppleHealthWorkoutReconciler {
         }
     }
 
-    /// The Watch carried out a command. Only an acknowledgement for the pending command counts.
-    public func handleWatchAcknowledgement(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome) {
+    /// The Watch can fail before the phone sends a finish or discard command.
+    public func handleWatchAcknowledgement(
+        workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome, failure: AppleHealthWatchFailure? = nil
+    ) {
         // Only a live claim's acknowledgement counts. One for an old claim, or a late duplicate after the copy
         // was saved, is ignored: abandoning a saved copy would stop later edits and deletes reaching it.
         guard !isPaused, var entry = ledger.entry(for: workoutID), entry.liveClaimToken == token else { return }
@@ -583,7 +585,7 @@ public final class AppleHealthWorkoutReconciler {
             reported = .watchAcknowledgementDiscarded
         case .failed:
             entry.state = .abandoned
-            reported = .watchAcknowledgementFailed
+            reported = .watchAcknowledgementFailed(failure ?? .unknown)
         }
         ledger.save(entry)
         outcomeReporter?.record(reported)

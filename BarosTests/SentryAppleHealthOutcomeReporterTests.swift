@@ -12,7 +12,7 @@ final class SentryAppleHealthOutcomeReporterTests: XCTestCase {
         let reporter = SentryAppleHealthOutcomeReporter(info: info, send: { _ in
             XCTFail("A unit-test outcome must not reach Sentry")
         })
-        reporter.record(.watchAcknowledgementFailed)
+        reporter.record(.watchAcknowledgementFailed(.session))
     }
 
     func testScrubberKeepsOnlyTheOutcomeTagsAndDropsAnythingPersonal() throws {
@@ -49,6 +49,18 @@ final class SentryAppleHealthOutcomeReporterTests: XCTestCase {
             return try XCTUnwrap(scrubbed.tags?["detail"])
         }
         XCTAssertEqual(details, ["skipped_unavailable", "skipped_activation_failed", "skipped_activation_timeout", "launch_failed", "timed_out"])
+    }
+
+    func testTestFlightSeparatesFailureStagesUnderTheExistingOutcome() throws {
+        let failures: [AppleHealthWatchFailure] = [.beginCollection, .addMetadata, .session, .anotherWorkout, .finish, .missingSession, .unknown]
+        let details = try failures.map { failure in
+            let event = SentryAppleHealthEvent.make(.watchAcknowledgementFailed(failure))
+            event.tags?["distribution_channel"] = "testflight"
+            let scrubbed = try XCTUnwrap(SentryEventScrubber.scrub(event))
+            XCTAssertEqual(scrubbed.tags?["outcome"], "watch_acknowledgement_failed")
+            return try XCTUnwrap(scrubbed.tags?["detail"])
+        }
+        XCTAssertEqual(details, ["begin_collection", "add_metadata", "session_failed", "another_workout", "finish_failed", "missing_session", "none"])
     }
 
     func testScrubberRejectsAnEventWithAnUnknownTagOrValue() {

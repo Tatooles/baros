@@ -52,7 +52,7 @@ final class WatchWorkoutManager {
         let store = WatchWorkoutStore()
         self.store = store
         state = store.loadState()
-        health.onFailure = { [weak self] in self?.dispatch(.sessionFailed(at: .now)) }
+        health.onFailure = { [weak self] reason in self?.dispatch(.sessionFailed(at: .now, reason: reason)) }
         health.onHeartRate = { [weak self] beatsPerMinute, measuredAt in
             self?.dispatch(.heartRateCollected(beatsPerMinute: beatsPerMinute, measuredAt: measuredAt, at: .now))
         }
@@ -170,7 +170,7 @@ final class WatchWorkoutManager {
         switch effect {
         case let .setUp(sessionID, startedAt, workoutID, syncVersion):
             let setUp = health.setUp(startedAt: startedAt, workoutID: workoutID, syncVersion: syncVersion)
-            Task { dispatch(.setUpFinished(sessionID: sessionID, succeeded: await setUp.value)) }
+            Task { dispatch(.setUpFinished(sessionID: sessionID, failure: await setUp.value)) }
         case let .finish(claim, endedAt):
             Task {
                 // `nil` means no session was left to save, so nothing was saved. Reporting it still moves the
