@@ -30,7 +30,7 @@ final class MarketingScreenshotTests: XCTestCase {
             XCTAssertTrue(complete.waitToExist(timeout: timeout))
             complete.tap()
         }
-        Thread.sleep(forTimeInterval: 3)
+        waitForRestTick(app.buttons["RestControlsTimeButton"])
         capture("active-rest")
     }
 
@@ -56,15 +56,25 @@ final class MarketingScreenshotTests: XCTestCase {
         XCTAssertTrue(partner.waitToExist(timeout: timeout))
         partner.tap()
         XCTAssertTrue(waitUntil(timeout: timeout) { partner.label == "Mark set incomplete" })
-        Thread.sleep(forTimeInterval: 3)
+        waitForRestTick(app.buttons.matching(identifier: "RestTimerBadge").firstMatch)
         capture("superset")
+    }
+
+    // The controls collapse after three seconds. Capture each state after its first tick.
+    @MainActor
+    private func waitForRestTick(_ timer: XCUIElement) {
+        XCTAssertTrue(timer.waitToExist(timeout: timeout))
+        let initial = timer.value as? String
+        XCTAssertTrue(waitUntil(timeout: timeout) { timer.exists && timer.value as? String != initial })
     }
 
     @MainActor
     func testStrengthRecords() {
         let app = launch()
         app.tabButton(.history).tap()
-        app.segmentedControls["HistoryModePicker"].buttons["Exercises"].tap()
+        let exercises = app.segmentedControls["HistoryModePicker"].buttons["Exercises"]
+        XCTAssertTrue(waitUntil(timeout: timeout) { exercises.exists && exercises.isHittable })
+        exercises.tap()
         let squat = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "ExerciseHistoryButton-", "Back Squat"
         )).firstMatch
@@ -92,7 +102,7 @@ final class MarketingScreenshotTests: XCTestCase {
     func testSettings() {
         let app = launch()
         app.tabButton(.settings).tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitToExist(timeout: timeout))
+        app.revealSettingsRow(app.switches["SettingsAppleHealthToggle"])
         settle()
         capture("settings")
     }
@@ -104,6 +114,7 @@ final class MarketingScreenshotTests: XCTestCase {
             "--uitest-in-memory-store", "--uitest-force-signed-out-auth", "--uitest-reset-app-appearance",
             "--uitest-reset-home-ring-period", "--uitest-skip-first-run-experience",
             "--uitest-seed-marketing", "--uitest-marketing-capture",
+            "--uitest-heart-rate", "132",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         ]
         app.launch()

@@ -1,6 +1,6 @@
 {
-  "description": "Baros is a private, focused workout tracker for iPhone. Log exercises, sets, weight, reps, RPE, rest time, and notes without creating an account.\n\nBuilt for fast, distraction-free training:\n\n• Start from a template, repeat a past workout, or begin from scratch\n• Track every set with weight, reps, and optional RPE\n• Rest between sets on a timer, with a Live Activity on your Lock Screen\n• Group exercises into supersets that are checked and rested together\n• See your heaviest rep and estimated 1RM for every lift\n• Review your workout history, notes, and a year of training at a glance\n• Create and manage your exercise library\n• Export your workout history\n• Keep your data local while signed out\n\nCreate an account only when you want account-backed sync across devices. Baros gives you the tools to record your training without social feeds, ads, or unnecessary clutter.",
-  "promotionalText": "New in Baros 1.5: workout templates, supersets, and strength records that show your heaviest rep and estimated 1RM over time.",
+  "description": "Baros is a private workout tracker for iPhone with an Apple Watch companion. Log your lifts offline, with no account required.\n\n• Start from a template, repeat a workout, or begin from scratch\n• Log each set by reps or time, with optional weight and effort (RPE)\n• Add notes to workouts and exercises\n• Check off superset exercises separately and rest after each round\n• Follow your rest timer on the Lock Screen with Live Activities\n• See your heaviest rep and estimated one-rep max over time\n• Review and edit past workouts, manage your exercises, and export your history\n\nApple Health and Apple Watch\n\nTurn on Apple Health in Settings to save finished workouts to Health and Fitness. With permission, you can see live heart rate from Apple Watch, AirPods Pro 3, or a Bluetooth strap.\n\nWith Apple Health on and Baros installed on your Watch, start a workout on your iPhone. Check your heart rate, workout time, and rest countdown on your wrist. Adjust or skip rest on the phone.\n\nKeep your log on your iPhone or sign in to sync across devices. Baros has no ads or social feed.",
+  "promotionalText": "Baros 1.6 adds Apple Health, live heart rate, and a rest countdown on Apple Watch. Log your sets on iPhone and check your rest time on your wrist.",
   "keywords": "lifting,gym,strength,exercise,sets,reps,weight,training,bodybuilding,barbell,dumbbell,RPE,logging",
   "siteVideo": { "file": "baros-set.mp4", "poster": "baros-set.jpg" },
   "shots": [
@@ -15,8 +15,8 @@
     {
       "id": "active-rest",
       "headline": [
-        "Log every set.",
-        "Rest on a timer."
+        "See your heart rate",
+        "between sets"
       ],
       "glowX": "22%",
       "site": "baros-active-workout.jpg"
@@ -32,8 +32,8 @@
     {
       "id": "superset",
       "headline": [
-        "Supersets, checked and",
-        "rested together"
+        "Log each set.",
+        "Rest after the round."
       ],
       "glowX": "26%"
     },
@@ -57,8 +57,8 @@
     {
       "id": "settings",
       "headline": [
-        "Private by default.",
-        "Sync when you want."
+        "Save workouts to",
+        "Apple Health"
       ],
       "glowX": "74%",
       "fadeBottom": true
