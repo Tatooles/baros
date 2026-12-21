@@ -23,6 +23,22 @@ The description, promotional text, keywords, and screenshot set live in [`listin
 
 App Store Connect "What's New in This Version" text. The highlights must match that release's in-app What's New sheet (`Baros/Features/LaunchExperience/WhatsNew/WhatsNewVersion<version>View.swift`), so update both together.
 
+### 1.6
+
+```text
+Baros 1.6 brings your workouts to Apple Health and Apple Watch, with live heart rate and a rest countdown on your wrist.
+
+• Save workouts to Apple Health. Turn this on in Settings to see finished workouts in Health and Fitness.
+• Baros on Apple Watch. Start on iPhone and see your rest countdown, heart rate, and workout time on your wrist.
+• Timed exercises. Log planks, hangs, and carries in minutes and seconds.
+
+Also in this update
+• See your heart rate in the workout header from your Apple Watch, AirPods Pro 3, or a Bluetooth strap.
+• Check off each superset exercise separately. Rest starts when you finish the round.
+• Add, swap, remove, reorder, or group exercises in a past workout.
+• Start a repeat workout with the number of sets you last logged for each exercise.
+```
+
 ### 1.5.1
 
 ```text
