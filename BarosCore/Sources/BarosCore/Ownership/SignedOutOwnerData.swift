@@ -18,15 +18,14 @@ public struct SignedOutOwnerData: Equatable {
 
     static func find(
         in context: ModelContext,
-        preferredOwnerTokenIdentifiers: [String?],
-        localOwnerTokenIdentifiers: () -> Set<String>
+        preferredOwnerTokenIdentifiers: [String?]
     ) -> SignedOutOwnerData? {
+        let localOwners = LocalOwnerInventory.visibleOwners(in: context)
         for case let ownerTokenIdentifier? in preferredOwnerTokenIdentifiers
-        where hasRecords(ownedBy: ownerTokenIdentifier, in: context) {
+        where localOwners.contains(ownerTokenIdentifier) {
             return makeScoped(to: ownerTokenIdentifier, in: context)
         }
 
-        let localOwners = localOwnerTokenIdentifiers()
         if localOwners.count == 1, let ownerTokenIdentifier = localOwners.first {
             return makeScoped(to: ownerTokenIdentifier, in: context)
         }
@@ -48,42 +47,6 @@ public struct SignedOutOwnerData: Equatable {
             ownerTokenIdentifier: ownerTokenIdentifier,
             completedWorkoutCount: completedWorkoutCount
         )
-    }
-
-    private static func hasRecords(ownedBy ownerTokenIdentifier: String, in context: ModelContext) -> Bool {
-        let optionalOwnerTokenIdentifier: String? = ownerTokenIdentifier
-        return containsAny(FetchDescriptor<SyncCursorState>(
-            predicate: #Predicate { cursor in
-                cursor.ownerTokenIdentifier == ownerTokenIdentifier
-            }
-        ), in: context)
-            || containsAny(FetchDescriptor<WorkoutSession>(
-                predicate: #Predicate { session in
-                    session.syncOwnerTokenIdentifier == optionalOwnerTokenIdentifier
-                        && session.deletedAt == nil
-                }
-            ), in: context)
-            || containsAny(FetchDescriptor<Exercise>(
-                predicate: #Predicate { exercise in
-                    exercise.syncOwnerTokenIdentifier == optionalOwnerTokenIdentifier
-                        && exercise.deletedAt == nil
-                }
-            ), in: context)
-            || containsAny(FetchDescriptor<UserSettings>(
-                predicate: #Predicate { settings in
-                    settings.syncOwnerTokenIdentifier == optionalOwnerTokenIdentifier
-                        && settings.deletedAt == nil
-                }
-            ), in: context)
-    }
-
-    private static func containsAny<Model: PersistentModel>(
-        _ descriptor: FetchDescriptor<Model>,
-        in context: ModelContext
-    ) -> Bool {
-        var descriptor = descriptor
-        descriptor.fetchLimit = 1
-        return ((try? context.fetchCount(descriptor)) ?? 0) > 0
     }
 }
 

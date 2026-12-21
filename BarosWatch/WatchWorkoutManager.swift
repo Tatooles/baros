@@ -27,7 +27,7 @@ final class WatchWorkoutManager {
 
     private var state: WatchWorkoutState
     /// Debug builds' `--uitest-watch-recording` screen, shown until something happens.
-    private var uiTestRecording: (startDate: Date, heartRate: Int)?
+    private var uiTestRecording: (startDate: Date, heartRate: Int, rest: WatchRestSnapshot?)?
     /// Debug builds' `--uitest-watch-recording-on-iphone` screen, shown until something happens.
     private var isUITestRecordingOnIPhone = false
 
@@ -37,6 +37,7 @@ final class WatchWorkoutManager {
         return state.screenPhase
     }
     var startDate: Date? { uiTestRecording?.startDate ?? state.startDate }
+    var rest: WatchRestSnapshot? { uiTestRecording?.rest ?? state.rest }
     var heartRate: Int? { uiTestRecording?.heartRate ?? state.heartRate }
 
     @ObservationIgnored private let store: WatchWorkoutStore
@@ -61,7 +62,11 @@ final class WatchWorkoutManager {
         // `--uitest-watch-recording` shows the recording screen with fixed values for screenshots,
         // since simulators can't run the paired iPhone and Watch together here.
         if ProcessInfo.processInfo.arguments.contains("--uitest-watch-recording") {
-            uiTestRecording = (startDate: .now.addingTimeInterval(-754), heartRate: 132)
+            let now = Date.now
+            let showsRest = ProcessInfo.processInfo.arguments.contains("--uitest-watch-rest")
+            let interval = DateInterval(start: now.addingTimeInterval(-6), duration: 18)
+            uiTestRecording = (now.addingTimeInterval(-754), 132,
+                               showsRest ? WatchRestSnapshot(workoutID: UUID(), interval: interval) : nil)
         }
         isUITestRecordingOnIPhone = ProcessInfo.processInfo.arguments.contains("--uitest-watch-recording-on-iphone")
         #endif

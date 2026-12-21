@@ -21,6 +21,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
         /// `abandonLaunch` also checks; the claim replaces it with the iPhone workout's start.
         var startDate: Date
         var heartRate: Int?
+        var rest: WatchRestSnapshot?
+        var restUpdatedAt = Date.distantPast
     }
 
     public enum Phase: Equatable, Sendable {
@@ -130,6 +132,11 @@ public struct WatchWorkoutState: Equatable, Sendable {
 
     public var startDate: Date? { phase.session?.startDate }
     public var heartRate: Int? { phase.session?.heartRate }
+
+    public var rest: WatchRestSnapshot? {
+        guard case let .recording(session, claim) = phase, session.rest?.workoutID == claim.workoutID else { return nil }
+        return session.rest
+    }
 
     /// A new launch waits a few seconds for these to finish before deciding whether there's room.
     public var isSavingOrSettingUp: Bool {
@@ -308,6 +315,14 @@ public struct WatchWorkoutState: Equatable, Sendable {
             effects.append(.log("abandonLaunch: ending\(isIPhoneRecording == true ? ", iPhone records" : "")"))
             discard(acknowledging: nil, &effects)
             if isIPhoneRecording == true { showIPhoneRecording(&effects) }
+        case let .rest(snapshot, updatedAt):
+            // A mirror can deliver the current rest before its claim. Keep it on this session only,
+            // and never show it until the recording's workout ID matches.
+            guard var session = phase.session, updatedAt > session.restUpdatedAt,
+                  phase.claim == nil || phase.claim?.workoutID == snapshot.workoutID else { return }
+            session.rest = snapshot
+            session.restUpdatedAt = updatedAt
+            phase = phase.replacing(session)
         case let .continueRecording(workoutID):
             guard phase.claim?.workoutID == workoutID else { return }
             effects.append(.cancelTimers([.endReply]))

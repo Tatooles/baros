@@ -21,6 +21,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     private var mirroredSession: (id: WatchLaunchHandshake.MirrorID, session: HKWorkoutSession)?
     /// Every mirrored session not yet ended, so the handshake's choice of mirror can be reached.
     private var mirrors: [WatchLaunchHandshake.MirrorID: HKWorkoutSession] = [:]
+    private var latestRest: WatchWorkoutMessage?
     private var launchTimeout: Task<Void, Never>?
     private var launchResult: (@MainActor (AppleHealthWatchLaunchResult) -> Void)?
     /// Called on the main actor with each message from the Watch.
@@ -72,6 +73,16 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     func send(_ command: AppleHealthWatchCommand) {
         dispatch(.commandSent(workoutID: command.workoutID))
         send(.command(command))
+    }
+
+    /// Replay the latest dates (including a clear) on connection, never a queue of past timers.
+    func updateRest(_ snapshot: WatchRestSnapshot?) {
+        latestRest = snapshot.map { .rest($0, updatedAt: .now) }
+        resendRest()
+    }
+
+    private func resendRest() {
+        if let latestRest { sendNow(latestRest, over: nil) }
     }
 
     /// Replies and commands: over the mirrored session when connected, and durable ones also queued with
@@ -149,8 +160,9 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         if let session = mirror.flatMap({ mirrors[$0] }) ?? mirroredSession?.session {
             Task { try? await session.sendToRemoteWorkoutSession(data: data) }
         }
+        guard WCSession.isSupported() else { return }
         let connectivity = WCSession.default
-        if WCSession.isSupported(), connectivity.activationState == .activated, connectivity.isReachable {
+        if connectivity.activationState == .activated, connectivity.isReachable {
             connectivity.sendMessage([WatchWorkoutMessage.userInfoKey: data], replyHandler: nil, errorHandler: nil)
         }
     }
@@ -162,6 +174,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
         mirrors[id] = session
         session.delegate = self
         dispatch(.mirrorAdopted(id))
+        resendRest()
     }
 
     private func receive(_ data: Data, from session: HKWorkoutSession?) {
@@ -216,7 +229,13 @@ extension WatchWorkoutLink: WCSessionDelegate {
         Task { @MainActor in
             self.activationFailed = failed
             self.dispatch(.activationChanged(self.availability, at: .now))
+            if self.availability == .available { self.resendRest() }
         }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        guard session.isReachable else { return }
+        Task { @MainActor in self.resendRest() }
     }
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
