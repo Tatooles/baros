@@ -6,7 +6,8 @@ import XCTest
 /// alongside the path, in `AppleHealthWorkoutReconcilerTests` and `AppleHealthWatchWriterTests`.
 final class AppleHealthOutcomeTests: XCTestCase {
     func testEveryOutcomeCarriesOnlyEnumeratedTags() {
-        var outcomes: [AppleHealthOutcome] = [.watchAcknowledgementFailed, .watchAcknowledgementDiscarded]
+        var outcomes: [AppleHealthOutcome] = [.watchAcknowledgementDiscarded]
+        outcomes += AppleHealthWatchFailure.allCases.map { .watchAcknowledgementFailed($0) }
         for writer in AppleHealthOutcome.Writer.allCases {
             for method in AppleHealthOutcome.SaveMethod.allCases {
                 outcomes += [.saved(by: writer, method: method, isConfirmed: true),

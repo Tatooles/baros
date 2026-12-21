@@ -70,6 +70,28 @@ final class WatchWorkoutMessageTests: XCTestCase {
         }
     }
 
+    func testFailureDetailIsOptionalAcrossBuilds() throws {
+        enum OlderMessage: Decodable, Equatable {
+            case acknowledged(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome)
+        }
+        struct OlderEnvelope: Decodable { let message: OlderMessage }
+
+        let message = WatchWorkoutMessage.acknowledged(workoutID: workoutID, token: token, outcome: .failed, failure: .anotherWorkout)
+        let data = try XCTUnwrap(message.encoded())
+        XCTAssertEqual(try WatchWorkoutMessage(data: data), message)
+        XCTAssertEqual(try JSONDecoder().decode(OlderEnvelope.self, from: data).message,
+                       .acknowledged(workoutID: workoutID, token: token, outcome: .failed))
+
+        let old = #"{"message":{"acknowledged":{"workoutID":"\#(workoutID)","token":"\#(token)","outcome":"failed"}},"version":1}"#
+        XCTAssertEqual(try WatchWorkoutMessage(data: Data(old.utf8)),
+                       .acknowledged(workoutID: workoutID, token: token, outcome: .failed))
+        for detail in [#""future_reason""#, "42"] {
+            let future = String(decoding: data, as: UTF8.self).replacingOccurrences(of: #""another_workout""#, with: detail)
+            XCTAssertEqual(try WatchWorkoutMessage(data: Data(future.utf8)),
+                           .acknowledged(workoutID: workoutID, token: token, outcome: .failed, failure: .unknown))
+        }
+    }
+
     /// The iPhone skips queueing a transfer whose bytes match one already waiting.
     func testIdenticalMessagesEncodeToIdenticalSortedBytes() throws {
         let first = WatchWorkoutMessage.command(.discard(workoutID: workoutID, token: token))

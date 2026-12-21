@@ -119,9 +119,9 @@ final class AppleHealthController {
     /// Messages from the Baros Watch app (ADR 0005, "Watch writer").
     private func handle(_ message: WatchWorkoutMessage) {
         switch message {
-        case let .acknowledged(workoutID, token, outcome):
+        case let .acknowledged(workoutID, token, outcome, failure):
             heartRates[workoutID] = nil
-            reconciler.handleWatchAcknowledgement(workoutID: workoutID, token: token, outcome: outcome)
+            reconciler.handleWatchAcknowledgement(workoutID: workoutID, token: token, outcome: outcome, failure: failure)
         case let .statusRequest(workoutID, token, isEndRequest):
             if let command = reconciler.watchCommand(forStatusOf: workoutID, token: token, isEndRequest: isEndRequest) {
                 watchLink.send(command)

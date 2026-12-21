@@ -182,6 +182,20 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementDiscarded])
     }
 
+    func testWatchSetupFailureBeforeFinishReportsTheStageWithoutStartingASecondWriter() async throws {
+        let reconciler = makeReconciler()
+        await startOnWatch(reconciler)
+        let token = try XCTUnwrap(watch.claims.first?.token)
+
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: token, outcome: .failed, failure: .addMetadata)
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementFailed(.addMetadata)])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+        XCTAssertEqual(watch.claims.count, 1)
+    }
+
     func testAFailedFinishOnTheWatchAbandonsTheWorkout() async {
         let reconciler = makeReconciler()
         await startOnWatch(reconciler)
@@ -192,7 +206,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .failed)
 
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
-        XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementFailed], "A duplicate acknowledgement isn't reported again")
+        XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementFailed(.unknown)], "A duplicate acknowledgement isn't reported again")
     }
 
     func testHiddenOwnerDiscardsTheWatchSession() async {
