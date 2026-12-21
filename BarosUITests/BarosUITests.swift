@@ -2794,9 +2794,11 @@ final class BarosUITests: XCTestCase {
         addNoteButton.tap()
         XCTAssertTrue(notesField.waitToExist(timeout: 3))
         app.buttons["ExerciseHeader-0"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitToDisappear(timeout: 3))
         app.buttons["ExerciseHeader-0"].tap()
         XCTAssertFalse(notesField.exists)
         XCTAssertTrue(addNoteButton.waitToExist(timeout: 3))
+        waitForStableFrame(of: addNoteButton)
 
         addNoteButton.tap()
         XCTAssertTrue(notesField.waitToExist(timeout: 3))
@@ -3253,6 +3255,7 @@ final class BarosUITests: XCTestCase {
         app.buttons["ExercisePickerRow-Back Squat-Barbell"].tap()
         app.buttons["ExercisePickerAddSelectedButton"].tap()
         XCTAssertTrue(app.textFields["HistorySetWeightField-1-0"].waitToExist(timeout: 3))
+        app.textFields["HistorySetWeightField-1-0"].tap()
         fillNewHistorySet("1-0", weight: "185", reps: "5", in: app)
         completeHistorySet("1-0", in: app)
 
@@ -4859,12 +4862,10 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     private func fillNewHistorySet(_ row: String, weight: String, reps: String, in app: XCUIApplication) {
-        let weightField = app.textFields["HistorySetWeightField-\(row)"]
+        // Add Set already focuses weight. A second tap during the reveal can hit Add Set again.
+        app.textFields["HistorySetWeightField-\(row)"].typeText(weight)
         let repsField = app.textFields["HistorySetRepsField-\(row)"]
-        weightField.tap()
-        weightField.typeText(weight)
-        // The editor scrolls the new row above the keyboard after weight entry.
-        waitForStableFrame(of: repsField)
+        waitForKeyboardControl(repsField, in: app)
         repsField.tap()
         repsField.typeText(reps)
     }
@@ -4872,7 +4873,7 @@ final class BarosUITests: XCTestCase {
     @MainActor
     private func completeHistorySet(_ row: String, in app: XCUIApplication) {
         let completion = app.buttons["HistorySetCompletionButton-\(row)"]
-        waitForStableFrame(of: completion)
+        waitForKeyboardControl(completion, in: app)
         completion.tap()
         XCTAssertTrue(waitUntil(timeout: 3) { completion.label == "Mark set incomplete" })
         dismissKeyboardIfNeeded(in: app)
@@ -4883,7 +4884,7 @@ final class BarosUITests: XCTestCase {
         app.buttons["AddHistorySetButton-0"].tap()
         let draftWeightField = app.textFields["HistorySetWeightField-0-1"]
         XCTAssertTrue(draftWeightField.waitToExist(timeout: 3))
-        replaceText(in: draftWeightField, with: "155.")
+        draftWeightField.typeText("155.")
         XCTAssertEqual(draftWeightField.value as? String, "155.")
         dismissKeyboardIfNeeded(in: app)
 
@@ -5166,11 +5167,20 @@ final class BarosUITests: XCTestCase {
     private func dismissKeyboard(in app: XCUIApplication) {
         let done = app.buttons["DismissKeyboardButton"]
         XCTAssertTrue(done.waitToExist(timeout: readyTimeout))
-        // The toolbar is hittable while it is still moving up with the keyboard.
-        waitForStableFrame(of: done)
+        waitForKeyboardControl(done, in: app)
         XCTAssertTrue(waitForHittable(done, timeout: readyTimeout))
         done.tap()
         XCTAssertTrue(waitForAbsence(app.keyboards.firstMatch, timeout: readyTimeout))
+    }
+
+    @MainActor
+    private func waitForKeyboardControl(_ control: XCUIElement, in app: XCUIApplication) {
+        // After typeText, XCTest can still see the keyboard while it is below the screen.
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(waitUntil(timeout: readyTimeout) {
+            keyboard.exists && keyboard.frame.intersects(app.frame)
+        })
+        waitForStableFrame(of: control)
     }
 
     @MainActor
@@ -5200,7 +5210,7 @@ final class BarosUITests: XCTestCase {
             stableSamples = current == previous ? stableSamples + 1 : 0
             previous = current
         }
-        XCTAssertGreaterThanOrEqual(stableSamples, 3, "The focused field kept moving.")
+        XCTAssertGreaterThanOrEqual(stableSamples, 3, "The control kept moving.")
     }
 
     @MainActor
