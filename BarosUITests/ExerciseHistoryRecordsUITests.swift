@@ -116,7 +116,7 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
     func testQuickHistoryMarksRecordsLikeExerciseHistory() {
         let app = XCUIApplication()
         app.launchArguments = [
-            "--uitest-reset-persistent-store", "--uitest-in-memory-store",
+            "--uitest-in-memory-store", "--uitest-disable-animations",
             "--uitest-force-signed-out-auth", "--uitest-reset-app-appearance",
             "--uitest-skip-first-run-experience", "--uitest-seed-strength-records",
         ]

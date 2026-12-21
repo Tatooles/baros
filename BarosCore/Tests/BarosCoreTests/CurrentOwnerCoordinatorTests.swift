@@ -548,7 +548,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.authenticationClient.loginResult = .failure(TestAuthenticationError())
         harness.authenticationClient.resumeLogin()
         try await waitUntil {
-            harness.syncClient.fetchRequests.count > completedFetchCount
+            !harness.syncScheduler.isSyncing && harness.syncClient.fetchRequests.count > completedFetchCount
         }
 
         XCTAssertEqual(harness.syncScheduler.requestCount, 3)
