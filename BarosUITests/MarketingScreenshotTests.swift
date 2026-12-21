@@ -100,7 +100,7 @@ final class MarketingScreenshotTests: XCTestCase {
 
     @MainActor
     func testSettings() {
-        let app = launch()
+        let app = launch(saveToHealth: true)
         app.tabButton(.settings).tap()
         app.revealSettingsRow(app.switches["SettingsAppleHealthToggle"])
         settle()
@@ -108,13 +108,14 @@ final class MarketingScreenshotTests: XCTestCase {
     }
 
     @MainActor
-    private func launch() -> XCUIApplication {
+    private func launch(saveToHealth: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "--uitest-in-memory-store", "--uitest-force-signed-out-auth", "--uitest-reset-app-appearance",
             "--uitest-reset-home-ring-period", "--uitest-skip-first-run-experience",
             "--uitest-seed-marketing", "--uitest-marketing-capture",
             "--uitest-heart-rate", "132",
+            "-Baros.AppleHealth.saveWorkouts", saveToHealth ? "YES" : "NO",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         ]
         app.launch()
