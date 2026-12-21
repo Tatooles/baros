@@ -51,12 +51,12 @@ final class SentryAppleHealthOutcomeReporterTests: XCTestCase {
         XCTAssertEqual(details, ["skipped_unavailable", "skipped_activation_failed", "skipped_activation_timeout", "launch_failed", "timed_out"])
     }
 
-    func testTestFlightSeparatesFailureStagesUnderTheExistingOutcome() throws {
+    func testWatchFailuresKeepTheirStageWithoutADistributionChannel() throws {
         let failures: [AppleHealthWatchFailure] = [.beginCollection, .addMetadata, .session, .anotherWorkout, .finish, .missingSession, .unknown]
         let details = try failures.map { failure in
             let event = SentryAppleHealthEvent.make(.watchAcknowledgementFailed(failure))
-            event.tags?["distribution_channel"] = "testflight"
             let scrubbed = try XCTUnwrap(SentryEventScrubber.scrub(event))
+            XCTAssertEqual(scrubbed.level, .error)
             XCTAssertEqual(scrubbed.tags?["outcome"], "watch_acknowledgement_failed")
             return try XCTUnwrap(scrubbed.tags?["detail"])
         }
@@ -68,8 +68,9 @@ final class SentryAppleHealthOutcomeReporterTests: XCTestCase {
         extraTag.tags?["workout_id"] = UUID().uuidString
         XCTAssertNil(SentryEventScrubber.scrub(extraTag))
 
-        let unknownValue = SentryAppleHealthEvent.make(.watchLaunchFellBack(.timedOut))
-        unknownValue.tags?["detail"] = "2026-12-05T10:00:00Z"
+        let unknownValue = SentryAppleHealthEvent.make(.watchAcknowledgementFailed(.addMetadata))
+        unknownValue.tags?["detail"] = "raw error text"
+        unknownValue.fingerprint = ["baros-apple-health-v1", "watch_acknowledgement_failed", "watch", "raw error text"]
         XCTAssertNil(SentryEventScrubber.scrub(unknownValue))
     }
 }

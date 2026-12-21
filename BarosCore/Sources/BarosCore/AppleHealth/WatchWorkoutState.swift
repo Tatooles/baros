@@ -199,7 +199,11 @@ public struct WatchWorkoutState: Equatable, Sendable {
             }
         case let .sessionFinished(claim, outcome):
             if case let .ending(_, current) = phase, current == claim { clear(&effects) }
-            acknowledge(outcome, for: claim, failure: outcome == .failed ? .finish : nil, &effects)
+            if let outcome {
+                acknowledge(outcome, for: claim, failure: outcome == .failed ? .finish : nil, &effects)
+            } else {
+                acknowledge(.failed, for: claim, failure: .missingSession, &effects)
+            }
         case let .sessionFailed(failedAt, failure):
             // For example, another workout app took over the Watch: nothing from this session is saved.
             switch phase {
@@ -278,7 +282,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
             let claim = WatchClaim(workoutID: workoutID, token: token)
             // A claim for a workout this Watch already answered (a command that arrived first, over another
             // channel) is never bound: nothing would ever end that recording.
-            guard case var .waitingForClaim(session) = phase, session.id == sessionID, outcomes.outcome(for: claim) == nil
+            guard case var .waitingForClaim(session) = phase, session.id == sessionID, outcomes.entry(for: claim) == nil
             else {
                 let isSessionMatch = phase.session?.id == sessionID
                 effects.append(.log("claim ignored: phase \(screenPhase), claimed \(phase.claim != nil), session match \(isSessionMatch)"))
@@ -360,8 +364,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
         default:
             // Not this session's claim: repeat an earlier answer, or report there's nothing to save. It's
             // remembered, so a claim for this workout that arrives later is refused.
-            if let outcome = outcomes.outcome(for: command.claim) {
-                acknowledge(outcome, for: command.claim, &effects)
+            if let entry = outcomes.entry(for: command.claim) {
+                acknowledge(entry.outcome, for: command.claim, failure: entry.failure, &effects)
             } else if command.isFinish {
                 acknowledge(.failed, for: command.claim, failure: .missingSession, &effects)
             } else {
@@ -436,7 +440,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         failure: AppleHealthWatchFailure? = nil,
         _ effects: inout [WatchWorkoutEffect]
     ) {
-        outcomes.remember(outcome, for: claim)
+        outcomes.remember(outcome, for: claim, failure: failure)
         effects += [
             .rememberOutcome(outcome, for: claim),
             .send(.acknowledged(workoutID: claim.workoutID, token: claim.token, outcome: outcome, failure: failure)),
@@ -478,7 +482,8 @@ public enum WatchWorkoutEvent: Equatable, Sendable {
     case mirroringFinished(sessionID: UUID, succeeded: Bool, attemptedAt: Date)
     case received(WatchWorkoutMessage)
     case setUpFinished(sessionID: UUID, failure: AppleHealthWatchFailure?)
-    case sessionFinished(WatchClaim, AppleHealthWatchOutcome)
+    /// A missing session returns nil before HealthKit can attempt a save.
+    case sessionFinished(WatchClaim, AppleHealthWatchOutcome?)
     case sessionFailed(at: Date, reason: AppleHealthWatchFailure = .session)
     case endTapped(at: Date)
     /// OK on the "Recording on your iPhone" screen.

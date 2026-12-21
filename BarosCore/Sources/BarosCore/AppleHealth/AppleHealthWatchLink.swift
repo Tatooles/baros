@@ -14,12 +14,12 @@ public enum AppleHealthWatchCommand: Codable, Equatable, Sendable {
     }
 }
 
-/// What the Watch reports after carrying out a command.
+/// What the Watch reports for a claim, including a failure before the iPhone sends a command.
 public enum AppleHealthWatchOutcome: String, Codable, Equatable, Sendable {
     case saved
     case savedWhileLocked
     case discarded
-    /// The Watch had no session for this workout (for example, another app's workout ended it).
+    /// The Watch could not start, keep, or save the session.
     case failed
 }
 
@@ -35,8 +35,8 @@ public enum AppleHealthWatchFailure: String, CaseIterable, Codable, Sendable {
 
     /// An unfamiliar diagnostic must not prevent a newer Watch's acknowledgement from settling the claim.
     public init(from decoder: any Decoder) throws {
-        let value = try decoder.singleValueContainer().decode(String.self)
-        self = Self(rawValue: value) ?? .unknown
+        let value = try? decoder.singleValueContainer().decode(String.self)
+        self = value.flatMap(Self.init(rawValue:)) ?? .unknown
     }
 }
 

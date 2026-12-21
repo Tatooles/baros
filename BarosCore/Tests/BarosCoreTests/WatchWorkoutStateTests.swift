@@ -34,9 +34,12 @@ final class WatchWorkoutStateTests: XCTestCase {
     /// Relaunched with a kept claim, before recovery reports.
     private var kept: State { State(storedClaim: claim, outcomes: WatchOutcomeMemory()) }
 
-    private func remembering(_ entries: (WatchClaim, AppleHealthWatchOutcome)..., in state: State? = nil) -> State {
+    private func remembering(
+        _ entry: (WatchClaim, AppleHealthWatchOutcome), failure: AppleHealthWatchFailure? = nil, in state: State? = nil
+    ) -> State {
         var state = state ?? idle
-        for (claim, outcome) in entries { state.outcomes.remember(outcome, for: claim) }
+        let (claim, outcome) = entry
+        state.outcomes.remember(outcome, for: claim, failure: failure)
         return state
     }
 
@@ -236,7 +239,8 @@ final class WatchWorkoutStateTests: XCTestCase {
             row(
                 "setup failed: held commands are dropped and the failure reported",
                 heldCommands([finish], in: settingUp), .setUpFinished(sessionID: sessionID, failure: .beginCollection),
-                remembering((claim, .failed)), discarded + acknowledged(.failed, claim, failure: .beginCollection)
+                remembering((claim, .failed), failure: .beginCollection),
+                discarded + acknowledged(.failed, claim, failure: .beginCollection)
             ),
             row("another session's setup is ignored", settingUp, .setUpFinished(sessionID: otherSessionID, failure: nil), settingUp, []),
         ])
@@ -254,7 +258,14 @@ final class WatchWorkoutStateTests: XCTestCase {
             row(
                 "a save failure is distinct from an interrupted recording",
                 ending, .sessionFinished(claim, .failed),
-                remembering((claim, .failed)), sessionCleared + acknowledged(.failed, claim, failure: .finish)
+                remembering((claim, .failed), failure: .finish),
+                sessionCleared + acknowledged(.failed, claim, failure: .finish)
+            ),
+            row(
+                "the session disappeared before the save could start",
+                ending, .sessionFinished(claim, nil),
+                remembering((claim, .failed), failure: .missingSession),
+                sessionCleared + acknowledged(.failed, claim, failure: .missingSession)
             ),
             row(
                 "discard ends without saving",
@@ -265,7 +276,8 @@ final class WatchWorkoutStateTests: XCTestCase {
             row(
                 "a finish naming an old token is answered failed and the session keeps recording",
                 recording, .received(.command(.finish(workoutID: claim.workoutID, token: otherToken, endedAt: endedAt))),
-                remembering((oldToken, .failed), in: recording), acknowledged(.failed, oldToken, failure: .missingSession)
+                remembering((oldToken, .failed), failure: .missingSession, in: recording),
+                acknowledged(.failed, oldToken, failure: .missingSession)
             ),
             row(
                 "a discard with no session is answered discarded",
@@ -273,7 +285,8 @@ final class WatchWorkoutStateTests: XCTestCase {
             ),
             row(
                 "a finish with no session is answered failed",
-                idle, .received(.command(finish)), remembering((claim, .failed)), acknowledged(.failed, claim, failure: .missingSession)
+                idle, .received(.command(finish)), remembering((claim, .failed), failure: .missingSession),
+                acknowledged(.failed, claim, failure: .missingSession)
             ),
             row(
                 "a repeated command gets the remembered answer",
@@ -385,7 +398,7 @@ final class WatchWorkoutStateTests: XCTestCase {
             row(
                 "no session came back: held commands are answered",
                 heldCommands([finish], in: waitArmed), .nothingRecovered,
-                remembering((claim, .failed)),
+                remembering((claim, .failed), failure: .missingSession),
                 [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.failed, claim, failure: .missingSession)
             ),
             row(
@@ -413,13 +426,15 @@ final class WatchWorkoutStateTests: XCTestCase {
             row(
                 "another workout interrupts recording",
                 recording, .sessionFailed(at: endedAt, reason: .anotherWorkout),
-                remembering((claim, .failed)), discarded + acknowledged(.failed, claim, failure: .anotherWorkout)
+                remembering((claim, .failed), failure: .anotherWorkout),
+                discarded + acknowledged(.failed, claim, failure: .anotherWorkout)
             ),
             row(
                 // They're answered at the next flush, against whatever session is current then.
                 "while setting up: held commands outlive the session",
                 heldCommands([finish], in: settingUp), .sessionFailed(at: endedAt),
-                heldCommands([finish], in: remembering((claim, .failed))), discarded + acknowledged(.failed, claim, failure: .session)
+                heldCommands([finish], in: remembering((claim, .failed), failure: .session)),
+                discarded + acknowledged(.failed, claim, failure: .session)
             ),
             row("while saving: ignored", ending, .sessionFailed(at: endedAt), ending, []),
         ])
@@ -535,9 +550,9 @@ final class WatchWorkoutStateTests: XCTestCase {
         for claim in claims {
             memory.remember(.saved, for: claim)
         }
-        XCTAssertNil(memory.outcome(for: claims[0]))
-        XCTAssertEqual(memory.outcome(for: claims[1]), .saved)
-        XCTAssertEqual(memory.outcome(for: claims[claims.count - 1]), .saved, "the newest is kept")
+        XCTAssertNil(memory.entry(for: claims[0]))
+        XCTAssertEqual(memory.entry(for: claims[1])?.outcome, .saved)
+        XCTAssertEqual(memory.entry(for: claims[claims.count - 1])?.outcome, .saved, "the newest is kept")
     }
 
     func testOutcomeMemoryKeepsItsOrderAcrossLaunches() throws {
@@ -555,8 +570,8 @@ final class WatchWorkoutStateTests: XCTestCase {
         var relaunched = store.loadState().outcomes
         relaunched.remember(.discarded, for: claims[claims.count - 1])
 
-        XCTAssertNil(relaunched.outcome(for: claims[0]))
-        XCTAssertEqual(relaunched.outcome(for: claims[claims.count - 1]), .discarded, "the newest is kept")
+        XCTAssertNil(relaunched.entry(for: claims[0]))
+        XCTAssertEqual(relaunched.entry(for: claims[claims.count - 1])?.outcome, .discarded, "the newest is kept")
     }
 
     func testStoreKeepsTheClaimAndOutcomesAcrossLaunches() throws {
@@ -572,6 +587,39 @@ final class WatchWorkoutStateTests: XCTestCase {
 
         store.store(nil as WatchClaim?)
         XCTAssertNil(store.loadState().storedClaim)
+    }
+
+    func testRetryAfterRelaunchPreservesTheFailureStageAndOlderAnswers() throws {
+        let suiteName = "WatchWorkoutStateTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = WatchWorkoutStore(defaults: defaults)
+        // Watch builds before failure diagnostics kept only the claim and outcome.
+        let old = #"""
+        {"entries":[
+          {"claim":{"workoutID":"\#(otherWorkoutID)","token":"\#(claim.token)"},"outcome":"saved"},
+          {"claim":{"workoutID":"\#(claim.workoutID)","token":"\#(otherToken)"},"outcome":"failed"}
+        ]}
+        """#
+        defaults.set(Data(old.utf8), forKey: "Baros.Watch.recentOutcomes")
+        var state = settingUp
+        state.outcomes = store.loadState().outcomes
+        _ = state.handle(.setUpFinished(sessionID: sessionID, failure: .addMetadata))
+        store.store(state.outcomes)
+
+        var restored = store.loadState()
+        let saved = WatchClaim(workoutID: otherWorkoutID, token: claim.token)
+        let failed = WatchClaim(workoutID: claim.workoutID, token: otherToken)
+        let answers: [(WatchClaim, AppleHealthWatchOutcome, AppleHealthWatchFailure?)] = [
+            (saved, .saved, nil), (failed, .failed, nil), (claim, .failed, .addMetadata),
+        ]
+        for (attempt, outcome, failure) in answers {
+            let command = AppleHealthWatchCommand.finish(workoutID: attempt.workoutID, token: attempt.token, endedAt: endedAt)
+            let effects = restored.handle(.received(.command(command)))
+            let reply = WatchWorkoutMessage.acknowledged(workoutID: attempt.workoutID, token: attempt.token,
+                                                         outcome: outcome, failure: failure)
+            XCTAssertTrue(effects.contains(.send(reply)), "\(attempt)")
+        }
     }
 
     private func heldCommands(_ commands: [AppleHealthWatchCommand], in state: State) -> State {

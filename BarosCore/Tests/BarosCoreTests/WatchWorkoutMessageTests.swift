@@ -85,9 +85,11 @@ final class WatchWorkoutMessageTests: XCTestCase {
         let old = #"{"message":{"acknowledged":{"workoutID":"\#(workoutID)","token":"\#(token)","outcome":"failed"}},"version":1}"#
         XCTAssertEqual(try WatchWorkoutMessage(data: Data(old.utf8)),
                        .acknowledged(workoutID: workoutID, token: token, outcome: .failed))
-        let future = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "another_workout", with: "future_reason")
-        XCTAssertEqual(try WatchWorkoutMessage(data: Data(future.utf8)),
-                       .acknowledged(workoutID: workoutID, token: token, outcome: .failed, failure: .unknown))
+        for detail in [#""future_reason""#, "42"] {
+            let future = String(decoding: data, as: UTF8.self).replacingOccurrences(of: #""another_workout""#, with: detail)
+            XCTAssertEqual(try WatchWorkoutMessage(data: Data(future.utf8)),
+                           .acknowledged(workoutID: workoutID, token: token, outcome: .failed, failure: .unknown))
+        }
     }
 
     /// The iPhone skips queueing a transfer whose bytes match one already waiting.

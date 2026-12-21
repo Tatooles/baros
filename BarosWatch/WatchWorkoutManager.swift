@@ -175,7 +175,7 @@ final class WatchWorkoutManager {
             Task {
                 // `nil` means no session was left to save, so nothing was saved. Reporting it still moves the
                 // state out of `.ending`; otherwise the Watch would refuse every later launch.
-                dispatch(.sessionFinished(claim, await health.finish(at: endedAt) ?? .failed))
+                dispatch(.sessionFinished(claim, await health.finish(at: endedAt)))
             }
         case .discardSession:
             health.discard()
