@@ -57,7 +57,7 @@ Inspect every framed image at full size and at thumbnail size. Each screen shoul
 
 Watch the clip on the homepage at phone and desktop widths. Confirm the frame starts with two completed sets, the third changes from 5 to 6 reps at 205 lb, and the check starts the rest timer. Check the loop, poster, crop and Last time switch. A missing or incorrect recording needs a new capture before approval. Keep the MP4 and poster out of the App Store directory.
 
-Inspect the Watch section on mobile and desktop. The Debug fixture shows a sample heart rate of 132 BPM, elapsed time and End. This verifies the screen only. Check the standalone PNG stays out of the iPhone App Store upload. For a patch pinned to a build without a Watch companion, use that version’s listing and capture tools.
+Inspect the Watch section on mobile and desktop. The Debug fixture shows a Rest countdown, a sample heart rate of 132 BPM, elapsed time and End. This verifies the screen only. Check the standalone PNG stays out of the iPhone App Store upload. For a patch pinned to a build without a Watch companion, use that version’s listing and capture tools.
 
 **Done when** the clip and every shot pass that inspection and `pnpm -C SupportSite test` passes.
 

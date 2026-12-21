@@ -28,7 +28,7 @@ cleanup() {
 }
 trap cleanup EXIT
 xcrun simctl launch --terminate-running-process "$udid" "$bundle" --uitest-watch-recording \
-  -AppleLanguages '(en)' -AppleLocale en_US
+  --uitest-watch-rest -AppleLanguages '(en)' -AppleLocale en_US
 
 # Wait for the actual workout screen, not a splash, permission sheet or the idle view.
 for attempt in {1..10}; do
@@ -36,10 +36,11 @@ for attempt in {1..10}; do
   if swift - "$tmp/frame.png" <<'SWIFT'
 import Vision
 let request = VNRecognizeTextRequest()
+request.recognitionLevel = .fast
 request.usesLanguageCorrection = false
 try VNImageRequestHandler(url: URL(fileURLWithPath: CommandLine.arguments[1])).perform([request])
 let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-exit(["132", "BPM", "End"].allSatisfy(text.contains) ? 0 : 1)
+exit(["Rest", "132", "BPM", "End"].allSatisfy(text.contains) ? 0 : 1)
 SWIFT
   then
     mv "$tmp/frame.png" "$out/watch.png"
@@ -47,5 +48,5 @@ SWIFT
     exit 0
   fi
 done
-echo "error: Watch workout with sample heart rate never appeared" >&2
+echo "error: Watch workout with rest countdown and sample heart rate never appeared" >&2
 exit 1
