@@ -4402,6 +4402,7 @@ final class FakeSyncClient: SyncClient, @unchecked Sendable {
     /// Runs on the main actor while an exercise upload is in flight, as a
     /// local edit can.
     var whileExerciseUploadInFlight: (@MainActor @Sendable () -> Void)?
+    var whileLoggedExerciseUploadInFlight: (@MainActor @Sendable () -> Void)?
     var onTombstone: ((SyncEntityKind, UUID) throws -> Void)?
     var error: Error?
     var fetchError: Error?
@@ -4442,6 +4443,9 @@ final class FakeSyncClient: SyncClient, @unchecked Sendable {
     func upsertLoggedExercise(_ record: LoggedExerciseSyncPayload) async throws -> SyncMutationResult {
         if let error { throw error }
         try onUpsertLoggedExercise?(record)
+        if let whileLoggedExerciseUploadInFlight {
+            await whileLoggedExerciseUploadInFlight()
+        }
         operationLog.append("upsertLoggedExercise:\(record.clientId)")
         upsertedLoggedExercises.append(record)
         if !loggedExerciseMutationResults.isEmpty {

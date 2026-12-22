@@ -33,6 +33,8 @@ export const syncedKinds: readonly Kind[] = [
 ];
 export type ClientRule = "legacy" | "current";
 type Operation = "create" | "update" | "delete";
+// The group of a logged exercise's fields an edit changed (sync/merge.ts).
+type Scope = "layout" | "content";
 type EntryStatus = "pending" | "inFlight" | "failed" | "blocked";
 
 export type LocalRecord = {
@@ -49,6 +51,9 @@ export type LocalRecord = {
   // Session for a logged exercise, logged exercise for a set.
   parentId: string | null;
   exerciseId: string | null;
+  // A logged exercise's position in its workout. Each reorder writes a
+  // position no other edit used, so the oracle can tell which one won.
+  position?: number;
   // The server version this local copy descends from; current builds upload
   // it as baseUpdatedAt. Absent for a record never synced.
   syncBase?: number;
@@ -65,6 +70,10 @@ type OutboxEntry = {
   rejectionCount: number;
   firstRejectedAt: number | null;
   nextAttemptAt: number | null;
+  // Set by current builds on scoped edits (SyncOutboxEntry).
+  scope?: Scope;
+  otherScopeUpdatedAt?: number;
+  pendingCreateUpdatedAt?: number;
 };
 
 type MutationResult = { status: string; serverUpdatedAt?: number; updatedAt?: number };
@@ -125,12 +134,14 @@ const maxBackoffSeconds = 6 * 60 * 60;
 // How the current build reads a server error (sync/errors.ts).
 type RejectionKind = "record" | "accountWide" | "unknown";
 
+function rejectionCode(error: unknown): unknown {
+  return error instanceof ConvexError && typeof error.data === "object" && error.data !== null
+    ? (error.data as { code?: unknown }).code
+    : undefined;
+}
+
 function rejectionKind(error: unknown): RejectionKind {
-  const code =
-    error instanceof ConvexError && typeof error.data === "object" && error.data !== null
-      ? (error.data as { code?: unknown }).code
-      : undefined;
-  switch (code) {
+  switch (rejectionCode(error)) {
     case "invalidPayload":
     case "missingParent":
     case "missingExerciseReference":
@@ -177,7 +188,7 @@ function tagField(kind: Kind): string {
   }
 }
 
-export function payloadFor(record: LocalRecord, sendsBase = false): Record<string, unknown> {
+export function payloadFor(record: LocalRecord, sendsBase = false, entry?: OutboxEntry): Record<string, unknown> {
   const base = {
     clientId: record.id,
     createdAt: record.createdAt,
@@ -219,7 +230,14 @@ export function payloadFor(record: LocalRecord, sendsBase = false): Record<strin
         ...base,
         sessionClientId: record.parentId,
         exerciseClientId: record.exerciseId,
-        orderIndex: 0,
+        ...(entry?.operation === "update" && entry.scope !== undefined
+          ? {
+              fieldScope: entry.scope,
+              otherScopeUpdatedAt: entry.otherScopeUpdatedAt,
+              pendingCreateUpdatedAt: entry.pendingCreateUpdatedAt,
+            }
+          : {}),
+        orderIndex: record.position ?? 0,
         exerciseSnapshotName: "Bench Press",
         exerciseSnapshotEquipmentRaw: "barbell",
         exerciseSnapshotPrimaryMuscleGroupRaw: "chest",
@@ -265,6 +283,7 @@ function recordFromRemote(kind: Kind, remote: RemoteRecord): LocalRecord {
           : null,
     exerciseId:
       kind === "loggedExercises" ? ((remote.exerciseClientId as string | null) ?? null) : null,
+    position: kind === "loggedExercises" ? Number(remote.orderIndex) : undefined,
   };
 }
 
@@ -314,7 +333,7 @@ export function visibleState(records: Iterable<LocalRecord>): VisibleState {
     if (isVisible(record)) {
       visible.set(
         key,
-        `${record.value}|tag=${record.tag}|parent=${record.parentId}|exercise=${record.exerciseId}`,
+        `${record.value}|tag=${record.tag}|parent=${record.parentId}|exercise=${record.exerciseId}|position=${record.position ?? 0}`,
       );
     }
   }
@@ -556,7 +575,7 @@ export class SimDevice {
     const now = this.now();
     const entry = this.outbox.get(keyOf(kind, id));
     if (entry !== undefined) {
-      if (entry.operation !== "delete") {
+      if (entry.operation !== "delete" && entry.scope === undefined) {
         entry.operation = "create";
       }
       this.refreshPending(entry, now);
@@ -565,17 +584,27 @@ export class SimDevice {
     this.outbox.set(keyOf(kind, id), this.newEntry(kind, id, "create", now));
   }
 
-  private recordUpdate(kind: Kind, id: string): void {
+  private recordUpdate(kind: Kind, id: string, edit?: { scope: Scope; previousUpdatedAt: number }): void {
+    // Installed builds send whole records.
+    const scope = this.rule === "current" ? edit?.scope : undefined;
     const now = this.now();
     const entry = this.outbox.get(keyOf(kind, id));
     if (entry !== undefined) {
-      if (entry.operation !== "delete") {
-        entry.operation = entry.operation === "create" ? "create" : "update";
+      if (entry.operation === "create" && scope !== undefined) {
+        entry.operation = "update";
+        entry.scope = scope;
+        entry.otherScopeUpdatedAt = undefined;
+        entry.pendingCreateUpdatedAt = scope === "layout" ? edit?.previousUpdatedAt : undefined;
+      } else if (entry.operation === "update" && entry.scope !== scope) {
+        const mixed = entry.scope !== undefined && scope !== undefined;
+        entry.scope = mixed ? scope : undefined;
+        entry.otherScopeUpdatedAt = mixed ? edit?.previousUpdatedAt : undefined;
+        entry.pendingCreateUpdatedAt = undefined;
       }
       this.refreshPending(entry, now);
       return;
     }
-    this.outbox.set(keyOf(kind, id), this.newEntry(kind, id, "update", now));
+    this.outbox.set(keyOf(kind, id), { ...this.newEntry(kind, id, "update", now), scope });
   }
 
   recordDelete(kind: Kind, id: string): void {
@@ -763,14 +792,32 @@ export class SimDevice {
     if (this.keepsCausality) {
       this.log.noteSupersede(key, record.tag, tag);
     }
+    const previousUpdatedAt = record.updatedAt;
     record.updatedAt = this.editStamp(record);
     record.value = value;
     record.tag = tag;
-    this.recordUpdate(record.kind, record.id);
+    // History scopes a logged exercise's note, as every simulated edit of one is.
+    const edit = record.kind === "loggedExercises" ? { scope: "content" as const, previousUpdatedAt } : undefined;
+    this.recordUpdate(record.kind, record.id, edit);
     this.touchSession(record);
     this.log.noteWrite(key, value);
     this.log.trace.push(`${this.name} edit ${key} -> ${value} @${record.updatedAt.toFixed(3)}`);
     return value;
+  }
+
+  reorder(loggedExercise: LocalRecord): void {
+    const key = keyOf(loggedExercise.kind, loggedExercise.id);
+    this.valueCounter += 1;
+    const position = (Number(/\d+/.exec(this.name)) + 1) * 1_000_000 + this.valueCounter;
+    if (this.keepsCausality) {
+      this.log.noteSupersede(`${key}#position`, String(loggedExercise.position ?? 0), String(position));
+    }
+    const previousUpdatedAt = loggedExercise.updatedAt;
+    loggedExercise.updatedAt = this.editStamp(loggedExercise);
+    loggedExercise.position = position;
+    this.recordUpdate(loggedExercise.kind, loggedExercise.id, { scope: "layout", previousUpdatedAt });
+    this.touchSession(loggedExercise);
+    this.log.trace.push(`${this.name} reorder ${key} -> ${position} @${loggedExercise.updatedAt.toFixed(3)}`);
   }
 
   addSet(loggedExercise: LocalRecord): void {
@@ -829,6 +876,9 @@ export class SimDevice {
       createWorkout: visible.length < 4 ? 4 : 1,
       createExercise: 1,
       edit: visible.length > 0 ? 5 : 0,
+      editNote: visible.length > 0 ? 3 : 0,
+      // Installed builds have no reorder for a past workout.
+      reorder: visible.length > 0 && this.rule === "current" ? 4 : 0,
       addSet: visible.length > 0 ? 2 : 0,
       deleteSet: visible.length > 0 ? 1 : 0,
       deleteWorkout: visible.length > 0 ? 1.5 : 0,
@@ -844,6 +894,15 @@ export class SimDevice {
       case "edit":
         this.editValue(this.rng.pick(visible));
         return;
+      case "editNote":
+      case "reorder": {
+        const loggedExercises = this.visibleRecords("loggedExercises");
+        if (loggedExercises.length === 0) return;
+        const loggedExercise = this.rng.pick(loggedExercises);
+        if (operation === "reorder") this.reorder(loggedExercise);
+        else this.editValue(loggedExercise);
+        return;
+      }
       case "addSet": {
         const loggedExercises = this.visibleRecords("loggedExercises");
         if (loggedExercises.length > 0) this.addSet(this.rng.pick(loggedExercises));
@@ -1151,12 +1210,13 @@ export class SimDevice {
       entry.status = "inFlight";
       entry.attemptCount += 1;
       yield "push";
+      const sentUpdatedAt = record.updatedAt;
       let result: MutationResult;
       try {
         result = await this.call(() =>
           entry.operation === "delete"
             ? this.server.tombstone(entry.kind, entry.id, record.deletedAt ?? entry.createdAt)
-            : this.server.upsert(entry.kind, payloadFor(record, this.rule === "current")),
+            : this.server.upsert(entry.kind, payloadFor(record, this.rule === "current", entry)),
         );
       } catch (error) {
         if (error instanceof TransientNetworkError) {
@@ -1179,7 +1239,7 @@ export class SimDevice {
           if (kind === "record") {
             entry.rejectionCount += 1;
             entry.firstRejectedAt ??= now;
-            this.requeueMissingParent(record);
+            if (rejectionCode(error) === "missingParent") this.requeueMissingParent(record);
           }
           const isDeadLetter =
             entry.rejectionCount >= rejectionsBeforeDeadLetter &&
@@ -1193,6 +1253,14 @@ export class SimDevice {
       if ((result.status === "inserted" || result.status === "updated") && result.updatedAt !== undefined) {
         // The local copy, edited since or not, now descends from what the server stored.
         record.syncBase = result.updatedAt;
+        // An edit made while the request was in flight re-pended the entry.
+        if ((entry.status as EntryStatus) === "pending" && entry.otherScopeUpdatedAt !== undefined) {
+          // The server has an edit made before this upload. One made since must outrank what it stored.
+          entry.otherScopeUpdatedAt =
+            entry.otherScopeUpdatedAt <= sentUpdatedAt
+              ? undefined
+              : Math.max(entry.otherScopeUpdatedAt, result.updatedAt + millisecond);
+        }
       }
       if (result.status === "ignored_stale" && result.serverUpdatedAt !== undefined) {
         this.cursors[entry.kind] = Math.min(this.cursors[entry.kind], Math.max(0, result.serverUpdatedAt - 1));
@@ -1502,6 +1570,12 @@ export class Fleet {
       if (this.log.superseded.get(key)?.has(tag) ?? false) {
         failures.push(`I4 causally superseded write ${tag} (${value}) survived for ${key}`);
       }
+      // An installed build's whole-record edit can still carry an old position.
+      if (this.devices.some((device) => device.rule === "legacy")) continue;
+      const position = /\|position=(.*)$/.exec(snapshot)?.[1] ?? "";
+      if (this.log.superseded.get(`${key}#position`)?.has(position) ?? false) {
+        failures.push(`I4 causally superseded position ${position} survived for ${key}`);
+      }
     }
     return failures;
   }
@@ -1512,12 +1586,14 @@ export class Fleet {
     const failures: string[] = [];
     // Current builds can edit anything. An installed build cannot when its
     // clock is slow; a fast one cannot replace a version stamped ahead of its
-    // own clock (sync/merge.ts, incomingFieldsWin).
+    // own clock (sync/merge.ts, incomingFieldsWin). Neither can an honest one
+    // when a current build's fast clock may have written that version (#425).
     const editors = this.devices.filter((device) => device.rule === "current" || device.clockOffset >= 0);
+    const hasCurrentBuild = this.devices.some((device) => device.rule === "current");
     const canEdit = (device: SimDevice, record: LocalRecord | undefined): boolean =>
       record !== undefined &&
       (device.rule === "current" ||
-        device.clockOffset <= fastClockThresholdSeconds ||
+        (!hasCurrentBuild && device.clockOffset <= fastClockThresholdSeconds) ||
         record.updatedAt < device.now());
     const poisoned = this.server.fault.poisonIds;
     for (const editor of editors) {

@@ -757,13 +757,16 @@ public final class SyncCoordinator {
 
             do {
                 try Task.checkCancellation()
+                let sentUpdatedAt = entry.entityKind == .loggedExercise
+                    ? try findLoggedExercise(id: entry.entityID, context: context)?.updatedAt.timeIntervalSince1970
+                    : nil
                 let result = try await push(
                     entry: entry,
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     fallbackTimestamp: logicalUpdatedAt,
                     context: context
                 )
-                try recordSyncBase(from: result, entry: entry, context: context)
+                try recordSyncBase(from: result, entry: entry, sentUpdatedAt: sentUpdatedAt, context: context)
                 try rewindCursorForIgnoredStaleResult(
                     result,
                     entry: entry,
@@ -990,7 +993,12 @@ public final class SyncCoordinator {
 
     /// The local copy, edited since the upload or not, now descends from the
     /// version the server stored.
-    private func recordSyncBase(from result: SyncMutationResult?, entry: SyncOutboxEntry, context: ModelContext) throws {
+    private func recordSyncBase(
+        from result: SyncMutationResult?,
+        entry: SyncOutboxEntry,
+        sentUpdatedAt: Double?,
+        context: ModelContext
+    ) throws {
         guard let result,
               result.status == "inserted" || result.status == "updated",
               let updatedAt = result.updatedAt else {
@@ -998,6 +1006,14 @@ public final class SyncCoordinator {
         }
         guard let record = try syncedRecord(kind: entry.entityKind, id: entry.entityID, context: context) else { return }
         record.syncBaseUpdatedAt = updatedAt
+        if entry.status == .pending, let sentUpdatedAt, let other = entry.otherScopeUpdatedAt {
+            if other <= sentUpdatedAt {
+                // The server has this edit now; only the later one still waits.
+                entry.otherScopeUpdatedAt = nil
+            } else if other <= updatedAt {
+                entry.otherScopeUpdatedAt = updatedAt + SyncEditClock.step
+            }
+        }
         // An edit made while the upload was in flight must still outrank the
         // version the server stored, which can sit above the uploaded stamp.
         if entry.status == .pending, record.updatedAt.timeIntervalSince1970 <= updatedAt {

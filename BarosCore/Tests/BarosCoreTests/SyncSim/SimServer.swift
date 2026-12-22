@@ -15,6 +15,8 @@ final class SimServer {
         var deletedAt: Double?
         var serverUpdatedAt: Double
         var syncOrder: Double?
+        var layoutSyncOrder: Double?
+        var publishedVersions: [Double]?
         var payload: SimPayload
 
         var version: SimMergeRule.StoredVersion {
@@ -23,7 +25,9 @@ final class SimServer {
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 serverUpdatedAt: serverUpdatedAt,
-                syncOrder: syncOrder
+                syncOrder: syncOrder,
+                layoutSyncOrder: layoutSyncOrder,
+                publishedVersions: publishedVersions
             )
         }
     }
@@ -68,17 +72,14 @@ final class SimServer {
         let keepsRecordLive = payload.deletedAt == nil && (existing == nil || existing?.deletedAt == nil)
         let parent: ParentState = keepsRecordLive ? parentState(of: payload) : .live
         let parentDeletedAt: Double? = if case let .deleted(deletedAt) = parent { deletedAt } else { nil }
-        let decision = SimMergeRule.decideUpsert(
-            existing?.version,
-            SimMergeRule.IncomingVersion(
-                updatedAt: payload.updatedAt,
-                deletedAt: payload.deletedAt,
-                base: payload.baseUpdatedAt.map { .value($0) } ?? .null
-            ),
+        let merge = SimMergeRule.mergeUpload(
+            existing.map { ($0.version, $0.payload.syncedFields) },
+            payload.incomingVersion,
+            fields: payload.syncedFields,
             nowSeconds: now,
-            sameContent: existing.map { $0.payload.sameSyncedContent(as: payload) } ?? false,
             parentDeletedAt: parentDeletedAt
         )
+        let decision = merge.decision
         if case let .missing(code) = parent, keepsUploadLive(decision) {
             throw SyncServerRejection(code: code, message: "Simulated \(code)")
         }
@@ -105,10 +106,14 @@ final class SimServer {
         case let .patch(takeIncomingFields, updatedAt, deletedAt, syncOrder, accepted):
             var row = existing!
             let serverUpdatedAt = nextVersion()
-            if takeIncomingFields {
-                row.payload = payload
-                row.createdAt = payload.createdAt
+            if kind == .loggedExercise {
+                row.publishedVersions = SimMergeRule.publishedVersions(row.version, updatedAt: updatedAt, syncOrder: syncOrder)
             }
+            if takeIncomingFields {
+                row.payload = try row.payload.replacing(merge.fields)
+                row.createdAt = row.payload.createdAt
+            }
+            if let layoutSyncOrder = merge.layoutSyncOrder { row.layoutSyncOrder = layoutSyncOrder }
             row.updatedAt = updatedAt
             row.deletedAt = deletedAt
             row.serverUpdatedAt = serverUpdatedAt
@@ -358,29 +363,70 @@ enum SimPayload {
         }
     }
 
+    /// A logged exercise's position in its workout, the layout the simulator edits.
+    var layout: Int {
+        if case let .loggedExercise(record) = self { return record.orderIndex }
+        return 0
+    }
+
     var exerciseID: String? {
         if case let .loggedExercise(record) = self { return record.exerciseClientId }
         return nil
     }
 
-    /// Whether every stored field but the version equals the upload's, as the
-    /// server's `sameSyncedFields`.
-    func sameSyncedContent(as other: SimPayload) -> Bool {
-        func fields(_ payload: SimPayload) -> NSDictionary? {
-            let encoder = JSONEncoder()
-            let data: Data? = switch payload {
-            case let .exercise(record): try? encoder.encode(record)
-            case let .session(record): try? encoder.encode(record)
-            case let .loggedExercise(record): try? encoder.encode(record)
-            case let .set(record): try? encoder.encode(record)
-            }
-            guard let data, var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-            object["updatedAt"] = nil
-            object["baseUpdatedAt"] = nil
-            return object as NSDictionary
+    var incomingVersion: SimMergeRule.IncomingVersion {
+        var version = SimMergeRule.IncomingVersion(
+            updatedAt: updatedAt, deletedAt: deletedAt, base: baseUpdatedAt.map { .value($0) } ?? .null
+        )
+        if case let .loggedExercise(record) = self {
+            version.fieldScope = record.fieldScope.flatMap(SimMergeRule.Scope.init(rawValue:))
+            version.otherScopeUpdatedAt = record.otherScopeUpdatedAt
+            version.pendingCreateUpdatedAt = record.pendingCreateUpdatedAt
         }
-        guard kind == other.kind, let lhs = fields(self), let rhs = fields(other) else { return false }
-        return lhs.isEqual(rhs)
+        return version
+    }
+
+    /// What the server stores: every field but the ones that only steer the merge.
+    var syncedFields: SimMergeRule.Fields {
+        let encoder = JSONEncoder()
+        let data: Data? = switch self {
+        case let .exercise(record): try? encoder.encode(record)
+        case let .session(record): try? encoder.encode(record)
+        case let .loggedExercise(record): try? encoder.encode(record)
+        case let .set(record): try? encoder.encode(record)
+        }
+        guard let data, var fields = (try? JSONSerialization.jsonObject(with: data)) as? SimMergeRule.Fields else {
+            fatalError("payload does not encode to an object")
+        }
+        for key in ["baseUpdatedAt", "fieldScope", "otherScopeUpdatedAt", "pendingCreateUpdatedAt", "sendsSupersetGroupID"] {
+            fields[key] = nil
+        }
+        // The encoder leaves nil out; the server stores null.
+        if case .loggedExercise = self {
+            for key in ["deletedAt", "exerciseClientId", "referenceNotes", "sourceLoggedExerciseID", "supersetGroupID"] where fields[key] == nil {
+                fields[key] = NSNull()
+            }
+        }
+        return fields
+    }
+
+    func replacing(_ fields: SimMergeRule.Fields) throws -> SimPayload {
+        guard case .loggedExercise = self else { return try decoded(fields) }
+        return try decoded(syncedFields.merging(fields) { $1 })
+    }
+
+    private func decoded(_ fields: SimMergeRule.Fields) throws -> SimPayload {
+        var fields = fields
+        if case .loggedExercise = self { fields["sendsSupersetGroupID"] = false as NSNumber }
+        if case .set = self, fields["sendsDurationSeconds"] == nil { fields["sendsDurationSeconds"] = false as NSNumber }
+        let data = try JSONSerialization.data(withJSONObject: fields)
+        let decoder = JSONDecoder()
+        return switch self {
+        case .exercise: .exercise(try decoder.decode(ExerciseSyncPayload.self, from: data))
+        case .session: .session(try decoder.decode(WorkoutSessionSyncPayload.self, from: data))
+        case .loggedExercise: .loggedExercise(try decoder.decode(LoggedExerciseSyncPayload.self, from: data))
+        case .set: .set(try decoder.decode(LoggedSetSyncPayload.self, from: data))
+        }
     }
 
     static func placeholder(_ kind: SyncEntityKind, clientId: String) -> SimPayload {

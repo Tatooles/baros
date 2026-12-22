@@ -76,6 +76,7 @@ public struct LoggedExerciseSyncPayload: Codable, Equatable, Sendable {
     /// nil for a record never synced. Always sent, as null when nil.
     public var baseUpdatedAt: Double? = nil
     public var fieldScope: String? = nil
+    public var otherScopeUpdatedAt: Double? = nil
     public var pendingCreateUpdatedAt: Double? = nil
 }
 
@@ -202,6 +203,7 @@ enum SyncPayloadMapper {
             trackingMethodRaw: loggedExercise.trackingMethodRaw,
             baseUpdatedAt: loggedExercise.syncBaseUpdatedAt,
             fieldScope: entry?.fieldScope?.rawValue,
+            otherScopeUpdatedAt: entry?.otherScopeUpdatedAt,
             pendingCreateUpdatedAt: entry?.pendingCreateUpdatedAt
         )
     }
