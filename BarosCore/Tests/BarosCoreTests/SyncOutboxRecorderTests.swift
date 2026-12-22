@@ -123,24 +123,33 @@ final class SyncOutboxRecorderTests: XCTestCase {
         XCTAssertEqual(entry.updatedAt, updatedAt)
     }
 
-    func testUpdateKeepsAFieldScopeOnlyWhileEveryEditSharesIt() throws {
+    func testUpdateKeepsTheTimeOfEachFieldGroupsLastEdit() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
         let recorder = SyncOutboxRecorder()
-        let now = Date(timeIntervalSince1970: 100)
-        func scope(after scopes: [SyncFieldScope?]) throws -> SyncFieldScope? {
+        // Edits at 101, 102 and so on.
+        func entry(after scopes: [SyncFieldScope?]) throws -> SyncOutboxEntry {
             let id = UUID()
-            for fieldScope in scopes {
+            for (index, fieldScope) in scopes.enumerated() {
+                let previous = Date(timeIntervalSince1970: 100 + Double(index))
                 try recorder.recordUpdate(entityKind: .loggedExercise, entityID: id, ownerTokenIdentifier: nil,
-                                          fieldScope: fieldScope, context: context, now: now)
+                                          fieldScope: fieldScope, previousUpdatedAt: previous, context: context, now: previous)
             }
-            return try XCTUnwrap(fetchEntries(context).first { $0.entityID == id }).fieldScope
+            return try XCTUnwrap(fetchEntries(context).first { $0.entityID == id })
+        }
+        func assert(_ scopes: [SyncFieldScope?], _ scope: SyncFieldScope?, other: Double?, line: UInt = #line) throws {
+            let entry = try entry(after: scopes)
+            XCTAssertEqual(entry.fieldScope, scope, line: line)
+            XCTAssertEqual(entry.otherScopeUpdatedAt, other, line: line)
         }
 
-        XCTAssertEqual(try scope(after: [.layout, .layout]), .layout)
-        XCTAssertNil(try scope(after: [.layout, .content]), "Two groups send the whole record.")
-        XCTAssertNil(try scope(after: [.layout, nil]))
-        XCTAssertNil(try scope(after: [nil, .layout]))
+        try assert([.layout, .layout], .layout, other: nil)
+        try assert([.layout, .content], .content, other: 101)
+        try assert([.layout, .content, .content], .content, other: 101)
+        try assert([.layout, .content, .content, .layout], .layout, other: 103)
+        try assert([.layout, nil], nil, other: nil)
+        try assert([nil, .layout], nil, other: nil)
+        try assert([.layout, .content, nil], nil, other: nil)
     }
 
     func testUnattemptedCreateDeletedBeforeSyncRemovesEntry() throws {

@@ -134,6 +134,8 @@ struct SyncOutboxRecorder {
         return lhs.createdAt < rhs.createdAt
     }
 
+    /// `previousUpdatedAt` is the record's stamp before a scoped edit. When the
+    /// waiting edit changed the other group, that stamp is its time.
     func recordUpdate(
         entityKind: SyncEntityKind,
         entityID: UUID,
@@ -155,10 +157,17 @@ struct SyncOutboxRecorder {
                 // The server may already have the row even if its reply was lost.
                 entry.operation = .update
                 entry.fieldScope = fieldScope
-                entry.pendingCreateUpdatedAt = previousUpdatedAt?.timeIntervalSince1970
+                entry.otherScopeUpdatedAt = nil
+                entry.pendingCreateUpdatedAt = fieldScope == .layout ? previousUpdatedAt?.timeIntervalSince1970 : nil
             } else if entry.operation == .update, entry.fieldScope != fieldScope {
-                // Mixed edits must send the whole record until acknowledged.
-                entry.fieldScope = nil
+                if entry.fieldScope != nil, let fieldScope, let previousUpdatedAt {
+                    entry.fieldScope = fieldScope
+                    entry.otherScopeUpdatedAt = previousUpdatedAt.timeIntervalSince1970
+                } else {
+                    // Either edit covers the whole record.
+                    entry.fieldScope = nil
+                    entry.otherScopeUpdatedAt = nil
+                }
                 entry.pendingCreateUpdatedAt = nil
             }
             entry.refreshPending(now: now)

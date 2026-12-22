@@ -85,6 +85,8 @@ export const loggedExercisePayloadValidator = v.object({
   trackingMethodRaw: v.optional(v.string()),
   // Omitted for whole-record uploads, including installed builds.
   fieldScope: v.optional(v.union(v.literal("layout"), v.literal("content"))),
+  // When the group fieldScope leaves out was last edited, if that edit is unsent too.
+  otherScopeUpdatedAt: v.optional(v.number()),
   // Timestamp before the first scoped edit of an unacknowledged create.
   pendingCreateUpdatedAt: v.optional(v.number()),
 });

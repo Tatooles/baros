@@ -367,6 +367,39 @@ final class SyncClientConvergenceTests: XCTestCase {
         try await checkOfflineReorder(afterLostCreateReply: true)
     }
 
+    func testReorderDuringANoteUploadDoesNotSendTheAcceptedNoteAsANewEdit() async throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        let loggedExercise = completedWorkout(context: context).loggedExercise
+        loggedExercise.syncBaseUpdatedAt = 210
+        try markBootstrapped(context, upgraded: true)
+        let recorder = SyncOutboxRecorder()
+        func edit(_ scope: SyncFieldScope, at time: Double) throws {
+            let previous = loggedExercise.updatedAt
+            loggedExercise.stampEdit(now: Date(timeIntervalSince1970: time))
+            try recorder.recordUpdate(entityKind: .loggedExercise, entityID: loggedExercise.id, ownerTokenIdentifier: owner,
+                                      fieldScope: scope, previousUpdatedAt: previous, context: context, now: start)
+        }
+        loggedExercise.notes = "Paused"
+        try edit(.content, at: 400)
+
+        let client = FakeSyncClient()
+        client.loggedExerciseMutationResults = [SyncMutationResult(status: "updated", serverUpdatedAt: 30, updatedAt: 400)]
+        client.whileLoggedExerciseUploadInFlight = {
+            guard loggedExercise.orderIndex == 0 else { return }
+            loggedExercise.orderIndex = 1
+            do { try edit(.layout, at: 500) } catch { XCTFail("\(error)") }
+        }
+        let coordinator = SyncCoordinator(client: client, clock: { self.start })
+        try await coordinator.run(ownerTokenIdentifier: owner, context: context)
+        try await coordinator.run(ownerTokenIdentifier: owner, context: context)
+
+        XCTAssertEqual(client.upsertedLoggedExercises.map(\.fieldScope), ["content", "layout"])
+        XCTAssertEqual(client.upsertedLoggedExercises.map(\.updatedAt), [400, 500])
+        XCTAssertEqual(client.upsertedLoggedExercises.map(\.otherScopeUpdatedAt), [nil, nil])
+        XCTAssertEqual(client.upsertedLoggedExercises.last?.baseUpdatedAt, 400)
+    }
+
     private func checkOfflineReorder(afterLostCreateReply: Bool) async throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext

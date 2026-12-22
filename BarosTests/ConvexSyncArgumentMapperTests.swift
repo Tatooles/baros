@@ -170,6 +170,9 @@ final class ConvexSyncArgumentMapperTests: XCTestCase {
         XCTAssertNil(ConvexSyncArgumentMapper.loggedExerciseRecord(logged).index(forKey: "fieldScope"))
         logged.fieldScope = "layout"
         logged.pendingCreateUpdatedAt = 1.5
+        XCTAssertNil(ConvexSyncArgumentMapper.loggedExerciseRecord(logged).index(forKey: "otherScopeUpdatedAt"))
+        logged.otherScopeUpdatedAt = 2.5
+        XCTAssertEqual(ConvexSyncArgumentMapper.loggedExerciseRecord(logged)["otherScopeUpdatedAt"] as? Double, 2.5)
         XCTAssertEqual(ConvexSyncArgumentMapper.loggedExerciseRecord(logged)["pendingCreateUpdatedAt"] as? Double, 1.5)
         XCTAssertEqual(ConvexSyncArgumentMapper.loggedExerciseRecord(logged)["fieldScope"] as? String, "layout")
 
