@@ -82,7 +82,7 @@ Follow [REGRESSION.md](REGRESSION.md) on the candidate commit. A blocker gets a 
 
 Copy this version's text from the submission pack into a scratch file, byte for byte. Run `node scripts/asc.mjs prepare <version> --build <n> --whats-new <file>`, read the plan, then rerun with `--apply`. This only edits the draft, so it needs no gate.
 
-Then, on `main`, run `node scripts/asc.mjs listing <version>`, adding `--screenshots .build/listing/<version>/app-store` when this release recaptured, read the plan, and rerun with `--apply`. A new version starts with the previous version's listing, so without `--screenshots` the current images stay. The command refuses images that differ from the approved MD5s; if the directory is gone, regenerate it (LISTING.md step 2) and show Kevin anything that changed.
+Then, on `main`, run `node scripts/asc.mjs listing <version>`, adding `--screenshots .build/listing/<version>/app-store` when this release recaptured, read the plan, and rerun with `--apply`. A new version starts with the previous version's listing, so without `--screenshots` the current images stay. The directory's `watch/` folder goes to the Apple Watch slot. The command refuses images that differ from the approved MD5s; if the directory is gone, regenerate it (LISTING.md step 2) and show Kevin anything that changed.
 
 **Done when** `status` shows the candidate build attached, `releaseType: MANUAL`, and What's New identical to the pack, and `listing` reports every field and the screenshots matching.
 

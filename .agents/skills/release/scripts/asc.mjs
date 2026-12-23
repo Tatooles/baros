@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash, createSign } from "node:crypto";
 import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -8,8 +8,12 @@ import { execFileSync } from "node:child_process";
 const BUNDLE_ID = "com.kevintatooles.LiftingLog";
 const LOCALE = "en-US";
 const API = "https://api.appstoreconnect.apple.com";
-// The 6.9" iPhone slot; App Store Connect scales it for every smaller iPhone.
-const SCREENSHOT_DISPLAY_TYPE = "APP_IPHONE_67";
+// App Store Connect scales each of these for the smaller devices: the 6.9" iPhone, and the 46 mm Watch
+// (416×496, which Apple still names after Series 10). `directory` is relative to `--screenshots`.
+const SCREENSHOT_SLOTS = [
+  { displayType: "APP_IPHONE_67", approvedKey: "appStore", directory: "." },
+  { displayType: "APP_WATCH_SERIES_10", approvedKey: "appStoreWatch", directory: "watch" },
+];
 const LISTING_PATH = new URL("../../../../docs/release/listing.json", import.meta.url);
 const APPROVED_LISTING_PATH = new URL("../../../../docs/release/listing-approved.json", import.meta.url);
 const SCREENSHOT_SLOT_LIMIT = 10;
@@ -428,51 +432,15 @@ async function listing(versionString, opts) {
   if (wanted.description.length > 4000) fail(`Description is ${wanted.description.length} characters; the limit is 4000.`);
 
   const { data: sets } = await get(`/v1/appStoreVersionLocalizations/${loc.id}/appScreenshotSets`);
-  const set = sets.find((s) => s.attributes.screenshotDisplayType === SCREENSHOT_DISPLAY_TYPE);
-  // The relationship lists the set in display order; the collection endpoint does not promise one.
-  const unordered = set ? (await get(`/v1/appScreenshotSets/${set.id}/appScreenshots?limit=10`)).data : [];
-  const order = set ? (await get(`/v1/appScreenshotSets/${set.id}/relationships/appScreenshots?limit=10`)).data.map((r) => r.id) : [];
-  const current = order.map((id) => unordered.find((s) => s.id === id)).filter(Boolean);
-  console.log(`  screenshots (${SCREENSHOT_DISPLAY_TYPE}): ${current.map((s) => s.attributes.fileName).join(", ") || "none"}`);
-
-  let files = [];
-  let screenshotsDiffer = false;
-  if (opts.screenshots) {
-    files = readdirSync(opts.screenshots)
-      .filter((f) => f.endsWith(".png"))
-      .sort()
-      .map((name) => {
-        const path = `${opts.screenshots}/${name}`;
-        const bytes = readFileSync(path);
-        return { name, path, bytes, size: statSync(path).size, md5: createHash("md5").update(bytes).digest("hex") };
-      });
-    const approved = JSON.parse(readFileSync(APPROVED_LISTING_PATH, "utf8")).appStore;
-    const unapproved = files.filter((f) => approved[f.name] !== f.md5).map((f) => f.name);
-    const absent = Object.keys(approved).filter((name) => !files.some((f) => f.name === name));
-    if (unapproved.length || absent.length) {
-      fail(
-        `${opts.screenshots} is not the approved set in docs/release/listing-approved.json` +
-          `${unapproved.length ? `; differs: ${unapproved.join(", ")}` : ""}${absent.length ? `; missing: ${absent.join(", ")}` : ""}.`,
-      );
-    }
-    screenshotsDiffer =
-      files.length !== current.length ||
-      files.some((f, i) => current[i]?.attributes.sourceFileChecksum !== f.md5);
-    const deliveryState = (s) => s.attributes.assetDeliveryState?.state;
-    if (!screenshotsDiffer && current.some((s) => deliveryState(s) === "FAILED")) screenshotsDiffer = true;
-    const processing = screenshotsDiffer ? [] : current.filter((s) => deliveryState(s) !== "COMPLETE");
-    console.log(
-      `  screenshots: ${screenshotsDiffer ? `differ from ${opts.screenshots}` : `match ${opts.screenshots}`}` +
-        `${processing.length ? `, ${processing.length} still processing` : ""}`,
-    );
-    if (processing.length && opts.apply) await waitForScreenshots(processing.map((s) => s.id));
-  }
+  const approved = JSON.parse(readFileSync(APPROVED_LISTING_PATH, "utf8"));
+  const slots = [];
+  for (const slot of SCREENSHOT_SLOTS) slots.push(await compareSlot(slot, sets, approved[slot.approvedKey] ?? {}, opts));
 
   const lockedChanges = Object.keys(changes).filter((f) => f !== "promotionalText");
-  if (!editable && (lockedChanges.length || screenshotsDiffer)) {
-    console.log(`  ${[...lockedChanges, ...(screenshotsDiffer ? ["screenshots"] : [])].join(", ")} need an editable version; only promotional text will change.`);
+  if (!editable && (lockedChanges.length || slots.some((s) => s.differs))) {
+    console.log(`  ${[...lockedChanges, ...(slots.some((s) => s.differs) ? ["screenshots"] : [])].join(", ")} need an editable version; only promotional text will change.`);
     for (const f of lockedChanges) delete changes[f];
-    screenshotsDiffer = false;
+    for (const slot of slots) slot.differs = false;
   }
 
   const plan = new Plan(opts.apply);
@@ -481,53 +449,99 @@ async function listing(versionString, opts) {
       `/v1/appStoreVersionLocalizations/${loc.id}`,
       { data: { type: "appStoreVersionLocalizations", id: loc.id, attributes: changes } });
   }
-  if (screenshotsDiffer) {
-    let setId = set?.id;
-    if (!setId) {
-      const created = await plan.send(`Create the ${SCREENSHOT_DISPLAY_TYPE} screenshot set`, "POST", "/v1/appScreenshotSets", {
-        data: {
-          type: "appScreenshotSets",
-          attributes: { screenshotDisplayType: SCREENSHOT_DISPLAY_TYPE },
-          relationships: { appStoreVersionLocalization: { data: { type: "appStoreVersionLocalizations", id: loc.id } } },
-        },
-      });
-      setId = created?.data.id ?? "<new set>";
-    }
-    const overflow = Math.max(0, current.length + files.length - SCREENSHOT_SLOT_LIMIT);
-    const deleteScreenshot = (old) =>
-      plan.send(`Delete old screenshot ${old.attributes.fileName}`, "DELETE", `/v1/appScreenshots/${old.id}`);
-    for (const old of current.slice(0, overflow)) await deleteScreenshot(old);
-    const uploaded = [];
-    for (const file of files) {
-      const reserved = await plan.send(`Upload ${file.name} (${file.size} bytes)`, "POST", "/v1/appScreenshots", {
-        data: {
-          type: "appScreenshots",
-          attributes: { fileName: file.name, fileSize: file.size },
-          relationships: { appScreenshotSet: { data: { type: "appScreenshotSets", id: setId } } },
-        },
-      });
-      if (!reserved) continue;
-      for (const op of reserved.data.attributes.uploadOperations) {
-        const headers = Object.fromEntries(op.requestHeaders.map((h) => [h.name, h.value]));
-        const res = await fetch(op.url, {
-          method: op.method,
-          headers,
-          body: file.bytes.subarray(op.offset, op.offset + op.length),
-        });
-        if (!res.ok) fail(`Uploading ${file.name} failed: HTTP ${res.status}`);
-      }
-      await api("PATCH", `/v1/appScreenshots/${reserved.data.id}`, {
-        data: { type: "appScreenshots", id: reserved.data.id, attributes: { uploaded: true, sourceFileChecksum: file.md5 } },
-      });
-      uploaded.push(reserved.data.id);
-    }
-    if (opts.apply) await waitForScreenshots(uploaded);
-    for (const old of current.slice(overflow)) await deleteScreenshot(old);
-    await plan.send(`Order the ${files.length} screenshots as listed`, "PATCH",
-      `/v1/appScreenshotSets/${setId}/relationships/appScreenshots`,
-      { data: uploaded.map((id) => ({ type: "appScreenshots", id })) });
-  }
+  for (const slot of slots) if (slot.differs) await replaceSlot(plan, slot, loc.id, opts);
   plan.finish();
+}
+
+// Compares one device's screenshots with the approved files, without changing anything.
+async function compareSlot({ displayType, approvedKey, directory }, sets, approved, opts) {
+  const set = sets.find((s) => s.attributes.screenshotDisplayType === displayType);
+  // The relationship lists the set in display order; the collection endpoint does not promise one.
+  const unordered = set ? (await get(`/v1/appScreenshotSets/${set.id}/appScreenshots?limit=10`)).data : [];
+  const order = set ? (await get(`/v1/appScreenshotSets/${set.id}/relationships/appScreenshots?limit=10`)).data.map((r) => r.id) : [];
+  const current = order.map((id) => unordered.find((s) => s.id === id)).filter(Boolean);
+  console.log(`  screenshots (${displayType}): ${current.map((s) => s.attributes.fileName).join(", ") || "none"}`);
+  const slot = { displayType, set, current, files: [], differs: false };
+  // A version without a Watch app has no approved Watch set, so its slot stays as it is.
+  if (!opts.screenshots || !Object.keys(approved).length) return slot;
+
+  const source = `${opts.screenshots}/${directory}`;
+  slot.files = (existsSync(source) ? readdirSync(source) : [])
+    .filter((f) => f.endsWith(".png"))
+    .sort()
+    .map((name) => {
+      const path = `${source}/${name}`;
+      const bytes = readFileSync(path);
+      return { name, path, bytes, size: statSync(path).size, md5: createHash("md5").update(bytes).digest("hex") };
+    });
+  const { files } = slot;
+  const unapproved = files.filter((f) => approved[f.name] !== f.md5).map((f) => f.name);
+  const absent = Object.keys(approved).filter((name) => !files.some((f) => f.name === name));
+  if (unapproved.length || absent.length) {
+    fail(
+      `${source} is not the approved ${approvedKey} set in docs/release/listing-approved.json` +
+        `${unapproved.length ? `; differs: ${unapproved.join(", ")}` : ""}${absent.length ? `; missing: ${absent.join(", ")}` : ""}.`,
+    );
+  }
+  const deliveryState = (s) => s.attributes.assetDeliveryState?.state;
+  slot.differs =
+    files.length !== current.length ||
+    files.some((f, i) => current[i]?.attributes.sourceFileChecksum !== f.md5) ||
+    current.some((s) => deliveryState(s) === "FAILED");
+  const processing = slot.differs ? [] : current.filter((s) => deliveryState(s) !== "COMPLETE");
+  console.log(
+    `  screenshots: ${slot.differs ? `differ from ${source}` : `match ${source}`}` +
+      `${processing.length ? `, ${processing.length} still processing` : ""}`,
+  );
+  if (processing.length && opts.apply) await waitForScreenshots(processing.map((s) => s.id));
+  return slot;
+}
+
+async function replaceSlot(plan, { displayType, set, current, files }, localizationId, opts) {
+  let setId = set?.id;
+  if (!setId) {
+    const created = await plan.send(`Create the ${displayType} screenshot set`, "POST", "/v1/appScreenshotSets", {
+      data: {
+        type: "appScreenshotSets",
+        attributes: { screenshotDisplayType: displayType },
+        relationships: { appStoreVersionLocalization: { data: { type: "appStoreVersionLocalizations", id: localizationId } } },
+      },
+    });
+    setId = created?.data.id ?? "<new set>";
+  }
+  const overflow = Math.max(0, current.length + files.length - SCREENSHOT_SLOT_LIMIT);
+  const deleteScreenshot = (old) =>
+    plan.send(`Delete old screenshot ${old.attributes.fileName}`, "DELETE", `/v1/appScreenshots/${old.id}`);
+  for (const old of current.slice(0, overflow)) await deleteScreenshot(old);
+  const uploaded = [];
+  for (const file of files) {
+    const reserved = await plan.send(`Upload ${file.name} (${file.size} bytes)`, "POST", "/v1/appScreenshots", {
+      data: {
+        type: "appScreenshots",
+        attributes: { fileName: file.name, fileSize: file.size },
+        relationships: { appScreenshotSet: { data: { type: "appScreenshotSets", id: setId } } },
+      },
+    });
+    if (!reserved) continue;
+    for (const op of reserved.data.attributes.uploadOperations) {
+      const headers = Object.fromEntries(op.requestHeaders.map((h) => [h.name, h.value]));
+      const res = await fetch(op.url, {
+        method: op.method,
+        headers,
+        body: file.bytes.subarray(op.offset, op.offset + op.length),
+      });
+      if (!res.ok) fail(`Uploading ${file.name} failed: HTTP ${res.status}`);
+    }
+    await api("PATCH", `/v1/appScreenshots/${reserved.data.id}`, {
+      data: { type: "appScreenshots", id: reserved.data.id, attributes: { uploaded: true, sourceFileChecksum: file.md5 } },
+    });
+    uploaded.push(reserved.data.id);
+  }
+  if (opts.apply) await waitForScreenshots(uploaded);
+  for (const old of current.slice(overflow)) await deleteScreenshot(old);
+  await plan.send(`Order the ${files.length} screenshots as listed`, "PATCH",
+    `/v1/appScreenshotSets/${setId}/relationships/appScreenshots`,
+    { data: uploaded.map((id) => ({ type: "appScreenshots", id })) });
 }
 
 async function waitForScreenshots(ids) {
