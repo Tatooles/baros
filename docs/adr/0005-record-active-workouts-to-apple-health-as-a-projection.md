@@ -90,8 +90,10 @@ save. The other device never saves that workout, even as a fallback.
      session.
 
   The Watch waits at most a short claim deadline (about 30–60 s). With no claim by
-  then, it ends and discards its session. On a claim, it sets the same
-  `HKMetadataKeySyncIdentifier` and `HKMetadataKeySyncVersion` with `addMetadata`.
+  then, it ends and discards its session. On a claim, it uses the same workout UUID
+  with sync version `1`. This is the first copy for that UUID, and Watch HealthKit
+  can reject a millisecond timestamp. The iPhone records the claimed version in
+  its ledger and uses the usual higher version for later edits.
 
   **Once a claim is sent, the outcome is "Watch or nothing".** The iPhone never
   becomes the writer for that workout.

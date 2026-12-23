@@ -225,6 +225,9 @@ enum ConvexSyncArgumentMapper {
         }
         if let fieldScope = record.fieldScope {
             args["fieldScope"] = fieldScope
+            if let otherScopeUpdatedAt = record.otherScopeUpdatedAt {
+                args["otherScopeUpdatedAt"] = otherScopeUpdatedAt
+            }
             if let pendingCreateUpdatedAt = record.pendingCreateUpdatedAt {
                 args["pendingCreateUpdatedAt"] = pendingCreateUpdatedAt
             }

@@ -261,6 +261,7 @@ final class SimFleet {
         for row in server.allRows where isLive(row.kind, row.clientId) {
             visible[simKey(row.kind, row.clientId)] =
                 "\(row.payload.content)|parent=\(row.payload.parentID ?? "nil")|exercise=\(row.payload.exerciseID ?? "nil")"
+                    + (row.kind == .loggedExercise ? "|layout=\(row.payload.layout)" : "")
         }
         return visible
     }
@@ -341,6 +342,10 @@ final class SimFleet {
             }
             if log.superseded[key]?.contains(tag) ?? false {
                 failures.append("I4 causally superseded write \(tag) (\(value)) survived for \(key)")
+            }
+            if let layout = parts.last(where: { $0.hasPrefix("layout=") }).flatMap({ Int($0.dropFirst(7)) }),
+               log.supersededLayouts[key]?.contains(layout) ?? false {
+                failures.append("I4 causally superseded position \(layout) survived for \(key)")
             }
         }
         return failures

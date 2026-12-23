@@ -185,7 +185,10 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
 
         let entries = try context.fetch(FetchDescriptor<SyncOutboxEntry>())
         let mixed = try XCTUnwrap(entries.first { $0.entityID == ids[0] })
-        XCTAssertNil(mixed.fieldScope)
+        XCTAssertEqual(mixed.fieldScope, .content)
+        let noted = try XCTUnwrap(session.loggedExercises.first { $0.id == ids[0] }).updatedAt.timeIntervalSince1970
+        XCTAssertEqual(try XCTUnwrap(mixed.otherScopeUpdatedAt), noted - SyncEditClock.step, accuracy: 1e-6,
+                       "The reorder keeps its own time, just before the note.")
         XCTAssertEqual(pending.fieldScope, .layout)
         XCTAssertEqual(pending.pendingCreateUpdatedAt, start.timeIntervalSince1970)
         XCTAssertEqual(entries.first { $0.entityID == ids[2] }?.fieldScope, .content)

@@ -123,20 +123,22 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertTrue(recorder.liveIDs.isEmpty, "The iPhone never records a Watch-writer workout")
     }
 
-    func testFinishSendsTheTokenAndOnlyTheAcknowledgementSavesIt() async {
+    func testFinishSendsTheTokenAndOnlyTheAcknowledgementSavesIt() async throws {
         let reconciler = makeReconciler()
         await startOnWatch(reconciler)
-        let token = watch.claims.first?.token
+        let claim = try XCTUnwrap(watch.claims.first)
+        XCTAssertEqual(claim.syncVersion, 1, "The first Watch copy needs a small, positive HealthKit version")
 
         source.snapshots = [snapshot(.completed, endedAfter: 50)]
         await reconciler.requestReconciliation().value
 
-        XCTAssertEqual(watch.commands, [.finish(workoutID: id, token: token!, endedAt: start.addingTimeInterval(50 * 60))])
+        XCTAssertEqual(watch.commands, [.finish(workoutID: id, token: claim.token, endedAt: start.addingTimeInterval(50 * 60))])
         XCTAssertEqual(ledger.entry(for: id)?.phase, .awaitingPairedDevice)
 
-        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .saved)
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: claim.token, outcome: .saved)
 
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+        XCTAssertEqual(ledger.entry(for: id)?.copy?.syncVersion, claim.syncVersion)
         XCTAssertEqual(recorder.saveAttempts, 0, "Watch or nothing: the iPhone never saves it")
         XCTAssertEqual(outcomes.recorded, [.saved(by: .watch, method: .liveSession, isConfirmed: true)])
     }
@@ -180,6 +182,20 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementDiscarded])
     }
 
+    func testWatchSetupFailureBeforeFinishReportsTheStageWithoutStartingASecondWriter() async throws {
+        let reconciler = makeReconciler()
+        await startOnWatch(reconciler)
+        let token = try XCTUnwrap(watch.claims.first?.token)
+
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: token, outcome: .failed, failure: .addMetadata)
+        await reconciler.requestReconciliation().value
+
+        XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementFailed(.addMetadata)])
+        XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
+        XCTAssertTrue(recorder.liveIDs.isEmpty)
+        XCTAssertEqual(watch.claims.count, 1)
+    }
+
     func testAFailedFinishOnTheWatchAbandonsTheWorkout() async {
         let reconciler = makeReconciler()
         await startOnWatch(reconciler)
@@ -190,7 +206,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .failed)
 
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
-        XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementFailed], "A duplicate acknowledgement isn't reported again")
+        XCTAssertEqual(outcomes.recorded, [.watchAcknowledgementFailed(.unknown)], "A duplicate acknowledgement isn't reported again")
     }
 
     func testHiddenOwnerDiscardsTheWatchSession() async {
@@ -371,15 +387,17 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertTrue(ledger.entries.isEmpty)
     }
 
-    func testEditingAWatchSavedWorkoutReplacesItsHealthCopy() async {
+    func testEditingAWatchSavedWorkoutReplacesItsHealthCopy() async throws {
         let reconciler = makeReconciler()
         await saveOnWatch(reconciler)
-        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
+        let version = try XCTUnwrap(watch.claims.first?.syncVersion)
+        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: version, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
         source.snapshots = [snapshot(.completed, endedAfter: 65)]
 
         await reconciler.requestReconciliation().value
 
         XCTAssertEqual(recorder.saveAttempts, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(ledger.entry(for: id)?.copy?.syncVersion), version)
         XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt, start.addingTimeInterval(65 * 60))
         XCTAssertEqual(watch.commands.count, 1, "Only the original finish; the iPhone edits the copy itself")
     }
@@ -511,7 +529,7 @@ private final class FakeWatchLink: AppleHealthWatchLinking {
     weak var ledger: AppleHealthLedgerStore?
     var availability = AppleHealthWatchAvailability.available
     var isReady = true
-    var claims: [(workoutID: UUID, token: UUID)] = []
+    var claims: [(workoutID: UUID, token: UUID, syncVersion: Int64)] = []
     var writerWhenClaimWasSent: AppleHealthLedgerEntry.Writer?
     var commands: [AppleHealthWatchCommand] = []
 
@@ -541,7 +559,7 @@ private final class FakeWatchLink: AppleHealthWatchLinking {
 
     func sendClaim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64) {
         writerWhenClaimWasSent = ledger?.entry(for: workoutID)?.writer
-        claims.append((workoutID, token))
+        claims.append((workoutID, token, syncVersion))
     }
 
     func send(_ command: AppleHealthWatchCommand) {

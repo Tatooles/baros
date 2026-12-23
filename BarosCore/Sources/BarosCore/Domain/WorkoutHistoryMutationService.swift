@@ -620,6 +620,7 @@ public struct WorkoutHistoryMutationService {
                     now: now
                 )
                 loggedExercise.notes = exerciseDraft.notes
+                let previous = loggedExercise.updatedAt
                 loggedExercise.stampEdit(now: now)
                 try recordUpdateIfNeeded(
                     entityKind: .loggedExercise,
@@ -627,6 +628,7 @@ public struct WorkoutHistoryMutationService {
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     shouldRecordOwnerlessOutbox: shouldRecordOwnerlessOutbox,
                     fieldScope: .content,
+                    previousUpdatedAt: previous,
                     context: context,
                     now: now
                 )

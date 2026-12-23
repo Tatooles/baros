@@ -1,6 +1,5 @@
 // The server's conflict rule for every synced record. Pure, so the same rule
-// can be tested directly and mirrored by the client test harness. That mirror
-// leaves out field scopes (rule 4): its simulated devices send whole records.
+// can be tested directly and mirrored by the client test harness.
 //
 // 1. Deletes win. A tombstone is terminal: no later upload revives it, and
 //    deleting a workout or logged exercise deletes everything under it. A
@@ -18,8 +17,9 @@
 //    ends up above the discarded one. Installed builds adopt a pulled record
 //    only when its `updatedAt` is greater than their own, so they then adopt
 //    the server's choice instead of keeping theirs forever.
-// 4. Logged exercises order layout and content separately. A whole-record
-//    edit must beat both clocks and advances both (#480).
+// 4. Logged exercises order layout and content separately (#480). An upload
+//    that edited both groups carries a time for each, and each is judged on
+//    its own. A whole-record edit must beat both clocks and advances both.
 
 // Smallest step that keeps a stored version strictly above the one it beat.
 export const versionStepSeconds = 0.001;
@@ -48,7 +48,10 @@ export type IncomingVersion = {
   // Sent by current builds only: the stored updatedAt of the version this
   // edit started from, or null for a record the device has never synced.
   baseUpdatedAt?: number | null;
+  // The group the edit at `updatedAt` changed.
   fieldScope?: FieldScope;
+  // When the other group was last edited, if that edit is also unsent.
+  otherScopeUpdatedAt?: number;
   pendingCreateUpdatedAt?: number;
 };
 
@@ -105,13 +108,9 @@ function sameSyncedFields(stored: Fields, fields: Fields): boolean {
 }
 
 // Only logged exercises have a scope. Keep sync metadata out of both groups.
-function loggedExerciseFields(fields: Fields, scope: FieldScope, includeNote: boolean) {
+function loggedExerciseFields(fields: Fields): Record<FieldScope, Fields> {
   const { clientId, createdAt, updatedAt, deletedAt, orderIndex, supersetGroupID, ...content } = fields;
-  const layout = { orderIndex, supersetGroupID };
-  if (scope === "content") return { written: content, preserved: layout };
-  if (!includeNote) return { written: layout, preserved: content };
-  const { notes, ...rest } = content;
-  return { written: { ...layout, notes }, preserved: rest };
+  return { layout: { orderIndex, supersetGroupID }, content };
 }
 
 // 1.5.1 could pull while a create was pending. It copied the published
@@ -137,14 +136,34 @@ function pendingNoteTime(stored: StoredVersion, incoming: IncomingVersion, conte
   return time;
 }
 
+// The unsent edit to the group the upload's scope leaves out, if it beats that
+// group's clock. `order` is the group's new ordering time.
+function winningOtherEdit(
+  stored: StoredVersion,
+  incoming: IncomingVersion,
+  other: FieldScope,
+  groups: Record<FieldScope, Fields>,
+  clocks: Record<FieldScope, number>,
+  nowSeconds: number,
+): { fields: Fields; order: number } | undefined {
+  if (incoming.otherScopeUpdatedAt !== undefined) {
+    const edit = { ...incoming, updatedAt: incoming.otherScopeUpdatedAt };
+    const group = { ...stored, syncOrder: clocks[other] };
+    if (!incomingFieldsWin(group, edit, nowSeconds)) return;
+    return { fields: groups[other], order: nextSyncOrder(group, edit, nowSeconds) };
+  }
+  const noteTime = other === "content" ? pendingNoteTime(stored, incoming, clocks.content) : undefined;
+  return noteTime === undefined ? undefined : { fields: { notes: groups.content.notes }, order: noteTime };
+}
+
 export function mergeUpload(
   stored: (StoredVersion & Fields) | null,
   incoming: IncomingVersion & Fields,
   context: { nowSeconds: number; parentDeletedAt: number | null },
 ): { fields: Fields; decision: UpsertDecision } {
-  // Neither the base nor the scope is stored. Inserts and placeholder
-  // tombstones need the full row. A null base still allows a scoped edit.
-  const { baseUpdatedAt, fieldScope, pendingCreateUpdatedAt, ...fields } = incoming;
+  // None of these four are stored. Inserts and placeholder tombstones need
+  // the full row. A null base still allows a scoped edit.
+  const { baseUpdatedAt, fieldScope, otherScopeUpdatedAt, pendingCreateUpdatedAt, ...fields } = incoming;
   const scope = stored && !isPlaceholder(stored) && baseUpdatedAt !== undefined ? fieldScope : undefined;
   if (!stored || (!scope && stored.layoutSyncOrder === undefined)) {
     const sameContent = stored !== null && sameSyncedFields(stored, fields);
@@ -152,36 +171,50 @@ export function mergeUpload(
   }
 
   const content = storedSyncOrder(stored, context.nowSeconds);
-  const layout = stored.layoutSyncOrder ?? content;
-  const order = scope ? { content, layout }[scope] : Math.max(content, layout);
-  const noteTime = scope === "layout" ? pendingNoteTime(stored, incoming, content) : undefined;
-  const { written, preserved } = scope
-    ? loggedExerciseFields(fields, scope, noteTime !== undefined)
-    : { written: fields, preserved: {} };
+  const clocks = { content, layout: stored.layoutSyncOrder ?? content };
+  if (!scope) {
+    const syncOrder = Math.max(clocks.content, clocks.layout);
+    const sameContent = sameSyncedFields(stored, fields);
+    const decision = decideUpsert({ ...stored, syncOrder }, incoming, { ...context, sameContent });
+    return {
+      fields,
+      decision: decision.action === "patch" ? { ...decision, layoutSyncOrder: decision.syncOrder } : decision,
+    };
+  }
 
+  const groups = loggedExerciseFields(fields);
   // Even matching fields can advance one clock at the other group's timestamp.
-  const advancesScope = scope !== undefined && incoming.updatedAt > order;
-  const decision = decideUpsert({ ...stored, syncOrder: order }, incoming, {
+  const advancesScope = incoming.updatedAt > clocks[scope];
+  const decision = decideUpsert({ ...stored, syncOrder: clocks[scope] }, incoming, {
     ...context,
-    sameContent: !advancesScope && sameSyncedFields(stored, written),
+    sameContent: !advancesScope && sameSyncedFields(stored, groups[scope]),
   });
   const patch = decision.action === "patch" ? decision : undefined;
   const won = patch?.syncOrder !== undefined;
-  if (!won && noteTime === undefined) return { fields: written, decision };
+  const other = scope === "layout" ? "content" : "layout";
+  const otherEdit = winningOtherEdit(stored, incoming, other, groups, clocks, context.nowSeconds);
+  if (!won && otherEdit === undefined) return { fields: groups[scope], decision };
 
-  // A losing reorder can still carry a winning note. If the device lacks
-  // any part of the result, make the merged row newer so it gets pulled.
-  const matches = won && sameSyncedFields(stored, preserved);
+  // Either edit can win without the other. If the device lacks any part of
+  // the result, make the merged row newer so it gets pulled.
+  const written = { ...(won ? groups[scope] : {}), ...otherEdit?.fields };
+  const merged = { ...stored, ...written };
+  const matches = won && sameSyncedFields(merged, { ...groups.layout, ...groups.content });
+  const order = {
+    ...clocks,
+    ...(won ? { [scope]: patch.syncOrder } : {}),
+    ...(otherEdit ? { [other]: otherEdit.order } : {}),
+  };
   return {
-    fields: won ? written : { notes: fields.notes },
+    fields: written,
     decision: {
       action: "patch",
       takeIncomingFields: true,
       accepted: matches && patch.accepted,
       updatedAt: matches ? patch.updatedAt : Math.max(stored.updatedAt, incoming.updatedAt) + versionStepSeconds,
       deletedAt: patch ? patch.deletedAt : stored.deletedAt,
-      syncOrder: scope === "layout" ? noteTime ?? content : patch?.syncOrder,
-      layoutSyncOrder: scope === "content" ? layout : patch?.syncOrder ?? layout,
+      syncOrder: order.content,
+      layoutSyncOrder: order.layout,
     },
   };
 }

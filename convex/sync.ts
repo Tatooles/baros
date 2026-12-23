@@ -295,7 +295,9 @@ function normalizeLoggedExerciseUpdatePayload(
 ): NormalizedLoggedExercisePayload {
   // A content edit from an ungrouped device omits the group. Compare
   // against its actual null so a concurrent grouping triggers a pull.
-  const contentEdit = record.fieldScope === "content" && record.baseUpdatedAt !== undefined;
+  // One that also changed the layout may write it, so an omission keeps the stored group.
+  const contentEdit =
+    record.fieldScope === "content" && record.otherScopeUpdatedAt === undefined && record.baseUpdatedAt !== undefined;
   return {
     ...record,
     exerciseSnapshotEquipmentRaw:

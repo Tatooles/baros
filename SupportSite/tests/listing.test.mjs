@@ -34,6 +34,11 @@ test("the approved App Store images match the shot list", () => {
   assert.deepEqual(Object.keys(approved.appStore), expected, "rerun listing-assets after changing shots");
 });
 
+test("the approved Watch images are the two the App Store shows", () => {
+  assert.deepEqual(Object.keys(approved.appStoreWatch), ["01-rest.png", "02-recording.png"]);
+  for (const md5 of Object.values(approved.appStoreWatch)) assert.match(md5, /^[0-9a-f]{32}$/);
+});
+
 test("every baros.fit screenshot and recording has an approved hash", () => {
   const screenshots = listing.shots.flatMap((shot) => shot.site ?? []);
   for (const asset of [...screenshots, listing.siteVideo.file, listing.siteVideo.poster, listing.siteWatch]) {

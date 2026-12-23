@@ -1566,7 +1566,7 @@ final class BarosUITests: XCTestCase {
         minimizeActiveWorkout(in: app)
         tapTab(.history, in: app)
         XCTAssertTrue(app.navigationBars["History"].waitToExist(timeout: readyTimeout))
-        XCTAssertTrue(app.searchFields.firstMatch.waitToExist(timeout: readyTimeout))
+        revealHistorySearch(in: app)
 
         tapTab(.settings, in: app)
         XCTAssertTrue(app.navigationBars["Settings"].waitToExist(timeout: readyTimeout))
@@ -2006,7 +2006,7 @@ final class BarosUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["What's new in Baros 1.6"].exists)
             XCTAssertTrue(app.staticTexts["Save workouts to Apple Health"].exists)
             XCTAssertTrue(app.staticTexts["Baros on Apple Watch"].exists)
-            XCTAssertTrue(app.staticTexts["Live heart rate"].exists)
+            XCTAssertTrue(app.staticTexts["Timed exercises"].exists)
             XCTAssertEqual(app.buttons["LaunchExperiencePrimaryButton"].label, "Continue")
 
             attachWhatsNewScreenshot("whats-new-1.6-\(appearance)")
@@ -2721,12 +2721,12 @@ final class BarosUITests: XCTestCase {
         XCTAssertLessThan(notesField.frame.maxY, doneButton.frame.minY - 8)
 
         notesField.typeText("Felt strong")
-        app.buttons["DismissKeyboardButton"].tap()
+        dismissKeyboard(in: app)
         XCTAssertTrue(notesField.exists)
 
         replaceText(in: notesField, with: "")
         XCTAssertTrue(notesField.exists)
-        app.buttons["DismissKeyboardButton"].tap()
+        dismissKeyboard(in: app)
 
         XCTAssertTrue(waitForAbsence(notesField, timeout: 3))
         XCTAssertTrue(addNoteButton.waitToExist(timeout: 3))
@@ -2781,12 +2781,12 @@ final class BarosUITests: XCTestCase {
         XCTAssertLessThan(notesField.frame.maxY, doneButton.frame.minY - 8)
 
         notesField.typeText("Pause reps")
-        app.buttons["DismissKeyboardButton"].tap()
+        dismissKeyboard(in: app)
         XCTAssertTrue(notesField.exists)
 
         replaceText(in: notesField, with: "")
         XCTAssertTrue(notesField.exists)
-        app.buttons["DismissKeyboardButton"].tap()
+        dismissKeyboard(in: app)
 
         XCTAssertTrue(waitForAbsence(notesField, timeout: 3))
         XCTAssertTrue(addNoteButton.waitToExist(timeout: 3))
@@ -2794,9 +2794,11 @@ final class BarosUITests: XCTestCase {
         addNoteButton.tap()
         XCTAssertTrue(notesField.waitToExist(timeout: 3))
         app.buttons["ExerciseHeader-0"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitToDisappear(timeout: 3))
         app.buttons["ExerciseHeader-0"].tap()
         XCTAssertFalse(notesField.exists)
         XCTAssertTrue(addNoteButton.waitToExist(timeout: 3))
+        waitForStableFrame(of: addNoteButton)
 
         addNoteButton.tap()
         XCTAssertTrue(notesField.waitToExist(timeout: 3))
@@ -2812,10 +2814,11 @@ final class BarosUITests: XCTestCase {
     @MainActor
     func testAccessibilityDynamicTypeUsesBorderlessTwoRowSetLayout() {
         let app = makeApp(extraArguments: [
+            "--uitest-seed-edit-workout",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
         ])
         app.launch()
-        startBlankWorkoutWithBenchPress(in: app)
+        XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: readyTimeout))
 
         let topRow = app.descendants(matching: .any)["SetAccessibilityTopRow-0-0"]
         let bottomRow = app.descendants(matching: .any)["SetAccessibilityBottomRow-0-0"]
@@ -3064,11 +3067,7 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(navigationBar.waitToExist(timeout: 3))
         let title = navigationBar.staticTexts["History"]
         XCTAssertTrue(title.exists)
-        let searchField = app.searchFields.firstMatch
-        if !searchField.waitToExist(timeout: 1) {
-            app.swipeDown()
-        }
-        XCTAssertTrue(searchField.waitToExist(timeout: 3))
+        let searchField = revealHistorySearch(in: app)
         XCTAssertLessThan(title.frame.maxY, searchField.frame.minY)
         XCTAssertTrue(app.tabButton(.history).isSelected)
         XCTAssertTrue(app.tabButton(.home).exists)
@@ -3219,10 +3218,8 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     func testEditingCompletedWorkoutUpdatesHistoryDetailAndExerciseHistory() {
-        let app = makeApp()
+        let app = makeApp(completedBenchWorkoutTitles: ["Editable Push"])
         app.launch()
-
-        createCompletedBenchWorkout(in: app, title: "Editable Push")
 
         app.tabButton(.history).tap()
         XCTAssertTrue(app.buttons["WorkoutHistoryButton-0"].waitToExist(timeout: 3))
@@ -3235,10 +3232,12 @@ final class BarosUITests: XCTestCase {
         replaceText(in: app.textFields["CompletedWorkoutTitleField"], with: "Edited Push")
         setCompletedWorkoutDuration(minutes: 45, in: app)
         let completedNotesField = app.textFields["CompletedWorkoutNotesField"]
+        // The lower trailing padding must focus the field too.
         completedNotesField.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.9)).tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitToExist(timeout: 3))
+        XCTAssertTrue(waitForKeyboardFocus(on: completedNotesField))
+        completedNotesField.typeKey("a", modifierFlags: .command)
         completedNotesField.typeText("Post edit notes")
-        dismissKeyboardIfNeeded(in: app)
+        dismissKeyboard(in: app)
         replaceText(in: app.textFields["HistorySetWeightField-0-0"], with: "205.")
         XCTAssertEqual(app.textFields["HistorySetWeightField-0-0"].value as? String, "205.")
         app.textFields["HistorySetWeightField-0-0"].typeText("5")
@@ -3247,13 +3246,11 @@ final class BarosUITests: XCTestCase {
 
         assertRemovedDraftHistorySetDoesNotReuseCachedNumberText(in: app)
 
-        replaceText(in: app.textFields["HistorySetWeightField-0-1"], with: "135")
-        replaceText(in: app.textFields["HistorySetRepsField-0-1"], with: "8")
+        fillNewHistorySet("0-1", weight: "135", reps: "8", in: app)
         replaceText(in: app.textFields["HistorySetRPEField-0-1"], with: "7.")
         XCTAssertEqual(app.textFields["HistorySetRPEField-0-1"].value as? String, "7.")
         app.textFields["HistorySetRPEField-0-1"].typeText("5")
-        app.buttons["HistorySetCompletionButton-0-1"].tap()
-        dismissKeyboardIfNeeded(in: app)
+        completeHistorySet("0-1", in: app)
 
         // An exercise added while editing saves with the workout.
         app.buttons["AddHistoryExerciseButton"].tap()
@@ -3262,16 +3259,15 @@ final class BarosUITests: XCTestCase {
         app.buttons["ExercisePickerRow-Back Squat-Barbell"].tap()
         app.buttons["ExercisePickerAddSelectedButton"].tap()
         XCTAssertTrue(app.textFields["HistorySetWeightField-1-0"].waitToExist(timeout: 3))
-        replaceText(in: app.textFields["HistorySetWeightField-1-0"], with: "185")
-        replaceText(in: app.textFields["HistorySetRepsField-1-0"], with: "5")
-        app.buttons["HistorySetCompletionButton-1-0"].tap()
-        dismissKeyboardIfNeeded(in: app)
+        app.textFields["HistorySetWeightField-1-0"].tap()
+        fillNewHistorySet("1-0", weight: "185", reps: "5", in: app)
+        completeHistorySet("1-0", in: app)
 
         app.buttons["SaveCompletedWorkoutEditButton"].tap()
 
         XCTAssertTrue(workoutHistoryHeading("Edited Push", in: app).waitToExist(timeout: 3))
         XCTAssertTrue(app.staticTexts["Post edit notes"].waitToExist(timeout: 3))
-        XCTAssertTrue(app.descendants(matching: .any)["WorkoutHistorySummary"].label.contains("45:00"))
+        XCTAssertTrue(app.descendants(matching: .any)["WorkoutHistorySummary"].label.contains("1:45:00"))
         XCTAssertTrue(workoutHistorySetValue("205.5 pounds, 6 reps, RPE 8", in: app).exists)
         XCTAssertTrue(workoutHistorySetValue("135 pounds, 8 reps, RPE 7.5", in: app).exists)
         XCTAssertTrue(workoutHistorySetValue("185 pounds, 5 reps", in: app).exists)
@@ -3496,10 +3492,8 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     func testRemovingFocusedNewCompletedWorkoutSetDoesNotCrash() {
-        let app = makeApp()
+        let app = makeApp(completedBenchWorkoutTitles: ["Focused Draft Remove"])
         app.launch()
-
-        createCompletedBenchWorkout(in: app, title: "Focused Draft Remove")
 
         app.tabButton(.history).tap()
         XCTAssertTrue(app.buttons["WorkoutHistoryButton-0"].waitToExist(timeout: 3))
@@ -3511,8 +3505,7 @@ final class BarosUITests: XCTestCase {
 
         app.buttons["AddHistorySetButton-0"].tap()
         XCTAssertTrue(app.textFields["HistorySetWeightField-0-1"].waitToExist(timeout: 3))
-        replaceText(in: app.textFields["HistorySetWeightField-0-1"], with: "135")
-        replaceText(in: app.textFields["HistorySetRepsField-0-1"], with: "8")
+        fillNewHistorySet("0-1", weight: "135", reps: "8", in: app)
         replaceText(in: app.textFields["HistorySetRPEField-0-1"], with: "7.5")
 
         app.buttons["RemoveHistorySetButton-0-1"].tap()
@@ -3527,10 +3520,11 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     func testSignedOutCompletedWorkoutEditPersistsThroughSignedInRelaunch() {
-        let app = makeDiskBackedResetApp(extraArguments: ["--uitest-force-signed-out-auth"])
+        let app = makeDiskBackedResetApp(extraArguments: [
+            "--uitest-seed-completed-bench-workout", "Push",
+            "--uitest-disable-animations",
+        ])
         app.launch()
-
-        createCompletedBenchWorkout(in: app, title: "Signed Out Editable Push")
 
         app.tabButton(.history).tap()
         XCTAssertTrue(app.buttons["WorkoutHistoryButton-0"].waitToExist(timeout: 3))
@@ -3540,20 +3534,20 @@ final class BarosUITests: XCTestCase {
         app.buttons["EditWorkoutButton"].tap()
         XCTAssertTrue(app.navigationBars["Edit Workout"].waitToExist(timeout: 3))
 
-        replaceText(in: app.textFields["CompletedWorkoutTitleField"], with: "Signed Out Edited Push")
+        let title = app.textFields["CompletedWorkoutTitleField"]
+        replaceText(in: title, with: "Signed Out Edited Push")
         dismissKeyboardIfNeeded(in: app)
+        XCTAssertEqual(title.value as? String, "Signed Out Edited Push")
         replaceText(in: app.textFields["CompletedWorkoutNotesField"], with: "Edited while signed out")
         dismissKeyboardIfNeeded(in: app)
 
         app.buttons["AddHistorySetButton-0"].tap()
         XCTAssertTrue(app.textFields["HistorySetWeightField-0-1"].waitToExist(timeout: 3))
-        replaceText(in: app.textFields["HistorySetWeightField-0-1"], with: "135")
-        replaceText(in: app.textFields["HistorySetRepsField-0-1"], with: "8")
+        fillNewHistorySet("0-1", weight: "135", reps: "8", in: app)
         replaceText(in: app.textFields["HistorySetRPEField-0-1"], with: "7.")
         XCTAssertEqual(app.textFields["HistorySetRPEField-0-1"].value as? String, "7.")
         app.textFields["HistorySetRPEField-0-1"].typeText("5")
-        app.buttons["HistorySetCompletionButton-0-1"].tap()
-        dismissKeyboardIfNeeded(in: app)
+        completeHistorySet("0-1", in: app)
 
         app.buttons["SaveCompletedWorkoutEditButton"].tap()
         XCTAssertTrue(workoutHistoryHeading("Signed Out Edited Push", in: app).waitToExist(timeout: 3))
@@ -3566,6 +3560,7 @@ final class BarosUITests: XCTestCase {
         let relaunchedApp = makeDiskBackedApp(extraArguments: [
             "--uitest-sync-owner", "issuer|ui_owner",
             "--uitest-force-signed-in-auth",
+            "--uitest-disable-animations",
         ])
         relaunchedApp.launch()
         relaunchedApp.tabButton(.history).tap()
@@ -3773,13 +3768,7 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     func testClearingRPEKeepsEditingTheSameField() {
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "--uitest-in-memory-store", "--uitest-enable-rpe",
-            "--uitest-force-signed-out-auth",
-            "--uitest-skip-first-run-experience",
-            "--uitest-seed-completed-bench-workout", "Past Push",
-        ]
+        let app = makeApp(completedBenchWorkoutTitles: ["Past Push"])
         app.launch()
         openFirstPastWorkout(in: app)
         confirmStartFromPastWorkout(in: app)
@@ -4631,6 +4620,17 @@ final class BarosUITests: XCTestCase {
     }
 
     @MainActor
+    @discardableResult
+    private func revealHistorySearch(in app: XCUIApplication) -> XCUIElement {
+        let searchField = app.searchFields.firstMatch
+        if !searchField.waitToExist(timeout: 1) {
+            app.swipeDown()
+        }
+        XCTAssertTrue(searchField.waitToExist(timeout: readyTimeout))
+        return searchField
+    }
+
+    @MainActor
     private func openFirstExerciseHistory(in app: XCUIApplication) {
         app.tabButton(.history).tap()
         app.segmentedControls["HistoryModePicker"].buttons["Exercises"].tap()
@@ -4865,11 +4865,30 @@ final class BarosUITests: XCTestCase {
     }
 
     @MainActor
+    private func fillNewHistorySet(_ row: String, weight: String, reps: String, in app: XCUIApplication) {
+        // Add Set already focuses weight. A second tap during the reveal can hit Add Set again.
+        app.textFields["HistorySetWeightField-\(row)"].typeText(weight)
+        let repsField = app.textFields["HistorySetRepsField-\(row)"]
+        waitForKeyboardControl(repsField, in: app)
+        repsField.tap()
+        repsField.typeText(reps)
+    }
+
+    @MainActor
+    private func completeHistorySet(_ row: String, in app: XCUIApplication) {
+        let completion = app.buttons["HistorySetCompletionButton-\(row)"]
+        waitForKeyboardControl(completion, in: app)
+        completion.tap()
+        XCTAssertTrue(waitUntil(timeout: 3) { completion.label == "Mark set incomplete" })
+        dismissKeyboardIfNeeded(in: app)
+    }
+
+    @MainActor
     private func assertRemovedDraftHistorySetDoesNotReuseCachedNumberText(in app: XCUIApplication) {
         app.buttons["AddHistorySetButton-0"].tap()
         let draftWeightField = app.textFields["HistorySetWeightField-0-1"]
         XCTAssertTrue(draftWeightField.waitToExist(timeout: 3))
-        replaceText(in: draftWeightField, with: "155.")
+        draftWeightField.typeText("155.")
         XCTAssertEqual(draftWeightField.value as? String, "155.")
         dismissKeyboardIfNeeded(in: app)
 
@@ -5144,11 +5163,28 @@ final class BarosUITests: XCTestCase {
     @MainActor
     private func dismissKeyboardIfNeeded(in app: XCUIApplication) {
         if app.keyboards.firstMatch.waitToExist(timeout: 1) {
-            let dismissButton = app.buttons["DismissKeyboardButton"]
-            XCTAssertTrue(waitForHittable(dismissButton, timeout: readyTimeout))
-            dismissButton.tap()
-            XCTAssertTrue(waitForAbsence(app.keyboards.firstMatch, timeout: readyTimeout))
+            dismissKeyboard(in: app)
         }
+    }
+
+    @MainActor
+    private func dismissKeyboard(in app: XCUIApplication) {
+        let done = app.buttons["DismissKeyboardButton"]
+        XCTAssertTrue(done.waitToExist(timeout: readyTimeout))
+        waitForKeyboardControl(done, in: app)
+        XCTAssertTrue(waitForHittable(done, timeout: readyTimeout))
+        done.tap()
+        XCTAssertTrue(waitForAbsence(app.keyboards.firstMatch, timeout: readyTimeout))
+    }
+
+    @MainActor
+    private func waitForKeyboardControl(_ control: XCUIElement, in app: XCUIApplication) {
+        // After typeText, XCTest can still see the keyboard while it is below the screen.
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(waitUntil(timeout: readyTimeout) {
+            keyboard.exists && keyboard.frame.intersects(app.frame)
+        })
+        waitForStableFrame(of: control)
     }
 
     @MainActor
@@ -5178,7 +5214,7 @@ final class BarosUITests: XCTestCase {
             stableSamples = current == previous ? stableSamples + 1 : 0
             previous = current
         }
-        XCTAssertGreaterThanOrEqual(stableSamples, 3, "The focused field kept moving.")
+        XCTAssertGreaterThanOrEqual(stableSamples, 3, "The control kept moving.")
     }
 
     @MainActor

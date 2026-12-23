@@ -15,6 +15,8 @@ final class SimOperationLog {
     var exerciseReferences: [String: String] = [:]
     /// Tags of writes that a later write replaced after its device had seen them.
     var superseded: [String: Set<String>] = [:]
+    /// The same for a logged exercise's position.
+    var supersededLayouts: [String: Set<Int>] = [:]
     var trace: [String] = []
 
     func noteCreate(_ key: String, parentKey: String?, value: String) {
@@ -196,7 +198,7 @@ final class SimDevice {
             case let .loggedExercise(model):
                 if model.deletedAt == nil, let session = model.session, session.deletedAt == nil {
                     let exercise = model.exercise?.id.uuidString.lowercased() ?? "nil"
-                    visible[record.key] = "\(model.notes)|parent=\(session.id.uuidString.lowercased())|exercise=\(exercise)"
+                    visible[record.key] = "\(model.notes)|parent=\(session.id.uuidString.lowercased())|exercise=\(exercise)|layout=\(model.orderIndex)"
                 }
             case let .set(model):
                 if model.deletedAt == nil, let loggedExercise = model.loggedExercise, loggedExercise.deletedAt == nil,
@@ -333,13 +335,36 @@ final class SimDevice {
         let content = nextContent()
         log.superseded[record.key, default: []].insert(Self.tag(of: record.content))
         record.content = content
+        let previous = record.stamped.updatedAt
         record.stamped.stampEdit(now: nowDate)
-        try? recorder.recordUpdate(entityKind: record.kind, entityID: record.stamped.id, ownerTokenIdentifier: simOwner, context: context, now: nowDate)
+        // History scopes a logged exercise's note, as every simulated edit of one is.
+        try? recorder.recordUpdate(
+            entityKind: record.kind, entityID: record.stamped.id, ownerTokenIdentifier: simOwner,
+            fieldScope: record.kind == .loggedExercise ? .content : nil, previousUpdatedAt: previous, context: context, now: nowDate
+        )
         touchSession(of: record)
         log.writtenValues[record.key, default: []].insert(Self.value(of: content))
         log.trace.append("\(name) edit \(record.key) -> \(content) @\(String(format: "%.3f", record.stamped.updatedAt.timeIntervalSince1970))")
         save()
         return Self.value(of: content)
+    }
+
+    /// Moves a logged exercise to a position no other edit used, so the oracle
+    /// can tell which reorder won.
+    func reorder(_ loggedExercise: LoggedExercise) {
+        let record = Record.loggedExercise(loggedExercise)
+        counter += 1
+        log.supersededLayouts[record.key, default: []].insert(loggedExercise.orderIndex)
+        loggedExercise.orderIndex = (index + 1) * 1_000_000 + counter
+        let previous = loggedExercise.updatedAt
+        loggedExercise.stampEdit(now: nowDate)
+        try? recorder.recordUpdate(
+            entityKind: .loggedExercise, entityID: loggedExercise.id, ownerTokenIdentifier: simOwner,
+            fieldScope: .layout, previousUpdatedAt: previous, context: context, now: nowDate
+        )
+        touchSession(of: record)
+        log.trace.append("\(name) reorder \(record.key) -> \(loggedExercise.orderIndex) @\(String(format: "%.3f", loggedExercise.updatedAt.timeIntervalSince1970))")
+        save()
     }
 
     func delete(_ record: Record) {
@@ -376,6 +401,8 @@ final class SimDevice {
             ("createWorkout", visible.count < 4 ? 4 : 1),
             ("createExercise", 1),
             ("edit", visible.isEmpty ? 0 : 5),
+            ("editNote", visible.isEmpty ? 0 : 3),
+            ("reorder", visible.isEmpty ? 0 : 4),
             ("addSet", visible.isEmpty ? 0 : 2),
             ("deleteSet", visible.isEmpty ? 0 : 1),
             ("deleteWorkout", visible.isEmpty ? 0 : 1.5),
@@ -388,6 +415,13 @@ final class SimDevice {
             createExercise()
         case "edit":
             edit(rng.pick(visible))
+        case "editNote":
+            let loggedExercises = visibleRecords(.loggedExercise)
+            if !loggedExercises.isEmpty { edit(rng.pick(loggedExercises)) }
+        case "reorder":
+            let loggedExercises = visibleRecords(.loggedExercise)
+            guard !loggedExercises.isEmpty, case let .loggedExercise(loggedExercise) = rng.pick(loggedExercises) else { return }
+            reorder(loggedExercise)
         case "addSet":
             let loggedExercises = visibleRecords(.loggedExercise)
             guard !loggedExercises.isEmpty, case let .loggedExercise(loggedExercise) = rng.pick(loggedExercises) else { return }

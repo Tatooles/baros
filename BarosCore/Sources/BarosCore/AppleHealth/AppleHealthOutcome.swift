@@ -6,8 +6,8 @@ import Foundation
 public enum AppleHealthOutcome: Equatable, Sendable {
     case saved(by: Writer, method: SaveMethod, isConfirmed: Bool)
     case abandoned(AbandonReason)
-    /// The Watch writer had no session to finish or discard, so the workout gets no Health copy.
-    case watchAcknowledgementFailed
+    /// The Watch couldn't start, keep, or save the session after accepting the claim.
+    case watchAcknowledgementFailed(AppleHealthWatchFailure)
     /// The Watch writer discarded its session as told, so the workout gets no Health copy.
     case watchAcknowledgementDiscarded
     /// The Watch app wasn't ready for a claim, so the iPhone records the workout itself.
@@ -61,7 +61,8 @@ public enum AppleHealthOutcome: Equatable, Sendable {
         case let .saved(_, method, _): method.rawValue
         case let .abandoned(reason): reason.rawValue
         case let .watchLaunchFellBack(failure): failure.rawValue
-        case .watchAcknowledgementFailed, .watchAcknowledgementDiscarded: "none"
+        case let .watchAcknowledgementFailed(failure): failure.rawValue
+        case .watchAcknowledgementDiscarded: "none"
         }
     }
 
@@ -110,7 +111,8 @@ public enum AppleHealthOutcome: Equatable, Sendable {
                     "watch_launch_fell_back"],
         "writer": Set(Writer.allCases.map(\.rawValue)).union(["none"]),
         "detail": Set(SaveMethod.allCases.map(\.rawValue) + AbandonReason.allCases.map(\.rawValue)
-            + AppleHealthWatchLaunchFailure.allCases.map(\.rawValue)).union(["none"]),
+            + AppleHealthWatchLaunchFailure.allCases.map(\.rawValue)
+            + AppleHealthWatchFailure.allCases.map(\.rawValue)).union(["none"]),
         "save_confirmed": ["true", "false", "none"],
     ]
 }

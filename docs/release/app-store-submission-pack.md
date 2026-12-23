@@ -23,6 +23,22 @@ The description, promotional text, keywords, and screenshot set live in [`listin
 
 App Store Connect "What's New in This Version" text. The highlights must match that release's in-app What's New sheet (`Baros/Features/LaunchExperience/WhatsNew/WhatsNewVersion<version>View.swift`), so update both together.
 
+### 1.6
+
+```text
+Baros 1.6 brings your workouts to Apple Health and Apple Watch, with live heart rate and a rest countdown on your wrist.
+
+• Save workouts to Apple Health. Turn this on in Settings to see finished workouts in Health and Fitness.
+• Baros on Apple Watch. Start on iPhone and see your rest countdown, heart rate, and workout time on your wrist.
+• Timed exercises. Log planks, hangs, and carries in minutes and seconds.
+
+Also in this update
+• See your heart rate in the workout header from your Apple Watch, AirPods Pro 3, or a Bluetooth strap.
+• Check off each superset exercise separately. Rest starts when you finish the round.
+• Add, swap, remove, reorder, or group exercises in a past workout.
+• Start a repeat workout with the number of sets you last logged for each exercise.
+```
+
 ### 1.5.1
 
 ```text
@@ -91,9 +107,11 @@ Baros does not include user-generated public content, commerce, gambling, medica
 
 ## App Privacy Worksheet
 
-### Data Not Linked to an Account
+### On-device data
 
-Local workout data can remain only on the user's device when the user is signed out. This includes exercises, sets, workout sessions, notes, settings, and workout history stored locally by the app.
+Signed-out users can keep their workout log on the device. Signing in can sync workouts recorded while signed out to that account.
+
+With permission, Baros saves strength workouts to Apple Health and shows live heart rate. HealthKit measurements stay on the user's devices, outside Convex and Sentry. The Watch receives the active rest timer directly from the iPhone. Under [Apple's App Privacy guidance](https://developer.apple.com/app-store/app-privacy-details/), on-device processing alone does not count as collection.
 
 ### Data Linked to an Account
 
@@ -102,15 +120,19 @@ When a user signs in, Baros uses Clerk for authentication and Convex for account
 - Email address or Apple private relay email used for authentication.
 - Name, display name, and any Clerk profile metadata if enabled or provided.
 - Authentication identifiers and session data processed by Clerk.
-- Synced exercises, workout sessions, logged exercises, logged sets, and user settings stored in Convex.
+- Synced exercises, workout history, sets (including durations), templates, notes, and user settings stored in Convex.
+
+For App Functionality, disclose Email Address, Name, and User ID for account features, Fitness for synced exercise and workout data, and Other User Content for free-form notes. These data types are linked to the signed-in account. The fitness data comes from the Baros log, independently of Apple Health permissions.
 
 ### Tracking
 
-Baros does not use third-party advertising, cross-app tracking, or product analytics in the v1 release.
+Baros does not use third-party advertising, cross-app tracking, or product analytics.
 
 ### Diagnostics
 
 Apple, Clerk, Convex, Sentry, Vercel, and platform providers may process diagnostics needed to operate, secure, and troubleshoot Baros and its services. Production Baros builds use Sentry for crash data, app-hang/performance data, and other diagnostic data such as classified Durable Sync Failures.
+
+Other Diagnostic Data also covers set-save errors and Apple Health operation results. Apple Health events report the recording device, outcome, and a fixed reason or save method. Baros strips the user from these events and excludes workout identifiers, workout dates, durations, and Health measurements.
 
 Sentry diagnostic events may be linked to an account through the Pseudonymous Current Owner ID used to count distinct affected Current Owners. App Store Connect privacy answers must therefore disclose Crash Data, Performance Data, and Other Diagnostic Data as linked to the user for App Functionality. Baros does not use this data for tracking or product analytics and does not send Sentry raw account identifiers, email, name, authentication tokens, workout content, record identifiers, or request/response payloads.
 

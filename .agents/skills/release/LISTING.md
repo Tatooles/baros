@@ -7,8 +7,8 @@ The pipeline:
 - `MarketingScreenshotTests` (a UI test that runs only through the capture script) drives the app to each shot's screen on data from `MarketingScreenshotSeeder` (`--uitest-seed-marketing`): a year of push, pull, legs, and full-body training counted back from today, with templates and supersets.
 - `scripts/capture-screens.sh` runs those tests with a 9:41 status bar and writes `<shot>.png` per shot. It then runs `capture-set.sh` against the same Debug build with fresh in-memory marketing data. It records the third bench set in Push Day and exports a silent H.264 loop and its first frame for baros.fit.
 - `scripts/capture-watch.sh` builds the Watch companion and captures its workout screen with sample data. The generated `watch.png` goes to baros.fit.
-- `pnpm -C SupportSite listing-assets` frames the captures into the App Store set (1320×2868, for the 6.9" slot) and records each image's MD5 in `docs/release/listing-approved.json`. It also writes the baros.fit screenshots, video, poster and their hashes in `SupportSite/tests/approved-assets.json`. It needs SF Pro Display installed and stops without it.
-- `node scripts/asc.mjs listing <version>` compares App Store Connect with `listing.json`. With `--screenshots <dir> --apply` it uploads only the approved images, in order.
+- `pnpm -C SupportSite listing-assets` frames the captures into the App Store set (1320×2868, for the 6.9" slot) and records each image's MD5 in `docs/release/listing-approved.json`. It copies the Watch captures in `raw/watch/` to `app-store/watch/` unframed and records them there too; without any, the approved Watch set stands. It also writes the baros.fit screenshots, video, poster and their hashes in `SupportSite/tests/approved-assets.json`. It needs SF Pro Display installed and stops without it.
+- `node scripts/asc.mjs listing <version>` compares App Store Connect with `listing.json`. With `--screenshots <dir> --apply` it uploads only the approved images, in order: `<dir>/*.png` to the iPhone slot and `<dir>/watch/*.png` to the Apple Watch slot.
 - `SupportSite/tests/listing.test.mjs` checks on every PR that the text fits Apple's limits, every shot has a capture test, and the approved MD5s cover the shot list.
 
 Work in `.build/listing/<version>/` (gitignored, and it outlives the session): `raw/` for captures, `app-store/` for the framed set.
@@ -19,6 +19,7 @@ Start right after step 1 fixes the base; the capture runs in the background whil
 
 - **Text**: every What's New highlight appears in the description, and the promotional text names this release's headline features (`New in Baros <version>: …`). Keywords change only on Kevin's request.
 - **Shots**: a headline feature with no shot gets one, replacing the weakest when the set already holds 10. A headline is two lines that say only what the screen shows, with `glowX` alternating sides. A new shot needs a test in `MarketingScreenshotTests` that calls `capture("<id>")`, plus seed data if its screen needs it.
+- **Watch**: recapture both Watch screens when the range changes what they show (`BarosWatch`, or the Watch logic in `BarosCore/Sources/BarosCore/AppleHealth`). Otherwise the approved Watch set stands, and step 6 still needs its files in `app-store/watch/`: copy them from the listing PR that approved them.
 - **Recapture** whenever the range touches app UI (`Baros/Features`, `Baros/Shared`, `Baros/App`) or the Watch app (`BarosWatch`), the logic behind either app (`BarosCore/Sources`), the seeder, the capture tests or scripts, or the shots, site video or Watch image in `listing.json`. Otherwise the current approved set stands.
 
 **Done when** `listing.json` names every headline feature and you know whether to recapture.
@@ -46,9 +47,12 @@ xcrun simctl bootstatus <Watch UUID> -b
 .agents/skills/release/scripts/capture-watch.sh <Watch UUID> .build/listing/<version>/raw
 ```
 
-Before releasing the Watch, prepare the separate App Store Connect screenshots. Keep the rest capture from the script and launch the same app with `--uitest-watch-recording` alone for a second screenshot between rests. Use opaque 416 × 496 RGB PNGs in that order. Keep them outside the iPhone screenshot directory and upload them manually to the Apple Watch slot after approval.
+For new App Store Watch screens, capture the second one before releasing the Watch. Simulator screenshots carry an alpha channel, which `listing-assets` refuses here, so write each one with `ffmpeg -i <screenshot> -pix_fmt rgb24 <output>`:
 
-Generate the iPhone and site outputs from the same capture directory.
+- `raw/watch/01-rest.png`: from the script's `raw/watch.png`;
+- `raw/watch/02-recording.png`: from the same app launched with `--uitest-watch-recording` alone, between rests.
+
+Then generate every output from the same capture directory.
 
 ```sh
 pnpm -C SupportSite install
@@ -65,13 +69,13 @@ Inspect the Watch section on mobile and desktop. The Debug fixture shows a Rest 
 
 ## 3. ⛔ Approval
 
-Show Kevin every framed image inline in order, the baros.fit images and loop, and the text changes. `node scripts/asc.mjs listing <live version>` prints the App Store side next to `listing.json`. Repeat steps 1–2 until he approves.
+Show Kevin every framed image inline in order, both Watch images, the baros.fit images and loop, and the text changes. `node scripts/asc.mjs listing <live version>` prints the App Store side next to `listing.json`. Repeat steps 1–2 until he approves.
 
 ## 4. Two PRs
 
 Open both with the `file-pr` skill. Keep the App Store images out of the repo; they go to App Store Connect.
 
-- **Listing PR**: `listing.json`, `listing-approved.json`, and any test or seed changes. Merge it once checks are green. Step 6 uploads from `main`.
+- **Listing PR**: `listing.json`, `listing-approved.json`, and any test or seed changes. Upload the approved Watch images to its description so a later release can reuse them. Merge it once checks are green. Step 6 uploads from `main`.
 - **Site PR**: the baros.fit JPEGs, MP4, Watch PNG and `SupportSite/tests/approved-assets.json`, with before/after images per `AGENTS.md`. Update an existing site PR for this version if one is open. Its description says to merge when `<version>` is live. Step 9 merges it with the release, so baros.fit changes when the App Store does.
 
 **Done when** the listing PR is merged and the site PR is open with green checks.

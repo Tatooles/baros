@@ -842,6 +842,35 @@ describe("#480 logged exercise edits across devices", () => {
     expect((await read()).updatedAt).toBe(now - 60);
   });
 
+  // This device edited the note at now - 300 and reordered at now - 100, or the reverse.
+  test.each([
+    { scenario: "another reorder", remote: { scope: "layout", time: now - 200 }, notes: "Mine", orderIndex: 1 },
+    { scenario: "a later reorder", remote: { scope: "layout", time: now - 60 }, notes: "Mine", orderIndex: 2 },
+    { scenario: "a later note", remote: { scope: "content", time: now - 200 }, notes: "Theirs", orderIndex: 1 },
+    { scenario: "an earlier note", remote: { scope: "content", time: now - 400 }, notes: "Mine", orderIndex: 1 },
+    { scenario: "a later note, note last", noteLast: true, remote: { scope: "content", time: now - 60 }, notes: "Theirs", orderIndex: 1 },
+    { scenario: "another reorder, note last", noteLast: true, remote: { scope: "layout", time: now - 200 }, notes: "Mine", orderIndex: 2 },
+  ])("edits to both groups each keep their own time against $scenario", async ({ noteLast, remote, notes, orderIndex }) => {
+    const { reorder, note, upload, read, baseUpdatedAt } = await workout();
+    if (remote.scope === "layout") await reorder(remote.time, 2);
+    else await note(remote.time, "Theirs");
+
+    const mine = {
+      baseUpdatedAt, notes: "Mine", orderIndex: 1,
+      fieldScope: noteLast ? "content" : "layout", otherScopeUpdatedAt: now - 300,
+    };
+    const result = await upload(now - 100, mine);
+    const merged = await read();
+    expect(merged).toMatchObject({ notes, orderIndex });
+    expect(merged).not.toHaveProperty("otherScopeUpdatedAt");
+    // This device pulls the row unless it already shows all of it.
+    expect(result.status).toBe(notes === "Mine" && orderIndex === 1 ? "updated" : "ignored_stale");
+
+    // A lost reply and retry changes nothing.
+    expect((await upload(now - 100, mine)).status).toBe("ignored_stale");
+    expect(await read()).toMatchObject({ notes, orderIndex });
+  });
+
   test("only a newer whole record can replace a reorder", async () => {
     const { reorder, upload, read, baseUpdatedAt } = await workout();
     await reorder(now - 300, 1);

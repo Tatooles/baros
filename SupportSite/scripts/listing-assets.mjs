@@ -118,13 +118,28 @@ if (recording.toString("ascii", 4, 8) !== "ftyp" || !recording.includes("avc1") 
   throw new Error("Expected an H.264 MP4 from capture-screens.sh");
 }
 
+// App Store Connect takes the Watch screens unframed. Without new captures, the approved ones stand.
+const watchNames = ["01-rest.png", "02-recording.png"];
+const watchDirectory = path.join(rawDirectory, "watch");
+const watchCaptures = (await readdir(watchDirectory).catch(() => [])).filter((n) => n.endsWith(".png"));
+const watchShots = [];
+for (const name of watchCaptures.length ? watchNames : []) {
+  const png = await readFile(path.join(watchDirectory, name));
+  const { format, width, height, hasAlpha } = await sharp(png).metadata();
+  if (format !== "png" || width !== 416 || height !== 496 || hasAlpha) {
+    throw new Error(`watch/${name} must be an opaque 416x496 PNG from the 46 mm Watch`);
+  }
+  watchShots.push({ name, png });
+}
+
 await mkdir(outputDirectory, { recursive: true });
 for (const name of (await readdir(outputDirectory)).filter((n) => n.endsWith(".png"))) {
   await rm(path.join(outputDirectory, name));
 }
 const iconDataUrl = pngDataUrl(await readFile(iconPath));
 const approvedAssets = JSON.parse(await readFile(approvedAssetsPath, "utf8"));
-const approvedListing = { appStore: {} };
+const { appStoreWatch } = JSON.parse(await readFile(approvedListingPath, "utf8"));
+const approvedListing = { appStore: {}, appStoreWatch };
 
 async function publishSiteAsset(name, data) {
   await writeFile(path.join(siteRoot, "public/assets", name), data);
@@ -149,6 +164,17 @@ for (const [index, shot] of listing.shots.entries()) {
   if (shot.site) {
     const jpeg = await sharp(source).flatten({ background: "#000000" }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
     await publishSiteAsset(shot.site, jpeg);
+  }
+}
+if (watchShots.length) {
+  approvedListing.appStoreWatch = {};
+  // Start clean: asc.mjs refuses a folder that holds any other PNG.
+  await rm(path.join(outputDirectory, "watch"), { recursive: true, force: true });
+  await mkdir(path.join(outputDirectory, "watch"), { recursive: true });
+  for (const { name, png } of watchShots) {
+    await writeFile(path.join(outputDirectory, "watch", name), png);
+    approvedListing.appStoreWatch[name] = createHash("md5").update(png).digest("hex");
+    console.log(`App Store  ${path.join(outputDirectory, "watch", name)}`);
   }
 }
 await publishSiteAsset(listing.siteVideo.file, recording);

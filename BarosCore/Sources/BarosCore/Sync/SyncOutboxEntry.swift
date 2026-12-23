@@ -1,7 +1,8 @@
 import Foundation
 import SwiftData
 
-/// A nil scope sends the entire record, including updates from older builds.
+/// The group of a logged exercise's fields that its latest edit changed. A nil
+/// scope sends the entire record, including updates from older builds.
 enum SyncFieldScope: String {
     case layout, content
 }
@@ -29,6 +30,9 @@ public final class SyncOutboxEntry: Identifiable {
     /// The server's error code for the last rejection, or nil when uncoded.
     var lastRejectionCode: String?
     private var fieldScopeRaw: String?
+    /// When the group `fieldScope` leaves out was last edited, if that edit is
+    /// also waiting. The server judges each group at its own time.
+    var otherScopeUpdatedAt: Double?
     /// A pending create on 1.5.1 could include a note edited before this reorder.
     var pendingCreateUpdatedAt: Double?
 
