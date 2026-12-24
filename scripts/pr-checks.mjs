@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Checks a branch's diff for new test sleeps and skips.
+// Checks a branch's diff for new test sleeps and skips, and the tree for the
+// rules in scripts/checks/.
 // `scripts/check-changed.sh` runs it locally; `.github/workflows/pr-checks.yml` runs it in CI.
 //
 //   node scripts/pr-checks.mjs hygiene [--base <ref>] [--head <ref>]
@@ -10,6 +11,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+
+import { checkPositiveWaits } from "./checks/positive-wait-for-existence.mjs";
 
 const SWIFT_TEST_DIR = /^(BarosTests|BarosUITests|BarosCore\/Tests)\//;
 
@@ -194,7 +197,7 @@ function main(argv) {
 
   if (options.command === "hygiene") {
     const { files, readLines } = loadDiff(options);
-    const findings = checkHygiene(files, readLines);
+    const findings = [...checkHygiene(files, readLines), ...checkPositiveWaits(process.cwd())];
     for (const finding of findings) {
       if (process.env.GITHUB_ACTIONS) {
         console.log(`::error file=${finding.path},line=${finding.line},title=${finding.rule}::${finding.message}`);
@@ -205,7 +208,7 @@ function main(argv) {
     console.log(
       findings.length
         ? `Test hygiene: ${findings.length} finding${findings.length === 1 ? "" : "s"}.`
-        : "Test hygiene: no new sleeps or unexplained skips.",
+        : "Test hygiene: no new sleeps, unexplained skips, or positive waitForExistence calls.",
     );
     return findings.length ? 1 : 0;
   }
