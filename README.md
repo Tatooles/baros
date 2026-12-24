@@ -236,7 +236,7 @@ For damage across many accounts, such as a bad migration. `scripts/restore-conve
    node scripts/restore-convex-backup.mjs --backup <folder>/<backup>.zip --current <folder>/current.zip --out <folder>/restored.zip
    ```
 
-   It counts three kinds of difference. Rows that **vanished** always come back. Add `--undo-changes` only if the damage **changed** values, and `--undo-deletions` only if it **deleted** records: each applies to every account, so it also undoes what people did themselves since the backup.
+   It counts three kinds of difference. Rows that **vanished** always come back. Add `--undo-changes` only if the damage **changed** values, and `--undo-deletions` only if it **deleted** records: each applies to every account, so it also undoes what people did themselves since the backup. Records come back as they last were, including workouts and sets added since the backup.
 4. If it lists accounts with nothing left, look for each one in Clerk. Put the ids of any that are gone in a file, and run step 3 again with `--skip-owners <file>` and a new `--out`.
 5. Check `restored.zip` in a local Convex server, with steps 2 and 3 of "Recover some records".
 6. Import it, read the plan it prints before you confirm, and resume production:

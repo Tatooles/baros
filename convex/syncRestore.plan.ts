@@ -9,9 +9,10 @@
 //   newer copy, so it goes back exactly as it was and no phone downloads it again.
 // - Changed: live in both, with different content. With `undoChanges` it gets the backup's content
 //   and times above every version seen, so phones download it and a late upload can't beat it.
-// - Deleted: live in the backup, a tombstone now. With `undoDeletions` it comes back as a copy
-//   under a new id with everything under it, because phones delete the old id again. The
-//   tombstone stays.
+// - Deleted: a tombstone now, and not one in the backup. With `undoDeletions` it comes back as a
+//   copy under a new id with everything under it, because phones delete the old id again. That
+//   includes what was added since the backup, and the content is the latest, which a tombstone
+//   keeps, unless `undoChanges` asks for the backup's. The tombstone stays.
 //
 // Accounts being deleted, or already deleted, are never brought back.
 
@@ -118,56 +119,91 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
     if (now.size !== current[table].length) throw new Error(`Two current ${table} rows share an account and id.`);
     const copies: Row[] = [];
     const parent = parentOf[table];
+    const inBackup = new Set(backup[table].map((row) => key(table, row.ownerTokenIdentifier, row.clientId)));
     const settingsOwners = new Set(
       table === "userSettings" ? current[table].map((row) => row.ownerTokenIdentifier) : [],
     );
+
+    const parentKeyOf = (row: Row) => parent && key(parent.table, row.ownerTokenIdentifier, row[parent.field]);
+    const newParentIdOf = (row: Row) => {
+      const parentKey = parentKeyOf(row);
+      return parentKey && newIds.get(parentKey);
+    };
+    const copyUnderNewId = (source: Row) => {
+      const { _id, _creationTime, layoutSyncOrder, publishedVersions, ...fields } = source;
+      const clientId = options.newId();
+      newIds.set(key(table, source.ownerTokenIdentifier, source.clientId), clientId);
+      const { layoutSyncOrder: _layout, ...times } = newest(source);
+      const newParentId = newParentIdOf(source);
+      copies.push({ ...fields, ...times, deletedAt: null, clientId, ...(newParentId ? { [parent!.field]: newParentId } : {}) });
+    };
+    // `source` is the version of the deleted `row` to bring back.
+    const undoDeletion = (row: Row, source: Row) => {
+      counts.deleted += 1;
+      const parentKey = parentKeyOf(source);
+      const hasParent = !parentKey || newIds.has(parentKey) || result.get(parentKey)?.deletedAt === null;
+      if (options.undoDeletions && hasParent) copyUnderNewId(source);
+    };
+    // A live row under a deleted parent, which the apps hide, moves to the parent's copy.
+    const moveToCopy = (row: Row, source: Row) => {
+      copyUnderNewId(source);
+      // The parent has no tombstone when it vanished under a deleted workout.
+      const seconds = options.nowMs / 1000;
+      const parentRow = (result.get(parentKeyOf(row)!) ?? { updatedAt: seconds, deletedAt: seconds }) as any;
+      now.set(key(table, row.ownerTokenIdentifier, row.clientId), {
+        ...row,
+        ...cascadedChildVersion(row as { updatedAt: number }, parentRow),
+        serverUpdatedAt: nextVersion(row.ownerTokenIdentifier),
+      });
+    };
 
     for (const old of backup[table]) {
       const owner = old.ownerTokenIdentifier;
       if (skipped.has(owner)) continue;
       const rowKey = key(table, owner, old.clientId);
       const row = now.get(rowKey);
-      const parentKey = parent && key(parent.table, owner, old[parent.field]);
-      const newParentId = parentKey && newIds.get(parentKey);
-      const copyUnderNewId = (source: Row) => {
-        const { _id, _creationTime, layoutSyncOrder, publishedVersions, ...fields } = source;
-        const clientId = options.newId();
-        newIds.set(rowKey, clientId);
-        const { layoutSyncOrder: _layout, ...times } = newest(source);
-        copies.push({ ...fields, ...times, clientId, ...(newParentId ? { [parent!.field]: newParentId } : {}) });
-      };
 
       if (row === undefined) {
         // A phone recreates missing settings under another id, and an account needs only one row.
         if (settingsOwners.has(owner)) continue;
         counts.vanished += 1;
-        if (newParentId && old.deletedAt === null) {
+        if (newParentIdOf(old) && old.deletedAt === null) {
           copyUnderNewId(old);
           continue;
         }
+        const parentKey = parentKeyOf(old);
         const parentRow = parentKey === undefined ? undefined : result.get(parentKey);
         // Its workout or logged exercise was deleted since, so it would have been too.
         now.set(rowKey, old.deletedAt === null && parentRow && parentRow.deletedAt !== null
           ? { ...old, ...cascadedChildVersion(old as { updatedAt: number }, parentRow as any), serverUpdatedAt: nextVersion(owner) }
           : old);
-      } else if (old.deletedAt !== null) {
-        // Deletes win: a row that was already deleted stays as it is now.
-      } else if (row.deletedAt !== null) {
-        if (table === "userSettings") continue;
-        counts.deleted += 1;
-        if (options.undoDeletions) copyUnderNewId(old);
-      } else {
-        const changed = !syncedContentEquals(contentOf(old), contentOf(row));
-        if (changed) counts.changed += 1;
-        if (newParentId) {
-          // Live under a deleted parent, which the apps hide: it moves to the parent's copy.
-          copyUnderNewId(options.undoChanges ? old : row);
-          const parentRow = result.get(parentKey!) as any;
-          now.set(rowKey, { ...row, ...cascadedChildVersion(row as { updatedAt: number }, parentRow), serverUpdatedAt: nextVersion(owner) });
-        } else if (changed && options.undoChanges) {
-          const { publishedVersions, ...fields } = old;
-          now.set(rowKey, { ...fields, _id: row._id, _creationTime: row._creationTime, ...newest(row, old) });
-        }
+        continue;
+      }
+      // Deletes win: a row that was already deleted stays as it is now.
+      if (old.deletedAt !== null) continue;
+      if (row.deletedAt !== null && table === "userSettings") continue;
+      const changed = !syncedContentEquals(contentOf(old), contentOf(row));
+      if (changed) counts.changed += 1;
+      const source = options.undoChanges ? old : row;
+      if (row.deletedAt !== null) {
+        undoDeletion(row, source);
+      } else if (newParentIdOf(row)) {
+        moveToCopy(row, source);
+      } else if (changed && options.undoChanges) {
+        const { publishedVersions, ...fields } = old;
+        now.set(rowKey, { ...fields, _id: row._id, _creationTime: row._creationTime, ...newest(row, old) });
+      }
+    }
+
+    // Rows added since the backup only change with a deletion.
+    for (const row of current[table]) {
+      if (table === "userSettings" || skipped.has(row.ownerTokenIdentifier)) continue;
+      if (inBackup.has(key(table, row.ownerTokenIdentifier, row.clientId))) continue;
+      if (row.deletedAt === null) {
+        if (newParentIdOf(row)) moveToCopy(row, row);
+      } else if (row.createdAt !== 0) {
+        // Zero marks a deletion of a record whose content the server never received.
+        undoDeletion(row, row);
       }
     }
     for (const [rowKey, row] of now) result.set(rowKey, row);

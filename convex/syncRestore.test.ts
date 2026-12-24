@@ -135,10 +135,19 @@ describe.each([1, 2, 3, 4, 5, 6, 7, 8])("phones after a restore, seed %i", (seed
 
   test("deleted workouts and exercises come back once, and phones don't delete them again", async () => {
     const { t, fleet, backup } = await phonesWithBackup(seed);
+    // What was added and edited since the backup is deleted with the rest, and comes back too.
+    const [phone] = fleet.devices;
+    const records = (kind: string) => [...phone.records.values()].filter((r) => r.kind === kind && r.deletedAt === null);
+    phone.editValue(records("workoutSessions")[0], "edited since");
+    phone.addSet(records("loggedExercises")[0]);
+    phone.createWorkout();
+    await fleet.quiesce();
     const before = await onServer(fleet);
+    expect(Object.keys(before).length).toBeGreaterThan(0);
     fleet.time += 60;
+    const live = await exportTables(t);
     for (const kind of ["workoutSessions", "exercises"] as const) {
-      for (const row of backup[kind]) {
+      for (const row of live[kind]) {
         if (row.deletedAt === null) await fleet.server.tombstone(kind, row.clientId, fleet.time);
       }
     }
@@ -174,6 +183,60 @@ const row = (clientId: string, fields: Row = {}): Row => ({
 const tablesWith = (rows: Tables): Tables => ({
   ...Object.fromEntries(tableNames.map((table) => [table, []])),
   ...rows,
+});
+
+describe("undoing a deletion", () => {
+  const gone = { deletedAt: time + 60, updatedAt: time + 60 };
+  const backup = tablesWith({
+    workoutSessions: [row("w", { title: "before" })],
+    loggedExercises: [row("e", { sessionClientId: "w", exerciseClientId: null })],
+  });
+  const liveRows = (tables: Tables, table: string) => tables[table].filter((r) => r.deletedAt === null);
+
+  test("brings back what was added and edited since the backup", () => {
+    const current = tablesWith({
+      workoutSessions: [row("w", { title: "since", ...gone })],
+      loggedExercises: [
+        row("e", { sessionClientId: "w", exerciseClientId: null, ...gone }),
+        row("e2", { sessionClientId: "w", exerciseClientId: null, ...gone }),
+      ],
+      // One deleted with the workout, and one the damage left live under it.
+      loggedSets: [row("s", { loggedExerciseClientId: "e", ...gone }), row("s2", { loggedExerciseClientId: "e2" })],
+    });
+    const { tables, found } = restore(backup, current, { undoDeletions: true });
+    const [workout, ...otherWorkouts] = liveRows(tables, "workoutSessions");
+    expect(otherWorkouts).toEqual([]);
+    expect(workout.title).toBe("since");
+    const exercises = liveRows(tables, "loggedExercises");
+    expect(exercises.map((r) => r.sessionClientId)).toEqual([workout.clientId, workout.clientId]);
+    expect(liveRows(tables, "loggedSets").map((r) => r.loggedExerciseClientId).sort()).toEqual(exercises.map((r) => r.clientId).sort());
+    expect(found.workoutSessions).toEqual({ vanished: 0, changed: 1, deleted: 1 });
+
+    const rolledBack = restore(backup, current, { undoDeletions: true, undoChanges: true }).tables;
+    expect(liveRows(rolledBack, "workoutSessions").map((r) => r.title)).toEqual(["before"]);
+  });
+
+  test("moves a set whose logged exercise vanished under the deleted workout", () => {
+    const current = tablesWith({
+      workoutSessions: [row("w", gone)],
+      loggedSets: [row("s", { loggedExerciseClientId: "e" })],
+    });
+    const { tables } = restore(backup, current, { undoDeletions: true });
+    const [exercise] = liveRows(tables, "loggedExercises");
+    expect(liveRows(tables, "loggedSets").map((r) => r.loggedExerciseClientId)).toEqual([exercise.clientId]);
+  });
+
+  test("leaves out what has no content or no workout to belong to", () => {
+    const deletedBefore = tablesWith({ workoutSessions: [row("w", gone)] });
+    const current = tablesWith({
+      workoutSessions: [row("w", gone), row("placeholder", { createdAt: 0, ...gone })],
+      loggedExercises: [
+        row("under-deleted", { sessionClientId: "w", exerciseClientId: null, ...gone }),
+        row("under-placeholder", { sessionClientId: "placeholder", exerciseClientId: null, ...gone }),
+      ],
+    });
+    expect(restore(deletedBefore, current, { undoDeletions: true }).tables).toEqual(current);
+  });
 });
 
 describe("what a restore leaves alone", () => {
