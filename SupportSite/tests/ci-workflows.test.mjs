@@ -491,6 +491,35 @@ test("a scheduled run skips only when an ios-ui-full job already ran the suite o
   assert.equal(apiFailure.output, "run=true\n");
 });
 
+test("the Convex backup never publishes the export and only follows production", async () => {
+  const workflow = await readWorkflow("convex-backup.yml");
+  const { backup, "track-backup-result": tracker } = workflow.jobs;
+
+  // A pull request must never reach the production key or the bucket.
+  assert.deepEqual(Object.keys(workflow.on).sort(), ["schedule", "workflow_dispatch"]);
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.equal(backup.environment, "convex-backup");
+  assert.equal(backup.permissions, undefined);
+
+  // The repo is public, so an artifact or cache would hand out every user's workouts.
+  assert.deepEqual(
+    backup.steps.filter((step) => step.uses).map((step) => step.uses.split("@")[0]),
+    ["actions/checkout", "pnpm/action-setup", "actions/setup-node"],
+  );
+
+  const runs = backup.steps.map((step) => step.run ?? "");
+  const exported = runs.findIndex((run) => run.includes("convex export"));
+  const checked = runs.findIndex((run) => run.includes("scripts/verify-convex-backup.mjs"));
+  const stored = runs.findIndex((run) => run.includes("aws s3 cp"));
+  assert.ok(0 <= exported && exported < checked && checked < stored, "check the export before storing it");
+  assert.match(runs[exported], /"prod:sensible-reindeer-16\|"\*/);
+
+  // A cancelled run made no backup, so the tracker runs after every outcome.
+  assert.equal(tracker.needs, "backup");
+  assert.equal(tracker.if, "${{ always() && github.ref == 'refs/heads/main' }}");
+  assert.deepEqual(tracker.permissions, { issues: "write" });
+});
+
 test("failed UI test names fall back to the log when the result bundle is unreadable", async () => {
   const directory = await mkdtemp(join(tmpdir(), "failed-tests-"));
   try {
