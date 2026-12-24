@@ -170,7 +170,7 @@ pnpm exec convex function-spec --prod
 
 `.github/workflows/convex-backup.yml` exports all production data at 2:41 AM Central every night, checks the ZIP, and stores it in the private R2 bucket `baros-convex-backups` as `nightly/<UTC time>.zip`. R2 deletes each one after 30 days. Until then a bucket lock stops the workflow's key from changing or deleting it.
 
-A run that makes no backup opens the issue **Nightly Convex backup is failing**, assigned to the repo's owner, and the next good run closes it. A schedule that stops firing opens nothing, and GitHub turns schedules off after 60 days without repo activity, so look at the workflow's last run now and then. To back up before a risky merge, run it by hand:
+A run that makes no backup opens the issue **Nightly Convex backup is failing**, assigned to the repo's owner, and the next good run closes it. `.github/workflows/convex-backup-check.yml` opens the same issue at 12:11 PM Central if there was no good backup in the last day, in case GitHub never started one. Both stop if GitHub turns schedules off, which it does after 60 days without repo activity. To back up before a risky merge, run it by hand:
 
 ```sh
 gh workflow run convex-backup.yml --ref main
@@ -221,21 +221,34 @@ Use this for a lost note, set, or workout. A deleted workout needs no backup, so
 
 ##### Restore everything
 
-Only for production data that is lost or broken beyond repair. **This has no tested procedure yet.** Importing a backup fixes the server, but phones that synced the damage keep it. Start with these two steps, which stop more damage and save what is there, then plan the rest:
+For damage across many accounts, such as a bad migration. `scripts/restore-convex-backup.mjs` starts from the current data and undoes only the damage, so workouts logged since the backup stay. Work in the repo, on the commit production runs, and keep every file in a new folder outside it.
 
-1. Pause production in the Convex dashboard (Settings → Pause Deployment). Phones can't sync, and functions and hourly jobs don't run, until you resume it.
-2. Save the current data, even if it is broken, to a folder outside the repo. Don't use the workflow for this: it refuses an export with an empty workout table.
+1. Pause production in the Convex dashboard (Settings → Pause Deployment). Phones can't sync, and functions and hourly jobs don't run, until you resume it. If a deploy caused the damage, merge its fix now; deploys work while production is paused.
+2. Download the last good backup from R2, and save the current data even if it is broken. Don't use the workflow for this: it refuses an export with an empty workout table.
 
    ```sh
-   pnpm exec convex export --deployment sensible-reindeer-16 --include-file-storage --path <folder>/before-restore.zip
+   pnpm exec convex export --deployment sensible-reindeer-16 --include-file-storage --path <folder>/current.zip
    ```
 
-The plan has to cover all of these, and be rehearsed locally first:
+3. Repair it on your Mac. The command needs Node 24 or later and contacts nothing:
 
-- `convex import --replace-all` replaces every table, so anything synced since the backup is gone from the server.
-- Every restored row needs new times, and records whose deletion reached a phone need new ids, as in step 4 above. Deploy the mutation that does it before you resume; deploys work while production is paused. It can run only after you resume, so plan for phones syncing first.
-- `accountDeletionMarkers` goes back in time too. Compare it with `before-restore.zip` and Clerk before you resume. Accounts deleted since the backup come back, and an old marker can delete an account whose owner cancelled the deletion.
-- Delete both copies of the data from your Mac afterward.
+   ```sh
+   node scripts/restore-convex-backup.mjs --backup <folder>/<backup>.zip --current <folder>/current.zip --out <folder>/restored.zip
+   ```
+
+   It counts three kinds of difference. Rows that **vanished** always come back. Add `--undo-changes` only if the damage **changed** values, and `--undo-deletions` only if it **deleted** records: each applies to every account, so it also undoes what people did themselves since the backup.
+4. If it lists accounts with nothing left, look for each one in Clerk. Put the ids of any that are gone in a file, and run step 3 again with `--skip-owners <file>` and a new `--out`.
+5. Check `restored.zip` in a local Convex server, with steps 2 and 3 of "Recover some records".
+6. Import it, read the plan it prints before you confirm, and resume production:
+
+   ```sh
+   pnpm exec convex import --deployment sensible-reindeer-16 --replace-all <folder>/restored.zip
+   ```
+
+7. Open the app and check that it syncs. To go back, pause again and import `current.zip`.
+8. Delete the folder. It holds users' workouts.
+
+A row that vanished goes back as it was in the backup. A phone with a newer copy keeps it, and the next edit there updates the server.
 
 #### Production smoke
 

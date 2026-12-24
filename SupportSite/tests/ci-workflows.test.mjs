@@ -520,6 +520,18 @@ test("the Convex backup never publishes the export and only follows production",
   assert.deepEqual(tracker.permissions, { issues: "write" });
 });
 
+test("a night without a Convex backup reuses the backup's own tracking issue", async () => {
+  const backup = await readWorkflow("convex-backup.yml");
+  const check = await readWorkflow("convex-backup-check.yml");
+  const job = check.jobs["check-backup-age"];
+
+  // The same title is what lets the next good backup close the issue.
+  assert.equal(job.env.ISSUE_TITLE, backup.jobs["track-backup-result"].env.ISSUE_TITLE);
+  assert.deepEqual(check.permissions, { actions: "read", issues: "write" });
+  assert.equal(job.environment, undefined);
+  assert.equal(job.if, "${{ github.ref == 'refs/heads/main' }}");
+});
+
 test("failed UI test names fall back to the log when the result bundle is unreadable", async () => {
   const directory = await mkdtemp(join(tmpdir(), "failed-tests-"));
   try {
