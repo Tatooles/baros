@@ -51,6 +51,10 @@ requests, which preserves their required-check results without reserving a
 macOS runner. Changes to `convex/auth.config.ts` are app-relevant because the
 Swift unit suite validates that file's Clerk audience and OIDC contract.
 
+A push to `main` also skips them when its merged pull request passed all three
+on exactly the same files, which is the case whenever the branch was up to date.
+If another change landed first, or the lookup fails, the push runs them.
+
 The UI smoke job intentionally selects only the four tests below instead of making the full `BarosUITests` target part of the required PR gate. Each selected test uses the UI suite's deterministic reset and in-memory launch helper. If an app job fails, first inspect the GitHub Actions log. A failed iOS job also uploads its `.xcresult` bundle and test log for local Xcode inspection; a failed `baros-core-tests` job uploads its `swift test` log.
 
 Run the exact UI smoke shard locally with:

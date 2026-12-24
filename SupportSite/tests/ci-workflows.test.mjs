@@ -185,7 +185,10 @@ test("app classification is always reported and preserves its decision polarity"
 
   assert.equal(workflow.on.pull_request, null);
   assert.deepEqual(workflow.on.push.branches, ["main"]);
-  assert.equal(appChanges.outputs.changed, "${{ steps.detect.outputs.changed }}");
+  assert.equal(
+    appChanges.outputs.changed,
+    "${{ steps.tested.outputs.already == 'true' && 'false' || steps.detect.outputs.changed }}",
+  );
   const { uses: checkoutUses, ...checkoutRest } = checkout;
   assertPinnedAction(checkoutUses, "actions/checkout");
   assert.deepEqual(checkoutRest, {
@@ -201,6 +204,90 @@ test("app classification is always reported and preserves its decision polarity"
     classifier.run,
     /; then\n\s+echo "changed=false" >> "\$\{GITHUB_OUTPUT\}"\n\s*else\n\s+echo "changed=true" >> "\$\{GITHUB_OUTPUT\}"\n\s*fi\n?$/,
   );
+});
+
+test("a push to main skips the app jobs only when its pull request passed on the same files", async () => {
+  const workflow = await readWorkflow("app-ci.yml");
+  const step = workflow.jobs["app-changes"].steps.find(({ id }) => id === "tested");
+  const required = ["baros-core-tests", "ios-unit-tests", "ios-ui-smoke"];
+  const directory = await mkdtemp(join(tmpdir(), "tested-tree-"));
+  const git = (...args) => {
+    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+
+  assert.equal(step.if, "github.event_name == 'push' && steps.detect.outputs.changed == 'true'");
+
+  try {
+    git("init", "--quiet");
+    git("remote", "add", "origin", directory);
+    const commit = async (contents) => {
+      await writeFile(join(directory, "file"), contents);
+      git("add", "file");
+      git("commit", "--quiet", "--allow-empty", "-m", contents);
+      return git("rev-parse", "HEAD");
+    };
+    const pullSha = await commit("tested");
+    git("update-ref", "refs/pull/7/head", pullSha);
+    const sameFiles = await commit("tested");
+    const otherFiles = await commit("something else landed first");
+
+    // The fake gh runs the step's own --jq filters over canned JSON, so the filters are tested too.
+    const bin = await mkdtemp(join(tmpdir(), "tested-tree-bin-"));
+    await writeFile(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        '[[ "$FAKE_GH_EXIT" == 0 ]] || exit "$FAKE_GH_EXIT"',
+        '[[ "$2" == */pulls ]] && json="$FAKE_PULLS" || json="$FAKE_CHECKS"',
+        `printf '%s' "$json" | jq -r "$4"`,
+        "",
+      ].join("\n"),
+    );
+    await chmod(join(bin, "gh"), 0o755);
+
+    const run = async ({ sha = sameFiles, mergeSha = sha, passing = required, app = "github-actions", ghExit = 0 }) => {
+      const output = join(bin, "output");
+      await writeFile(output, "");
+      const result = spawnSync("bash", ["-e", "-c", step.run], {
+        cwd: directory,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          GH_REPO: "owner/repo",
+          HEAD_SHA: sha,
+          FAKE_GH_EXIT: String(ghExit),
+          FAKE_PULLS: JSON.stringify([{ number: 7, merge_commit_sha: mergeSha, head: { sha: pullSha } }]),
+          FAKE_CHECKS: JSON.stringify({
+            check_runs: required.map((name) => ({
+              name,
+              app: { slug: app },
+              conclusion: passing.includes(name) ? "success" : "skipped",
+            })),
+          }),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(bin, "summary"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFile(output, "utf8");
+    };
+
+    assert.equal(await run({}), "already=true\n");
+    assert.equal(await run({ sha: otherFiles }), "", "main has files the pull request didn't test");
+    assert.equal(await run({ passing: required.slice(1) }), "", "a required check didn't pass");
+    assert.equal(await run({ app: "someone-else" }), "", "only GitHub Actions checks count");
+    assert.equal(await run({ mergeSha: "abc" }), "", "a direct push has no merged pull request");
+    assert.equal(await run({ ghExit: 1 }), "", "an API failure runs the tests");
+    await rm(bin, { recursive: true, force: true });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("push triggers and pull-request classification cover the same app paths", async () => {
