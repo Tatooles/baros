@@ -191,10 +191,10 @@ The `convex-backup` GitHub environment holds its settings and accepts only `main
 Use this for a lost note, set, or workout. A deleted workout needs no backup, so go straight to step 4. The other steps leave production alone until you know what to fix.
 
 1. Download the backup from R2 in the Cloudflare dashboard to a new folder outside the repo.
-2. Copy `package.json`, `pnpm-lock.yaml`, and `convex/` into that folder and run `pnpm install`. In a new terminal there, start a local Convex server. It runs only on your Mac and needs no login. The `unset` matters: a deploy key left in the terminal would send these commands to that deployment instead.
+2. Copy `package.json`, `pnpm-lock.yaml`, and `convex/` into that folder and run `pnpm install`. In a new terminal there, start a local Convex server. It runs only on your Mac and needs no login. The `unset` matters: a Convex setting left in the terminal, such as a deploy key, would send these commands and the backup to that deployment instead.
 
    ```sh
-   unset CONVEX_DEPLOY_KEY CONVEX_DEPLOYMENT CONVEX_SELF_HOSTED_URL CONVEX_SELF_HOSTED_ADMIN_KEY
+   unset CONVEX_DEPLOY_KEY $(env | grep -o '^CONVEX[^=]*')
    export CONVEX_AGENT_MODE=anonymous
    pnpm exec convex dev
    ```
@@ -208,29 +208,34 @@ Use this for a lost note, set, or workout. A deleted workout needs no backup, so
    ```
 
 4. Put the values back in production. Phones apply their own rules to what comes back, so the way depends on what was lost:
-   - **A deleted workout:** production keeps its content. Run `syncRepair:restoreWorkoutAsCopy` (`convex/syncRepair.ts`), which is a dry run by default. It makes a copy under new ids.
-   - **A record that still exists, with wrong values:** write a reviewed internal mutation that sets the old values. Give each row a `serverUpdatedAt` from `serverVersionAllocator`, or phones never download it. Set `updatedAt`, `syncOrder`, and a logged exercise's `layoutSyncOrder` to the current time in seconds, or a late upload can overwrite it.
-   - **Any other deleted record:** insert it under a new `clientId`, and point its children at that id. A phone that has the deletion deletes the old id again.
+   - **A deleted workout:** production keeps its content. This makes a copy under new ids:
+
+     ```sh
+     pnpm exec convex run --deployment sensible-reindeer-16 syncRepair:restoreWorkoutAsCopy '{"sessionRowId":"<_id>"}'
+     ```
+
+     It is a dry run until you add `"dryRun":false`. Read its counts first: it also brings back sets removed up to a day before the workout, unless you pass `childrenDeletedSince`.
+   - **A record that still exists, with wrong values:** write a reviewed internal mutation that sets the old values. Give each row a `serverUpdatedAt` from `serverVersionAllocator`, or phones never download it. Set `updatedAt`, `syncOrder`, and a logged exercise's `layoutSyncOrder` to the current time in seconds, or to `versionStepSeconds` above the highest of the row's current values if that is later. Otherwise a late upload can overwrite it.
+   - **Any other deleted record:** insert it, and everything deleted under it, with new `clientId`s, links that point to them, and new times as above. A phone that has the deletion deletes the old ids again.
 5. Delete the folder. It holds users' workouts.
 
 ##### Restore everything
 
-Only for production data that is lost or broken beyond repair. It replaces every table, so everything synced since the backup is gone from the server. The import alone doesn't repair phones, and the mutation that would (step 5) isn't written yet.
+Only for production data that is lost or broken beyond repair. **This has no tested procedure yet.** Importing a backup fixes the server, but phones that synced the damage keep it. Start with these two steps, which stop more damage and save what is there, then plan the rest:
 
-1. Pause production in the Convex dashboard (Settings → Pause Deployment). Phones can't sync and the hourly cleanup can't run until you resume it.
-2. Save the current data, even if it is broken, to a folder outside the repo. Don't use the workflow for this: it refuses an export with an empty table.
+1. Pause production in the Convex dashboard (Settings → Pause Deployment). Phones can't sync, and functions and hourly jobs don't run, until you resume it.
+2. Save the current data, even if it is broken, to a folder outside the repo. Don't use the workflow for this: it refuses an export with an empty workout table.
 
    ```sh
-   pnpm exec convex export --prod --include-file-storage --path <folder>/before-restore.zip
+   pnpm exec convex export --deployment sensible-reindeer-16 --include-file-storage --path <folder>/before-restore.zip
    ```
 
-3. Rehearse the restore with steps 1 to 3 above, and write and test the mutation for step 5 there.
-4. In a new terminal in the repo, not the rehearsal folder, run `pnpm exec convex import --prod --replace-all <backup>.zip`. Read the plan it prints, and check in the dashboard that `sensible-reindeer-16` has the restored data.
-5. Resume production, then right away:
-   - Run the mutation. It gives every restored row the new times described in step 4 above. Without it, phones that synced the damage keep it. Records whose deletion reached a phone need new ids.
-   - Delete the rows of every owner that Clerk no longer has. Accounts deleted since the backup come back with it.
+The plan has to cover all of these, and be rehearsed locally first:
 
-   Workouts logged since the backup may survive on phones, but phones don't upload them again by themselves, and a newer server copy replaces them.
+- `convex import --replace-all` replaces every table, so anything synced since the backup is gone from the server.
+- Every restored row needs new times, and records whose deletion reached a phone need new ids, as in step 4 above. Deploy the mutation that does it before you resume; deploys work while production is paused.
+- `accountDeletionMarkers` goes back in time too. Compare it with `before-restore.zip` and Clerk before you resume. Accounts deleted since the backup come back, and an old marker can delete an account whose owner cancelled the deletion.
+- Delete both copies of the data from your Mac afterward.
 
 #### Production smoke
 
