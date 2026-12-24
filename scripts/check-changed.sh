@@ -56,16 +56,70 @@ touches() {
 passed=()
 failed=()
 
+record() {
+  local name="$1" status="$2"
+  if [[ "$status" == 0 ]]; then passed+=("$name"); else failed+=("$name"); fi
+}
+
 run() {
-  local name="$1"
+  local name="$1" status=0
   shift
   echo
   echo "==> $name"
-  if "$@"; then
-    passed+=("$name")
-  else
-    failed+=("$name")
-  fi
+  "$@" || status=$?
+  record "$name" "$status"
+}
+
+# Checks that share no files run at the same time. Each writes to its own log, printed whole when
+# its turn comes, so the output reads as if they had run one after another.
+logs="$(mktemp -d)"
+job_names=()
+job_pids=()
+stop_jobs() {
+  local pid
+  for pid in ${job_pids[@]+"${job_pids[@]}"}; do
+    pkill -TERM -P "$pid" 2>/dev/null
+    kill "$pid" 2>/dev/null
+  done
+}
+trap 'rm -rf "$logs"' EXIT
+trap 'stop_jobs; exit 130' INT TERM
+
+start() {
+  local name="$1"
+  shift
+  "$@" >"$logs/${#job_names[@]}" 2>&1 &
+  job_names+=("$name")
+  job_pids+=("$!")
+}
+
+finish_started() {
+  local i status
+  for (( i = 0; i < ${#job_names[@]}; i++ )); do
+    status=0
+    wait "${job_pids[$i]}" || status=$?
+    echo
+    echo "==> ${job_names[$i]}"
+    cat "$logs/$i"
+    record "${job_names[$i]}" "$status"
+  done
+}
+
+core_build() {
+  swift build --package-path BarosCore --build-tests
+}
+
+# The sync simulations take half the suite's time, so they run beside the other tests, each in its
+# own process. --filter and --skip take the same pattern, so every test runs exactly once.
+core_tests() {
+  local simulations='BarosCoreTests\.SyncSimulationTests/' simulated=0 rest=0 pid
+  swift test --package-path BarosCore --skip-build --parallel --filter "$simulations" \
+    >"$logs/simulations" 2>&1 &
+  pid=$!
+  swift test --package-path BarosCore --skip-build --skip "$simulations" || rest=$?
+  wait "$pid" || simulated=$?
+  cat "$logs/simulations"
+  [[ "$rest" == 0 && "$simulated" == 0 ]]
 }
 
 convex_checks() {
@@ -73,14 +127,11 @@ convex_checks() {
 }
 
 support_site_checks() {
-  pnpm --dir SupportSite install --frozen-lockfile &&
-    pnpm --dir SupportSite run check &&
-    pnpm --dir SupportSite test
+  pnpm --dir SupportSite run check && pnpm --dir SupportSite test
 }
 
 workflow_contracts() {
-  pnpm --dir SupportSite install --frozen-lockfile &&
-    node --test SupportSite/tests/ci-workflows.test.mjs
+  node --test SupportSite/tests/ci-workflows.test.mjs
 }
 
 # arm64 only: ConvexMobile ships no x86_64 simulator slice (#384).
@@ -107,27 +158,43 @@ if touches '^scripts/|^\.github/workflows/pr-checks\.yml$'; then
   run "Script tests" node --test scripts/*.test.mjs
 fi
 
+# The next two checks both read SupportSite/node_modules, so install it before either starts.
+if touches "$support_paths" || touches "$workflow_paths"; then
+  run "SupportSite install" pnpm --dir SupportSite install --frozen-lockfile
+fi
+
 # CI runs the BarosCore tests for any app change, not only BarosCore/ ones.
 if touches "$app_paths"; then
-  run "BarosCore tests" swift test --package-path BarosCore
+  # A compile uses every core, so the two never overlap. The tests need only a few, so they run
+  # beside the app build.
+  run "BarosCore build" core_build
+  if [[ "${failed[*]-}" != *"BarosCore build"* ]]; then
+    start "BarosCore tests" core_tests
+  fi
   if [[ "$skip_build" == true ]]; then
     echo
     echo "==> App and test build skipped (--skip-build)"
   else
-    run "App and test build" app_build
+    start "App and test build" app_build
   fi
 fi
 
 if touches "$convex_paths"; then
-  run "Convex tests and typecheck" convex_checks
+  start "Convex tests and typecheck" convex_checks
 fi
 
 if touches "$support_paths"; then
-  run "SupportSite check and tests" support_site_checks
+  start "SupportSite check and tests" support_site_checks
 fi
 
 if touches "$workflow_paths"; then
-  run "Workflow contract tests" workflow_contracts
+  start "Workflow contract tests" workflow_contracts
+fi
+
+if (( ${#job_names[@]} > 0 )); then
+  echo
+  printf 'Running together: %s\n' "$(IFS=,; echo "${job_names[*]}" | sed 's/,/, /g')"
+  finish_started
 fi
 
 notes=()
