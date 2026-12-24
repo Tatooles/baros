@@ -44,7 +44,7 @@ jobs:
           node-version: 24
 
       - name: Install Node dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --prod --frozen-lockfile
 
       - name: Export production data
         env:
@@ -63,13 +63,13 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_ENDPOINT_URL: ${{ vars.R2_ENDPOINT_URL }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           AWS_REGION: auto
           BUCKET: baros-convex-backups
         run: |
-          # Without an endpoint the AWS CLI would send the backup to Amazon instead of R2.
-          if [[ -z "${AWS_ENDPOINT_URL}" ]]; then
-            echo "::error::Set the R2_ENDPOINT_URL variable in the convex-backup environment."
+          # The AWS CLI sends the backup wherever this points, and to Amazon when it is empty.
+          if [[ ! "${AWS_ENDPOINT_URL}" =~ ^https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com$ ]]; then
+            echo "::error::R2_ENDPOINT_URL in the convex-backup environment must be https://<account id>.r2.cloudflarestorage.com."
             exit 1
           fi
           object="s3://${BUCKET}/nightly/$(date -u +%Y-%m-%dT%H-%M-%SZ).zip"
@@ -97,8 +97,9 @@ jobs:
     steps:
       - name: Open, update, or close the tracking issue
         run: |
+          # Anyone can open an issue with this title, so match only the one this workflow opened.
           issue_number="$(
-            gh issue list --state open --search "\"${ISSUE_TITLE}\" in:title" \
+            gh issue list --state open --app github-actions --search "\"${ISSUE_TITLE}\" in:title" \
               --json number,title \
               --jq "map(select(.title == env.ISSUE_TITLE)) | first | .number // empty"
           )"
@@ -114,6 +115,6 @@ jobs:
           if [[ -n "${issue_number}" ]]; then
             gh issue comment "${issue_number}" --body "${body}"
           else
-            gh issue create --title "${ISSUE_TITLE}" \
+            gh issue create --title "${ISSUE_TITLE}" --assignee "${GITHUB_REPOSITORY_OWNER}" \
               --body "${body}"$'\n\nBackups older than 30 days are deleted, so fix this before the last good one expires. The `Convex Backup` workflow opened this issue and closes it after the next good backup.'
           fi
