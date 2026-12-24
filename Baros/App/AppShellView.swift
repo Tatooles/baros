@@ -544,3 +544,5 @@ private struct GlobalSyncFailureBanner: View {
         .accessibilityIdentifier("GlobalSyncFailureBanner")
     }
 }
+
+private func ciLabTouch() -> Int { 1 }

@@ -17,40 +17,46 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
         include:
-          - { v: smoke-boot-only, scheme: Baros, only: smoke, cache: "no" }
-          - { v: smoke-all, scheme: Baros, only: smoke, cache: "yes" }
-          - { v: unit-all, scheme: BarosUnitTests, only: unit, cache: "yes" }
+          - { v: noboot-cached, boot: "no", cache: "yes" }
+          - { v: lateboot-cached, boot: late, cache: "yes" }
+          - { v: earlyboot-cached, boot: early, cache: "yes" }
+          - { v: lateboot-uncached, boot: late, cache: "no" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Select Xcode 26.5
         run: sudo xcode-select -s /Applications/Xcode_26.5.app
-      - name: Boot simulator in background
+      - name: Find simulator
         run: |
           udid="$(xcrun simctl list devices available -j | jq -r '.devices | to_entries[] | select(.key | endswith("iOS-26-5")) | .value[] | select(.name == "iPhone 17") | .udid' | head -1)"
           echo "SIM_UDID=${udid}" >> "${GITHUB_ENV}"
-          nohup bash -c "date +%T; xcrun simctl bootstatus ${udid} -b; date +%T" > "${RUNNER_TEMP}/boot.log" 2>&1 &
+      - name: Early boot
+        if: matrix.boot == 'early'
+        run: nohup bash -c "date +%T; xcrun simctl bootstatus ${SIM_UDID} -b | tail -1; date +%T" > "${RUNNER_TEMP}/boot.log" 2>&1 &
       - name: Restore packages
         id: spm
         if: matrix.cache == 'yes'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/SourcePackages
           key: lab-spm-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Restore compile cache
         if: matrix.cache == 'yes'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/XcodeCAS
-          key: lab-cas-${{ matrix.v }}-${{ github.sha }}
-          restore-keys: lab-cas-${{ matrix.v }}-
+          key: lab-cas-smoke-all-${{ github.sha }}
+          restore-keys: lab-cas-smoke-all-
       - name: Resolve
         run: |
-          xcodebuild -resolvePackageDependencies -project Baros.xcodeproj -scheme ${{ matrix.scheme }} \
+          xcodebuild -resolvePackageDependencies -project Baros.xcodeproj -scheme Baros \
             -disableAutomaticPackageResolution -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
             -derivedDataPath "${RUNNER_TEMP}/DD"
+      - name: Late boot
+        if: matrix.boot == 'late'
+        run: nohup bash -c "date +%T; xcrun simctl bootstatus ${SIM_UDID} -b | tail -1; date +%T" > "${RUNNER_TEMP}/boot.log" 2>&1 &
       - name: Build
         run: |
           set -o pipefail
@@ -59,41 +65,22 @@ jobs:
             extra=(ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES
               COMPILATION_CACHE_CAS_PATH="${RUNNER_TEMP}/XcodeCAS" COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES)
           fi
-          xcodebuild build-for-testing -project Baros.xcodeproj -scheme ${{ matrix.scheme }} \
+          xcodebuild build-for-testing -project Baros.xcodeproj -scheme Baros \
             -destination "${IOS_TEST_DESTINATION}" -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
             -derivedDataPath "${RUNNER_TEMP}/DD" ${extra[@]+"${extra[@]}"} 2>&1 | tee "${RUNNER_TEMP}/build.log" | tail -5
           echo "hits $(grep -c 'cache hit' "${RUNNER_TEMP}/build.log" || true) misses $(grep -c 'cache miss' "${RUNNER_TEMP}/build.log" || true)"
           du -sh "${RUNNER_TEMP}/SourcePackages" "${RUNNER_TEMP}/XcodeCAS" 2>/dev/null || true
       - name: Wait for simulator
-        run: xcrun simctl bootstatus "${SIM_UDID}" -b | tail -2; cat "${RUNNER_TEMP}/boot.log"
+        run: xcrun simctl bootstatus "${SIM_UDID}" -b | tail -2; cat "${RUNNER_TEMP}/boot.log" || true
       - name: Test
         run: |
           set -o pipefail
           only=()
-          if [[ "${{ matrix.only }}" == smoke ]]; then
+          if [[ smoke == smoke ]]; then
             for t in testLogWorkoutSmoke testTabNavigationAndFinishSheetSmoke testSettingsEditRequestsSyncInUITestMode testDeleteLocalDataReturnsToSettingsAfterReset; do
               only+=("-only-testing:BarosUITests/BarosUITests/${t}"); done
           fi
-          xcodebuild test-without-building -project Baros.xcodeproj -scheme ${{ matrix.scheme }} \
+          xcodebuild test-without-building -project Baros.xcodeproj -scheme Baros \
             -destination "id=${SIM_UDID}" -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
             -derivedDataPath "${RUNNER_TEMP}/DD" ${only[@]+"${only[@]}"} -retry-tests-on-failure -test-iterations 2 \
             2>&1 | grep -E "Test Suite|Test Case|Executed|error|\*\*"
-  core:
-    name: core-${{ matrix.v }}
-    runs-on: macos-26
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        v: [serial, parallel]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo xcode-select -s /Applications/Xcode_26.5.app
-      - name: Build
-        run: time swift build --build-tests --package-path BarosCore 2>&1 | tail -2
-      - name: Test
-        run: |
-          set -o pipefail
-          sysctl -n hw.ncpu
-          time swift test --skip-build ${{ matrix.v == 'parallel' && '--parallel' || '' }} --package-path BarosCore 2>&1 | tail -4

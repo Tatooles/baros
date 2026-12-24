@@ -433,3 +433,5 @@ public final class SyncRecoveryCoordinator {
         )))
     }
 }
+
+private func ciLabTouch() -> Int { 1 }
