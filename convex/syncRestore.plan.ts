@@ -36,6 +36,8 @@ export type RestorePlan = {
   // Accounts with data in the backup and none now. Either the damage took it all, or the account
   // was deleted and its marker is gone too, so check them in Clerk.
   ownersWithNothingLeft: string[];
+  // Logged exercises that lost their link to a library exercise neither export has.
+  clearedExerciseLinks: number;
 };
 
 // Parents come before their children, and exercises before what refers to them.
@@ -234,6 +236,19 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
     });
   });
 
+  // A library exercise added since the backup that vanished can't be put back. A new phone can't
+  // download history that links to it, so the link goes and the saved name stays. The version
+  // doesn't change, so phones that still have the exercise keep their link.
+  const library = new Set(tables.exercises.map((row) => key("exercises", row.ownerTokenIdentifier, row.clientId)));
+  let clearedExerciseLinks = 0;
+  tables.loggedExercises = tables.loggedExercises.map((row) => {
+    const owner = row.ownerTokenIdentifier;
+    if (row.deletedAt !== null || row.exerciseClientId === null || skipped.has(owner)) return row;
+    if (library.has(key("exercises", owner, row.exerciseClientId))) return row;
+    clearedExerciseLinks += 1;
+    return { ...row, exerciseClientId: null };
+  });
+
   const loggedRepairs = new Set(current.syncRepairLog.map((row) => row._id));
   tables.syncRepairLog = [
     ...current.syncRepairLog,
@@ -245,6 +260,7 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
     tables,
     found,
     ownersWithNothingLeft: [...ownersBefore].filter((owner) => !skipped.has(owner) && !ownersNow.has(owner)),
+    clearedExerciseLinks,
   };
 }
 

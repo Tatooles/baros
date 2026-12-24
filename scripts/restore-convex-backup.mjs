@@ -76,6 +76,9 @@ try {
   console.log("Vanished rows: put back.");
   console.log(`Changed rows: ${args["undo-changes"] ? "rolled back" : "left as they are now (--undo-changes rolls them back)"}.`);
   console.log(`Deleted rows: ${args["undo-deletions"] ? "brought back" : "left deleted (--undo-deletions brings them back)"}.`);
+  if (plan.clearedExerciseLinks > 0) {
+    console.log(`Logged exercises whose library exercise is in neither file, kept by name only: ${plan.clearedExerciseLinks}.`);
+  }
   if (plan.ownersWithNothingLeft.length > 0) {
     writeFileSync(`${out}.owners.txt`, `${plan.ownersWithNothingLeft.join("\n")}\n`, { mode: 0o600 });
     console.log(`\nAccounts with data in the backup and none now, put back: ${plan.ownersWithNothingLeft.length}.`);
