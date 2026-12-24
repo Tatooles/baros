@@ -93,7 +93,7 @@ final class CompletedWorkoutConcurrentEditTests: XCTestCase {
             let fixture = makeWorkout(context: context)
             try context.save()
             var draft = CompletedWorkoutEditDraft(session: fixture.session)
-            draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 1, weight: 50, reps: 10))
+            draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(weight: 50, reps: 10))
             conflict.edit(&draft)
             conflict.updateSaved(fixture)
             fixture.session.updatedAt = remoteTime
@@ -197,7 +197,7 @@ final class CompletedWorkoutConcurrentEditTests: XCTestCase {
         draft.notes = "Local note must remain unapplied"
         draft.exercises[0].notes = "Local exercise note must remain unapplied"
         draft.exercises[0].sets[0].isCompleted = false
-        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 1, weight: 50, reps: 10))
+        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(weight: 50, reps: 10))
 
         fixture.set.completedAt = remoteTime
         fixture.set.updatedAt = remoteTime
@@ -254,7 +254,7 @@ final class CompletedWorkoutConcurrentEditTests: XCTestCase {
         draft.notes = "Local note must remain unapplied"
         draft.exercises[0].notes = "Local exercise note must remain unapplied"
         draft.exercises[0].sets[0].isRemoved = true
-        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 1, weight: 50, reps: 10))
+        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(weight: 50, reps: 10))
 
         fixture.set.completedAt = remoteTime
         fixture.set.updatedAt = remoteTime
