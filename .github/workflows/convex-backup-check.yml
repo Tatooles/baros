@@ -1,0 +1,50 @@
+name: Convex Backup Check
+
+# Convex Backup reports its own failures, but not a night when GitHub never started it. This looks
+# for a good backup from the last day, and opens the same issue when there is none. The next good
+# backup closes it.
+on:
+  schedule:
+    # Long after the 2:41 AM backup: GitHub can start scheduled runs seven hours late.
+    - cron: "11 20 * * *"
+      timezone: "America/Chicago"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  issues: write
+
+jobs:
+  check-backup-age:
+    name: check-backup-age
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_TITLE: Nightly Convex backup is failing
+
+    steps:
+      - name: Look for a backup from the last day
+        run: |
+          recent="$(
+            gh run list --workflow convex-backup.yml --branch main --status success --limit 1 \
+              --json createdAt --jq 'map(select((.createdAt | fromdate) > (now - 24 * 60 * 60))) | length'
+          )"
+          if [[ "${recent}" == "1" ]]; then
+            echo "Production was backed up in the last day."
+            exit 0
+          fi
+
+          # Anyone can open an issue with this title, so match only one a workflow opened.
+          open_issues="$(
+            gh issue list --state open --app github-actions --search "\"${ISSUE_TITLE}\" in:title" \
+              --json title --jq "map(select(.title == env.ISSUE_TITLE)) | length"
+          )"
+          if [[ "${open_issues}" == "0" ]]; then
+            gh issue create --title "${ISSUE_TITLE}" --assignee "${GITHUB_REPOSITORY_OWNER}" \
+              --body "Production has had no good Convex backup in the last day. If the \`Convex Backup\` workflow has no failed run, GitHub didn't start it: check that it is still enabled, then run \`gh workflow run convex-backup.yml --ref main\`. The next good backup closes this issue."
+          fi
+          echo "::error::Production has had no good Convex backup in the last day."
+          exit 1
