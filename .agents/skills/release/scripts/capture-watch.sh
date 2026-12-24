@@ -17,7 +17,7 @@ xcrun simctl list devices booted -j | node -e '
   }
 ' "$udid"
 
-xcodebuild build -project "$root/Baros.xcodeproj" -scheme BarosWatch -configuration Debug \
+"$root/scripts/build-slot.py" xcodebuild build -project "$root/Baros.xcodeproj" -scheme BarosWatch -configuration Debug \
   -destination 'generic/platform=watchOS Simulator' -derivedDataPath "$derived" \
   ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES -quiet
 xcrun simctl install "$udid" "$derived/Build/Products/Debug-watchsimulator/BarosWatch.app"
