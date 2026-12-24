@@ -92,7 +92,7 @@ app_build() {
     -derivedDataPath "${DERIVED_DATA:-.build/check-changed-DerivedData}" \
     -disableAutomaticPackageResolution \
     -quiet \
-    ARCHS=arm64
+    ARCHS=arm64 $(scripts/compile-cache.py)
 }
 
 # Keep these in step with the path filters in .github/workflows; ci-workflows.test.mjs checks them.
