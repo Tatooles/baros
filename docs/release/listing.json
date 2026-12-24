@@ -3,6 +3,7 @@
   "promotionalText": "New in Baros 1.6 — save workouts to Apple Health and see your heart rate, workout time, and rest countdown on Apple Watch.",
   "keywords": "lifting,gym,strength,exercise,sets,reps,weight,training,bodybuilding,barbell,dumbbell,RPE,logging",
   "siteVideo": { "file": "baros-set.mp4", "poster": "baros-set.jpg" },
+  "siteWatch": "baros-watch.png",
   "shots": [
     {
       "id": "home-year",

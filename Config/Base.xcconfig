@@ -2,7 +2,7 @@
 // Target files in this folder override them; Base.Debug and Base.Release add per-configuration values.
 
 // Release version. The release skill's bump-version.sh edits MARKETING_VERSION here.
-MARKETING_VERSION = 1.6
+MARKETING_VERSION = 1.7
 // Xcode Cloud overrides CFBundleVersion for archive uploads.
 CURRENT_PROJECT_VERSION = 1
 
