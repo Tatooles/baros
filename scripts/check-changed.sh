@@ -85,14 +85,12 @@ workflow_contracts() {
 
 # arm64 only: ConvexMobile ships no x86_64 simulator slice (#384).
 app_build() {
-  local packages
-  packages="$(scripts/shared-packages.py)" || return 1
   xcodebuild build-for-testing \
     -project Baros.xcodeproj \
     -scheme Baros \
     -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "${DERIVED_DATA:-.build/check-changed-DerivedData}" \
-    -clonedSourcePackagesDirPath "$packages" \
+    -clonedSourcePackagesDirPath "$(scripts/shared-packages.py || echo /dev/null)" \
     -disableAutomaticPackageResolution \
     -quiet \
     ARCHS=arm64
