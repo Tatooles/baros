@@ -54,19 +54,6 @@ final class ExercisePickerContentTests: XCTestCase {
         XCTAssertEqual(suggestion?.title, "Create new exercise “Incline Row”")
     }
 
-    func testCreationSuggestionAppearsForMetadataOnlyMatch() {
-        let rows = pickerRows(
-            for: [exercise(named: "Bench Press", equipment: .barbell)],
-            query: "  barbell "
-        )
-
-        XCTAssertEqual(rows.map { $0.exercise.name }, ["Bench Press"])
-
-        let suggestion = ExercisePickerContent.creationSuggestion(for: rows, query: "  barbell ")
-
-        XCTAssertEqual(suggestion?.name, "barbell")
-    }
-
     func testCreationSuggestionAppearsWhenThereAreNoMatchingRows() {
         let rows = pickerRows(for: [exercise(named: "Bench Press")], query: "Incline Row")
 

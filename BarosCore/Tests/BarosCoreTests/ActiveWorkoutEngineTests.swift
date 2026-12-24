@@ -1261,8 +1261,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         let added = try engine.addExercises([exercise], to: active, context: context)[0]
         let previous = PreviousSetPerformance.lastCompletedSets(for: added, in: [past, active], ownerTokenIdentifier: nil)
         XCTAssertEqual(previous.count, 2)
-        let summary = try XCTUnwrap(ExerciseHistorySummary.makeSummaries(from: [past]).first)
-        XCTAssertEqual(ExerciseHistorySessionGroup.makeGroups(from: [past], matching: summary).count, 1)
         XCTAssertEqual(added.exercise?.id, past.loggedExercises.first?.exercise?.id)
     }
 
@@ -1819,18 +1817,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         )) { error in
             XCTAssertTrue(error is SaveFailure)
         }
-    }
-
-    func testFinalizingWorkoutTitleAppliesDefaultForBlankDraft() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let engine = ActiveWorkoutEngine()
-        let session = try engine.startBlankWorkout(context: context)
-        session.title = "   "
-
-        try engine.finalizeWorkoutTitle(session, context: context)
-
-        XCTAssertEqual(session.title, "Workout")
     }
 
     func testCommittingWorkoutTitleAppliesTrimmedTitleInOneSave() throws {

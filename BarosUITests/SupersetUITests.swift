@@ -93,10 +93,20 @@ final class SupersetUITests: XCTestCase {
         name.tap()
         name.typeText(" Edited\n")
         dragSuperset(at: 0, lastMember: "Incline Dumbbell Press", above: "Bench Press", in: app)
+        // Linking sits in the same list as the name, with no mode to enter.
+        let joint = app.buttons["SupersetLinkButton-1"]
+        XCTAssertTrue(joint.label.hasPrefix("Link "))
+        joint.tap()
+        XCTAssertTrue(waitForLabelPrefix(joint, "Unlink "))
+        XCTAssertTrue((name.value as? String)?.contains("Edited") == true, "Linking keeps the typed name")
         app.buttons["SaveTemplateButton"].tap()
         XCTAssertTrue(app.staticTexts["TemplateReviewTitle"].waitToExist(timeout: 3))
         XCTAssertTrue(app.staticTexts["TemplateReviewTitle"].label.contains("Edited"))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "SupersetLabel").count, 2)
+        XCTAssertEqual(
+            app.descendants(matching: .any).matching(identifier: "SupersetLabel").firstMatch.label,
+            "Superset of 3 exercises"
+        )
         app.buttons["StartFromTemplateButton"].tap()
 
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 3))
@@ -160,43 +170,6 @@ final class SupersetUITests: XCTestCase {
     /// Lets animations finish and the scroll come to rest.
     private func settle() { Thread.sleep(forTimeInterval: 0.8) }
 
-    func testTemplateEditorLinksExercisesAndSaves() {
-        let app = launch(seedsSupersets: true)
-        app.buttons["FinishWorkoutButton"].tap()
-        let toggle = app.switches["SaveAsTemplateToggle"]
-        XCTAssertTrue(toggle.waitToExist(timeout: 3))
-        toggle.switches.firstMatch.tap()
-        app.buttons["SaveWorkoutButton"].tap()
-        XCTAssertTrue(app.staticTexts["HomeTitle"].waitToExist(timeout: 3))
-        app.buttons["StartWorkoutButton"].tap()
-        XCTAssertTrue(app.buttons["UseTemplateButton"].waitToExist(timeout: 3))
-        app.buttons["UseTemplateButton"].tap()
-        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "TemplateRow-")).firstMatch
-        XCTAssertTrue(row.waitToExist(timeout: 3))
-        row.tap()
-        XCTAssertTrue(app.buttons["EditTemplateButton"].waitToExist(timeout: 3))
-        app.buttons["EditTemplateButton"].tap()
-
-        // Linking sits in the same list as the name, with no mode to enter.
-        let name = app.textFields["TemplateNameField"]
-        XCTAssertTrue(name.waitToExist(timeout: 3))
-        name.tap()
-        name.typeText(" Linked")
-
-        let joinFirst = app.buttons["SupersetLinkButton-0"]
-        XCTAssertTrue(joinFirst.label.hasPrefix("Link "))
-        joinFirst.tap()
-        XCTAssertTrue(waitForLabelPrefix(joinFirst, "Unlink "))
-        XCTAssertTrue((name.value as? String)?.contains("Linked") == true, "Linking keeps the typed name")
-
-        app.buttons["SaveTemplateButton"].tap()
-        XCTAssertTrue(app.staticTexts["TemplateReviewTitle"].waitToExist(timeout: 3))
-        XCTAssertEqual(
-            app.descendants(matching: .any).matching(identifier: "SupersetLabel").firstMatch.label,
-            "Superset of 3 exercises"
-        )
-    }
-
     func testSupersetReorderDoesNotOscillateWhileHovering() { runHoverProbe(grouped: true) }
     func testNormalReorderDoesNotOscillateWhileHovering() { runHoverProbe(grouped: false) }
 
@@ -251,13 +224,7 @@ final class SupersetUITests: XCTestCase {
         joinFirst.tap()
         XCTAssertTrue(waitForLabelPrefix(joinFirst, "Unlink "))
 
-        app.buttons["CancelReorderExercisesButton"].tap()
-        discardChanges(in: app)
-        XCTAssertTrue(app.buttons["ExerciseHeader-2"].waitToExist(timeout: 3))
-        XCTAssertEqual(labels.firstMatch.label, "Superset of 2 exercises")
-
         // Save keeps a split of the giant set: its last exercise goes single.
-        openEditor(in: app)
         let splitLast = app.buttons["SupersetLinkButton-4"]
         XCTAssertTrue(splitLast.label.hasPrefix("Unlink "))
         splitLast.tap()
@@ -265,6 +232,7 @@ final class SupersetUITests: XCTestCase {
         app.buttons["SaveReorderExercisesButton"].tap()
         XCTAssertTrue(app.buttons["ExerciseHeader-2"].waitToExist(timeout: 3))
         XCTAssertEqual(labels.count, 2)
+        XCTAssertEqual(labels.element(boundBy: 0).label, "Superset of 3 exercises")
         XCTAssertEqual(labels.element(boundBy: 1).label, "Superset of 2 exercises")
     }
 

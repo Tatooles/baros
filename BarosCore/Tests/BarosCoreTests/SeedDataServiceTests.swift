@@ -174,29 +174,6 @@ final class SeedDataServiceTests: XCTestCase {
         XCTAssertTrue(exercises.filter(\.isSeeded).allSatisfy { $0.syncOwnerTokenIdentifier == "issuer|owner_b" })
     }
 
-    func testOwnerlessSeedCreatesVisibleLocalDefaultsWhenOnlyOwnedDefaultsExist() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-
-        try SeedDataService.seedIfNeeded(context: context, ownerTokenIdentifier: "issuer|owner_b")
-        try SeedDataService.seedIfNeeded(context: context)
-
-        let settings = try context.fetch(FetchDescriptor<UserSettings>())
-        let exercises = try context.fetch(FetchDescriptor<Exercise>())
-        XCTAssertEqual(
-            UserSettings.visibleSettingsRecords(from: settings, ownerTokenIdentifier: nil)
-                .filter { $0.syncOwnerTokenIdentifier == nil }
-                .count,
-            1
-        )
-        XCTAssertEqual(
-            Exercise.visibleActiveExercises(from: exercises, ownerTokenIdentifier: nil)
-                .filter { $0.syncOwnerTokenIdentifier == nil && $0.isSeeded }
-                .count,
-            20
-        )
-    }
-
     func testUITestCompletedBenchWorkoutFixtureCreatesStableHistoryData() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext

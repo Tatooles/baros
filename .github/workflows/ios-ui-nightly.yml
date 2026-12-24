@@ -129,6 +129,7 @@ jobs:
             -derivedDataPath "${RUNNER_TEMP}/BarosUIFullDerivedData" \
             -retry-tests-on-failure \
             -test-iterations 2 \
+            ARCHS=arm64 \
             -resultBundlePath "${RUNNER_TEMP}/BarosUIFull.xcresult" \
             2>&1 | tee "${RUNNER_TEMP}/BarosUIFull.log"
 
