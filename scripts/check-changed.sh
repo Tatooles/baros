@@ -90,6 +90,7 @@ app_build() {
     -scheme Baros \
     -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "${DERIVED_DATA:-.build/check-changed-DerivedData}" \
+    -clonedSourcePackagesDirPath "$(scripts/shared-packages.py || echo /dev/null)" \
     -disableAutomaticPackageResolution \
     -quiet \
     ARCHS=arm64

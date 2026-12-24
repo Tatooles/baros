@@ -22,6 +22,7 @@ Changes in these areas carry extra implementation and verification requirements:
 - `Baros.xcodeproj` is the source of truth; nothing generates it. Each target's folder is synchronized, so adding, moving, or deleting a file needs no project edit. The exception is a file another target also builds, such as those in `Baros/Shared/LiveActivity` and `Baros/Shared/WatchLink`: the `Baros` folder's exception set for that target lists each one, so add a new shared file there (in Xcode, tick the target under Target Membership). Any other file in a synced folder, such as a README, is copied into the bundle unless the exception set excludes it, as it does `Info.plist` and the entitlements.
 - Build settings live in `Config/*.xcconfig`: `Base` for the project, one file per target, and `.Debug`/`.Release` files for per-configuration values. Keep the pbxproj's `buildSettings` empty.
 - Run Script phases call scripts in `scripts/xcode/`; edit the script, not the phase.
+- In an `xcodebuild` command you write yourself, pass `-clonedSourcePackagesDirPath "$(scripts/shared-packages.py)"` with `-disableAutomaticPackageResolution`. It reuses one package folder for every worktree with the same `Package.resolved`; without it, each new DerivedData unpacks its own 4 GB copy. Leave both out when you change package versions.
 - Structural changes (targets, packages, build phases) are rare. Prefer making them in Xcode. Keep any hand edit to the pbxproj minimal, and verify it by building every shared scheme.
 
 ## Testing
