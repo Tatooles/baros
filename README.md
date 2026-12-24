@@ -214,9 +214,9 @@ Use this for a lost note, set, or workout. A deleted workout needs no backup, so
      pnpm exec convex run --deployment sensible-reindeer-16 syncRepair:restoreWorkoutAsCopy '{"sessionRowId":"<_id>"}'
      ```
 
-     It is a dry run until you add `"dryRun":false`. Read its counts first: it also brings back sets removed up to a day before the workout, unless you pass `childrenDeletedSince`.
-   - **A record that still exists, with wrong values:** write a reviewed internal mutation that sets the old values. Give each row a `serverUpdatedAt` from `serverVersionAllocator`, or phones never download it. Set `updatedAt`, `syncOrder`, and a logged exercise's `layoutSyncOrder` to the current time in seconds, or to `versionStepSeconds` above the highest of the row's current values if that is later. Otherwise a late upload can overwrite it.
-   - **Any other deleted record:** insert it, and everything deleted under it, with new `clientId`s, links that point to them, and new times as above. A phone that has the deletion deletes the old ids again.
+     It is a dry run until you add `"dryRun":false`. Read its counts first: it also brings back sets removed up to a day before the workout was deleted, unless you pass `childrenDeletedSince`.
+   - **A record that still exists, with wrong values:** write a reviewed internal mutation that sets the old values. Give each row a `serverUpdatedAt` from `serverVersionAllocator`, or phones never download it. Set `updatedAt`, `syncOrder`, and a logged exercise's `layoutSyncOrder` to the current time in seconds, or to `versionStepSeconds` above the highest of the row's current values if that is later. Otherwise a late upload can overwrite it. Check the values again after the person's phones sync: an older build with a fast clock can still win.
+   - **Any other deleted record:** insert it, and only the children lost with it, with new `clientId`s, links that point to them, and new times as above. A phone that has the deletion deletes the old ids again.
 5. Delete the folder. It holds users' workouts.
 
 ##### Restore everything
@@ -233,7 +233,7 @@ Only for production data that is lost or broken beyond repair. **This has no tes
 The plan has to cover all of these, and be rehearsed locally first:
 
 - `convex import --replace-all` replaces every table, so anything synced since the backup is gone from the server.
-- Every restored row needs new times, and records whose deletion reached a phone need new ids, as in step 4 above. Deploy the mutation that does it before you resume; deploys work while production is paused.
+- Every restored row needs new times, and records whose deletion reached a phone need new ids, as in step 4 above. Deploy the mutation that does it before you resume; deploys work while production is paused. It can run only after you resume, so plan for phones syncing first.
 - `accountDeletionMarkers` goes back in time too. Compare it with `before-restore.zip` and Clerk before you resume. Accounts deleted since the backup come back, and an old marker can delete an account whose owner cancelled the deletion.
 - Delete both copies of the data from your Mac afterward.
 
