@@ -127,79 +127,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  ios-unit-tests:
-    name: ios-unit-tests
+  # Builds the app once and runs both iOS test targets on one booted simulator. The two required
+  # checks below, ios-unit-tests and ios-ui-smoke, each report their own part of this job.
+  ios-tests:
+    name: ios-tests
     needs: app-changes
     if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
     runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26' || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    env:
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=26.5
-
-    steps:
-      - name: Require successful app change classification
-        if: needs.app-changes.result != 'success'
-        run: exit 1
-
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Select Xcode 26.5
-        run: sudo xcode-select -s /Applications/Xcode_26.5.app
-
-      - name: Show Xcode and simulator environment
-        run: |
-          xcodebuild -version
-          xcrun simctl list devices available | grep -E "iPhone 17" || true
-
-      - name: Resolve Swift packages
-        run: |
-          for attempt in 1 2 3; do
-            if xcodebuild -resolvePackageDependencies \
-              -project Baros.xcodeproj \
-              -scheme BarosUnitTests \
-              -disableAutomaticPackageResolution \
-              -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData"; then
-              exit 0
-            fi
-            echo "Package resolution attempt ${attempt} failed."
-            sleep 20
-          done
-          exit 1
-
-      - name: Run Baros unit tests
-        run: |
-          set -o pipefail
-          xcodebuild test \
-            -project Baros.xcodeproj \
-            -scheme BarosUnitTests \
-            -destination "${IOS_TEST_DESTINATION}" \
-            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
-            -retry-tests-on-failure \
-            -test-iterations 2 \
-            -resultBundlePath "${RUNNER_TEMP}/BarosTests.xcresult" \
-            2>&1 | tee "${RUNNER_TEMP}/BarosTests.log"
-
-      - name: Report unit tests that only passed on retry
-        run: python3 ci_scripts/report_retried_tests.py "${RUNNER_TEMP}/BarosTests.xcresult"
-
-      - name: Upload iOS failure diagnostics
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: BarosTests-xcresult
-          path: |
-            ${{ runner.temp }}/BarosTests.xcresult
-            ${{ runner.temp }}/BarosTests.log
-          if-no-files-found: warn
-          retention-days: 14
-
-  ios-ui-smoke:
-    name: ios-ui-smoke
-    needs: app-changes
-    if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
-    runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26' || 'ubuntu-latest' }}
-    timeout-minutes: 35
+    timeout-minutes: 45
+    outputs:
+      unit-tests: ${{ steps.unit.outputs.result }}
+      ui-smoke: ${{ steps.smoke-count.outputs.result }}
     env:
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=26.5
 
@@ -226,7 +164,7 @@ jobs:
               -project Baros.xcodeproj \
               -scheme Baros \
               -disableAutomaticPackageResolution \
-              -derivedDataPath "${RUNNER_TEMP}/BarosUISmokeDerivedData"; then
+              -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData"; then
               exit 0
             fi
             echo "Package resolution attempt ${attempt} failed."
@@ -234,11 +172,45 @@ jobs:
           done
           exit 1
 
+      - name: Build the app and both test targets
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Baros.xcodeproj \
+            -scheme Baros \
+            -destination "${IOS_TEST_DESTINATION}" \
+            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
+            2>&1 | tee "${RUNNER_TEMP}/BarosBuild.log"
+
+      - name: Run Baros unit tests
+        id: unit
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Baros.xcodeproj \
+            -scheme Baros \
+            -destination "${IOS_TEST_DESTINATION}" \
+            -only-testing:BarosTests \
+            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
+            -resultBundlePath "${RUNNER_TEMP}/BarosTests.xcresult" \
+            2>&1 | tee "${RUNNER_TEMP}/BarosTests.log"
+          echo "result=passed" >> "${GITHUB_OUTPUT}"
+
+      - name: Report unit tests that only passed on retry
+        run: python3 ci_scripts/report_retried_tests.py "${RUNNER_TEMP}/BarosTests.xcresult"
+
+      # Runs after a unit test failure too, so one run reports both checks.
       - name: Run Baros UI smoke tests
+        id: smoke
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 25
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project Baros.xcodeproj \
             -scheme Baros \
             -destination "${IOS_TEST_DESTINATION}" \
@@ -246,16 +218,19 @@ jobs:
             -only-testing:BarosUITests/BarosUITests/testTabNavigationAndFinishSheetSmoke \
             -only-testing:BarosUITests/BarosUITests/testSettingsEditRequestsSyncInUITestMode \
             -only-testing:BarosUITests/BarosUITests/testDeleteLocalDataReturnsToSettingsAfterReset \
-            -derivedDataPath "${RUNNER_TEMP}/BarosUISmokeDerivedData" \
+            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
             -retry-tests-on-failure \
             -test-iterations 2 \
             -resultBundlePath "${RUNNER_TEMP}/BarosUISmoke.xcresult" \
             2>&1 | tee "${RUNNER_TEMP}/BarosUISmoke.log"
 
       - name: Report UI smoke tests that only passed on retry
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
         run: python3 ci_scripts/report_retried_tests.py "${RUNNER_TEMP}/BarosUISmoke.xcresult"
 
       - name: Verify UI smoke test count
+        id: smoke-count
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
         env:
           EXPECTED_UI_SMOKE_TEST_COUNT: 4
         run: |
@@ -271,14 +246,48 @@ jobs:
             echo "Expected ${EXPECTED_UI_SMOKE_TEST_COUNT} UI smoke tests, but executed ${executed_test_count}."
             exit 1
           fi
+          echo "result=passed" >> "${GITHUB_OUTPUT}"
 
-      - name: Upload UI smoke failure diagnostics
+      - name: Upload iOS failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: BarosUISmoke-xcresult
+          name: BarosIOS-xcresult
           path: |
+            ${{ runner.temp }}/BarosBuild.log
+            ${{ runner.temp }}/BarosTests.xcresult
+            ${{ runner.temp }}/BarosTests.log
             ${{ runner.temp }}/BarosUISmoke.xcresult
             ${{ runner.temp }}/BarosUISmoke.log
           if-no-files-found: warn
           retention-days: 14
+
+  ios-unit-tests:
+    name: ios-unit-tests
+    needs: [app-changes, ios-tests]
+    if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require passing unit tests
+        env:
+          RESULT: ${{ needs.ios-tests.outputs.unit-tests }}
+        run: |
+          echo "ios-tests reported: ${RESULT:-no passing result}"
+          [[ "${RESULT}" == "passed" ]]
+
+  ios-ui-smoke:
+    name: ios-ui-smoke
+    needs: [app-changes, ios-tests]
+    if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require passing UI smoke tests
+        env:
+          RESULT: ${{ needs.ios-tests.outputs.ui-smoke }}
+        run: |
+          echo "ios-tests reported: ${RESULT:-no passing result}"
+          [[ "${RESULT}" == "passed" ]]
