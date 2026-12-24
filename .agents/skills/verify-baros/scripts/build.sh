@@ -8,6 +8,10 @@
 set -euo pipefail
 dd="${1:?usage: build.sh <derived-data-dir>}"
 here="$(cd "$(dirname "$0")" && pwd)"
+# Take a build slot first, so the source stamps below cover only this build and not the wait.
+if [ -z "${BAROS_BUILD_SLOT_HELD:-}" ]; then
+  exec "$here/../../../../scripts/build-slot.py" "$here/build.sh" "$dd"
+fi
 mkdir -p "$dd"
 dd="$(cd "$dd" && pwd)"
 repo="$(git -C "$here" rev-parse --show-toplevel)"
