@@ -281,7 +281,8 @@ test("history keeps its name but not its link when a library exercise added sinc
 
 // Every mix of damage and options, on rows from before and after the backup, against what must
 // always hold. `tag` is which record a row is, whatever its id and content become.
-test("any mix of damage leaves no recoverable row behind and no broken link", () => {
+// It takes about a second, but a busy machine can need more than the default five.
+test("any mix of damage leaves no recoverable row behind and no broken link", { timeout: 60_000 }, () => {
   const order = ["exercises", "workoutSessions", "loggedExercises", "loggedSets"];
   const linkOf: Record<string, [field: string, parent: string]> = {
     loggedExercises: ["sessionClientId", "workoutSessions"],

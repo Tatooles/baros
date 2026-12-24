@@ -5,8 +5,8 @@ name: Convex Backup Check
 # backup closes it.
 on:
   schedule:
-    # Hours after the 2:41 AM backup, because GitHub can start scheduled runs late.
-    - cron: "11 12 * * *"
+    # Long after the 2:41 AM backup: GitHub can start scheduled runs seven hours late.
+    - cron: "11 20 * * *"
       timezone: "America/Chicago"
   workflow_dispatch:
 

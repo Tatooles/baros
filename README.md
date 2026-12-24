@@ -170,7 +170,7 @@ pnpm exec convex function-spec --prod
 
 `.github/workflows/convex-backup.yml` exports all production data at 2:41 AM Central every night, checks the ZIP, and stores it in the private R2 bucket `baros-convex-backups` as `nightly/<UTC time>.zip`. R2 deletes each one after 30 days. Until then a bucket lock stops the workflow's key from changing or deleting it.
 
-A run that makes no backup opens the issue **Nightly Convex backup is failing**, assigned to the repo's owner, and the next good run closes it. `.github/workflows/convex-backup-check.yml` opens the same issue at 12:11 PM Central if there was no good backup in the last day, in case GitHub never started one. Both stop if GitHub turns schedules off, which it does after 60 days without repo activity. To back up before a risky merge, run it by hand:
+A run that makes no backup opens the issue **Nightly Convex backup is failing**, assigned to the repo's owner, and the next good run closes it. `.github/workflows/convex-backup-check.yml` opens the same issue at 8:11 PM Central if there was no good backup in the last day, in case GitHub never started one. Both stop if GitHub turns schedules off, which it does after 60 days without repo activity. To back up before a risky merge, run it by hand:
 
 ```sh
 gh workflow run convex-backup.yml --ref main
