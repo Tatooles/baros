@@ -37,7 +37,10 @@ declares a protocol or closure and the app supplies the adapter.
 ## CI
 
 Pull requests classify changed paths before selecting the relevant GitHub
-Actions checks. Pushes to `main` use the same path boundaries. The checks are:
+Actions checks. Pushes to `main` use the same path boundaries. A push also skips
+the app checks when its merged pull request passed them on exactly the same files,
+which is the case whenever the branch was up to date. If another change landed
+first, or the lookup fails, the push runs them. The checks are:
 
 - `baros-core-tests`: runs `swift test --package-path BarosCore` on macOS, with no simulator. It does not retry failed tests: without a simulator, a failure is almost always real.
 - `ios-unit-tests`: builds the `BarosUnitTests` scheme and runs the hosted `BarosTests`.
