@@ -226,6 +226,23 @@ describe("undoing a deletion", () => {
     expect(liveRows(tables, "loggedSets").map((r) => r.loggedExerciseClientId)).toEqual([exercise.clientId]);
   });
 
+  test("uses the backup when a phone deleted what had already vanished, which leaves only a placeholder", () => {
+    const placeholder = { createdAt: 0, title: "", ...gone };
+    const full = tablesWith({ ...backup, loggedSets: [row("s", { loggedExerciseClientId: "e", weight: 100 })] });
+    const current = tablesWith({
+      workoutSessions: [row("w", placeholder)],
+      loggedExercises: [row("e", { sessionClientId: "", exerciseClientId: null, ...placeholder })],
+      loggedSets: [row("s", { loggedExerciseClientId: "", weight: null, ...placeholder })],
+    });
+    const { tables, found } = restore(full, current, { undoDeletions: true });
+    const [workout] = liveRows(tables, "workoutSessions");
+    const [exercise] = liveRows(tables, "loggedExercises");
+    expect(workout).toMatchObject({ title: "before", createdAt: time });
+    expect(exercise.sessionClientId).toBe(workout.clientId);
+    expect(liveRows(tables, "loggedSets")).toMatchObject([{ loggedExerciseClientId: exercise.clientId, weight: 100 }]);
+    expect(found.loggedSets).toEqual({ vanished: 0, changed: 0, deleted: 1 });
+  });
+
   test("leaves out what has no content or no workout to belong to", () => {
     const deletedBefore = tablesWith({ workoutSessions: [row("w", gone)] });
     const current = tablesWith({

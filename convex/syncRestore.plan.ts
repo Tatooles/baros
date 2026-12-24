@@ -70,6 +70,12 @@ function contentOf(row: Row): Row {
   return Object.fromEntries(Object.entries(row).filter(([field]) => !versionFields.includes(field)));
 }
 
+// The server's tombstone for a record it didn't have when a phone deleted it (convex/sync.ts). It
+// holds no content and no link to a parent.
+function isPlaceholder(row: Row): boolean {
+  return row.deletedAt !== null && row.createdAt === 0;
+}
+
 export function planRestore(backup: Tables, current: Tables, options: RestoreOptions): RestorePlan {
   const key = (table: string, owner: string, clientId: string) => JSON.stringify([table, owner, clientId]);
   const skipped = new Set(options.skipOwners ?? []);
@@ -182,9 +188,9 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
       // Deletes win: a row that was already deleted stays as it is now.
       if (old.deletedAt !== null) continue;
       if (row.deletedAt !== null && table === "userSettings") continue;
-      const changed = !syncedContentEquals(contentOf(old), contentOf(row));
+      const changed = !isPlaceholder(row) && !syncedContentEquals(contentOf(old), contentOf(row));
       if (changed) counts.changed += 1;
-      const source = options.undoChanges ? old : row;
+      const source = options.undoChanges || isPlaceholder(row) ? old : row;
       if (row.deletedAt !== null) {
         undoDeletion(row, source);
       } else if (newParentIdOf(row)) {
@@ -201,8 +207,7 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
       if (inBackup.has(key(table, row.ownerTokenIdentifier, row.clientId))) continue;
       if (row.deletedAt === null) {
         if (newParentIdOf(row)) moveToCopy(row, row);
-      } else if (row.createdAt !== 0) {
-        // Zero marks a deletion of a record whose content the server never received.
+      } else if (!isPlaceholder(row)) {
         undoDeletion(row, row);
       }
     }
