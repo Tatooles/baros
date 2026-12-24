@@ -119,6 +119,17 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
   const found: Record<string, TableCounts> = {};
   const newIds = new Map<string, string>();
   const result = new Map<string, Row>();
+  const parentKeyOf = (table: SyncedTable, row: Row) => {
+    const parent = parentOf[table];
+    return parent && key(parent.table, row.ownerTokenIdentifier, row[parent.field]);
+  };
+  // Whether the apps show a row's logged exercise or workout, so would show the row too.
+  const parentShows = (table: SyncedTable, row: Row): boolean => {
+    const parentKey = parentKeyOf(table, row);
+    if (parentKey === undefined) return true;
+    const parentRow = result.get(parentKey);
+    return parentRow?.deletedAt === null && parentShows(parentOf[table]!.table, parentRow);
+  };
 
   for (const table of syncedTables) {
     const counts = { vanished: 0, changed: 0, deleted: 0 };
@@ -132,9 +143,8 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
       table === "userSettings" ? current[table].map((row) => row.ownerTokenIdentifier) : [],
     );
 
-    const parentKeyOf = (row: Row) => parent && key(parent.table, row.ownerTokenIdentifier, row[parent.field]);
     const newParentIdOf = (row: Row) => {
-      const parentKey = parentKeyOf(row);
+      const parentKey = parentKeyOf(table, row);
       return parentKey && newIds.get(parentKey);
     };
     const copyUnderNewId = (source: Row) => {
@@ -148,16 +158,14 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
     // `source` is the version of the deleted `row` to bring back.
     const undoDeletion = (row: Row, source: Row) => {
       counts.deleted += 1;
-      const parentKey = parentKeyOf(source);
-      const hasParent = !parentKey || newIds.has(parentKey) || result.get(parentKey)?.deletedAt === null;
-      if (options.undoDeletions && hasParent) copyUnderNewId(source);
+      if (options.undoDeletions && (newParentIdOf(source) || parentShows(table, source))) copyUnderNewId(source);
     };
-    // A live row under a deleted parent, which the apps hide, moves to the parent's copy.
+    // A live `row` whose parent in `source` was copied moves to that copy.
     const moveToCopy = (row: Row, source: Row) => {
       copyUnderNewId(source);
       // The parent has no tombstone when it vanished under a deleted workout.
       const seconds = options.nowMs / 1000;
-      const parentRow = (result.get(parentKeyOf(row)!) ?? { updatedAt: seconds, deletedAt: seconds }) as any;
+      const parentRow = (result.get(parentKeyOf(table, source)!) ?? { updatedAt: seconds, deletedAt: seconds }) as any;
       now.set(key(table, row.ownerTokenIdentifier, row.clientId), {
         ...row,
         ...cascadedChildVersion(row as { updatedAt: number }, parentRow),
@@ -179,7 +187,7 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
           copyUnderNewId(old);
           continue;
         }
-        const parentKey = parentKeyOf(old);
+        const parentKey = parentKeyOf(table, old);
         const parentRow = parentKey === undefined ? undefined : result.get(parentKey);
         // Its workout or logged exercise was deleted since, so it would have been too.
         now.set(rowKey, old.deletedAt === null && parentRow && parentRow.deletedAt !== null
@@ -195,10 +203,12 @@ export function planRestore(backup: Tables, current: Tables, options: RestoreOpt
       const source = options.undoChanges || isPlaceholder(row) ? old : row;
       if (row.deletedAt !== null) {
         undoDeletion(row, source);
-      } else if (newParentIdOf(row)) {
+      } else if (newParentIdOf(source)) {
         moveToCopy(row, source);
       } else if (changed && options.undoChanges) {
         const { publishedVersions, ...fields } = old;
+        // Its old workout or logged exercise may stay deleted. Going back there would hide it.
+        if (parent && !parentShows(table, old)) fields[parent.field] = row[parent.field];
         now.set(rowKey, { ...fields, _id: row._id, _creationTime: row._creationTime, ...newest(row, old) });
       }
     }

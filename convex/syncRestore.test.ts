@@ -279,24 +279,45 @@ test("history keeps its name but not its link when a library exercise added sinc
   expect(clearedExerciseLinks).toBe(2);
 });
 
-// Every mix of damage, on rows from before and after the backup, against what must always hold.
+// Every mix of damage and options, on rows from before and after the backup, against what must
+// always hold. `tag` is which record a row is, whatever its id and content become.
 test("any mix of damage leaves no recoverable row behind and no broken link", () => {
-  for (let seed = 1; seed <= 3000; seed += 1) {
-    let state = seed;
-    const chance = (odds: number) => (state = (state * 48271) % 2147483647) / 2147483647 < odds;
-    const gone = { deletedAt: time + 60, updatedAt: time + 60 };
-    const added = { workoutSessions: ["w0", "w1", "w2"], exercises: ["x0", "x1", "x2"] };
+  const order = ["exercises", "workoutSessions", "loggedExercises", "loggedSets"];
+  const linkOf: Record<string, [field: string, parent: string]> = {
+    loggedExercises: ["sessionClientId", "workoutSessions"],
+    loggedSets: ["loggedExerciseClientId", "loggedExercises"],
+  };
+  const parentIn = (tables: Tables, table: string, r: Row): Row | undefined => {
+    if (!linkOf[table]) return r;
+    const [field, parent] = linkOf[table];
+    return tables[parent].find((p) => p.clientId === r[field]);
+  };
+  // What the apps show: live rows under a live workout.
+  const shownIn = (tables: Tables) => {
+    const shown = tablesWith({});
+    for (const table of order) {
+      shown[table] = tables[table].filter((r) => r.deletedAt === null && parentIn(shown, table, r));
+    }
+    return shown;
+  };
+  const describeRows = (rows: Tables, all: Tables, table: string) =>
+    rows[table].map((r) => {
+      const exercise = r.exerciseClientId ? all.exercises.find((x) => x.clientId === r.exerciseClientId)?.tag : null;
+      return `${r.tag} "${r.title}" in ${parentIn(rows, table, r)!.tag}, exercise ${exercise ?? null}`;
+    }).sort();
+
+  for (let seed = 1; seed <= 4000; seed += 1) {
+    let state = seed * 7919;
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    const chance = (odds: number) => random() < odds;
+    const make = (tag: string, links: Row = {}) => row(tag, { tag, title: "right", ...links });
     const after = tablesWith({
-      ...Object.fromEntries(Object.entries(added).map(([table, names]) => [table, names.map((id) => row(id, { title: id }))])),
-      loggedExercises: [0, 1, 2, 3, 4, 5].map((i) => row(`e${i}`, { title: `e${i}`, sessionClientId: `w${i % 3}`, exerciseClientId: `x${(i + seed) % 3}` })),
-      loggedSets: [...Array(12).keys()].map((i) => row(`s${i}`, { title: `s${i}`, loggedExerciseClientId: `e${i % 6}` })),
+      exercises: [0, 1, 2].map((i) => make(`x${i}`)),
+      workoutSessions: [0, 1, 2].map((i) => make(`w${i}`)),
+      loggedExercises: [0, 1, 2, 3, 4, 5].map((i) => make(`e${i}`, { sessionClientId: `w${i % 3}`, exerciseClientId: `x${(i + seed) % 3}` })),
+      loggedSets: [...Array(12).keys()].map((i) => make(`s${i}`, { loggedExerciseClientId: `e${i % 6}` })),
     });
-    const parentIn = (tables: Tables, table: string, r: Row) =>
-      table === "loggedExercises" ? tables.workoutSessions.find((p) => p.clientId === r.sessionClientId)
-      : table === "loggedSets" ? tables.loggedExercises.find((p) => p.clientId === r.loggedExerciseClientId)
-      : { deletedAt: null };
-    const order = ["exercises", "workoutSessions", "loggedExercises", "loggedSets"];
-    // The backup holds some of the rows, never a child without its parent.
+    // The backup holds some of the rows, never one without what it links to.
     const backup = tablesWith({});
     for (const table of order) {
       backup[table] = after[table].filter((r) => parentIn(backup, table, r) && chance(0.7)
@@ -304,30 +325,47 @@ test("any mix of damage leaves no recoverable row behind and no broken link", ()
     }
     const damaged = tablesWith({});
     for (const table of order) {
-      damaged[table] = after[table].filter(() => !chance(0.2)).map((r) => {
-        if (chance(0.15)) return { ...r, ...gone, createdAt: 0, title: "", ...(r.sessionClientId ? { sessionClientId: "" } : {}), ...(r.loggedExerciseClientId ? { loggedExerciseClientId: "" } : {}) };
-        return chance(0.3) ? { ...r, ...gone } : r;
-      });
-    }
-    const undoChanges = chance(0.5);
-    const { tables } = restore(backup, damaged, { undoDeletions: true, undoChanges });
-    const ids = order.flatMap((table) => tables[table]).map((r) => r.clientId);
-    expect(new Set(ids).size, `seed ${seed}: ids repeat`).toBe(ids.length);
-    const recoverable = tablesWith({});
-    const shown = tablesWith({});
-    for (const table of order) {
-      const live = tables[table].filter((r) => r.deletedAt === null);
-      const content = [...damaged[table].filter((r) => r.createdAt !== 0), ...backup[table]];
-      recoverable[table] = after[table].filter((r) =>
-        content.some((c) => c.clientId === r.clientId) && parentIn(recoverable, table, r));
-      // What the apps show: live, under a live workout.
-      shown[table] = live.filter((r) => parentIn(shown, table, r)?.deletedAt === null);
-      const titles = (rows: Row[]) => rows.map((r) => r.title).sort();
-      expect(titles(shown[table]), `seed ${seed}: ${table}`).toEqual(titles(recoverable[table]));
-      for (const r of live) {
-        if (!r.exerciseClientId) continue;
-        expect(tables.exercises.some((x) => x.clientId === r.exerciseClientId), `seed ${seed}: ${r.title}`).toBe(true);
+      const [field] = linkOf[table] ?? [];
+      for (const original of after[table]) {
+        const r = { ...original };
+        if (chance(0.2)) continue;
+        if (chance(0.2)) r.title = "damaged";
+        if (field && chance(0.2)) r[field] = table === "loggedSets" ? `e${Math.floor(random() * 7)}` : `w${Math.floor(random() * 4)}`;
+        if (r.exerciseClientId && chance(0.2)) r.exerciseClientId = `x${Math.floor(random() * 4)}`;
+        if (chance(0.4)) Object.assign(r, { deletedAt: time + 60, updatedAt: time + 60 });
+        if (r.deletedAt !== null && chance(0.3)) Object.assign(r, { createdAt: 0, title: "" }, field ? { [field]: "" } : {});
+        damaged[table].push(r);
       }
+    }
+    const options = { undoDeletions: chance(0.6), undoChanges: chance(0.5) };
+    const { tables } = restore(backup, damaged, options);
+    const name = `seed ${seed}, ${JSON.stringify(options)}`;
+    const shown = shownIn(tables);
+    const before = shownIn(damaged);
+    for (const table of order) {
+      expect(new Set(tables[table].map((r) => r.clientId)).size, `${name}: ids repeat`).toBe(tables[table].length);
+      const tags = shown[table].map((r) => r.tag);
+      expect(new Set(tags).size, `${name}: ${table} are doubled`).toBe(tags.length);
+      for (const r of before[table]) expect(tags, `${name}: ${r.tag} is hidden now`).toContain(r.tag);
+      for (const r of tables[table]) {
+        if (r.deletedAt !== null || !r.exerciseClientId) continue;
+        expect(tables.exercises.some((x) => x.clientId === r.exerciseClientId), `${name}: ${r.tag} has a broken link`).toBe(true);
+      }
+    }
+    if (!options.undoDeletions) continue;
+    // With deletions undone, everything either file has the content of is back.
+    const expected = tablesWith({});
+    for (const table of order) {
+      for (const { clientId } of after[table]) {
+        const old = backup[table].find((r) => r.clientId === clientId);
+        const now = damaged[table].find((r) => r.clientId === clientId && r.createdAt !== 0);
+        const source = (options.undoChanges && old) || now || old;
+        if (source && parentIn(expected, table, source)) expected[table].push(source);
+      }
+    }
+    const known = tablesWith({ exercises: [...damaged.exercises, ...backup.exercises] });
+    for (const table of order) {
+      expect(describeRows(shown, tables, table), `${name}: ${table}`).toEqual(describeRows(expected, known, table));
     }
   }
 });
