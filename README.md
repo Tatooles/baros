@@ -37,7 +37,10 @@ declares a protocol or closure and the app supplies the adapter.
 ## CI
 
 Pull requests classify changed paths before selecting the relevant GitHub
-Actions checks. Pushes to `main` use the same path boundaries. The checks are:
+Actions checks. Pushes to `main` use the same path boundaries. A push also skips
+the app checks when its merged pull request passed them on exactly the same files,
+which is the case whenever the branch was up to date. If another change landed
+first, or the lookup fails, the push runs them. The checks are:
 
 - `baros-core-tests`: runs `swift test --package-path BarosCore` on macOS, with no simulator. It does not retry failed tests: without a simulator, a failure is almost always real.
 - `ios-unit-tests`: builds the `BarosUnitTests` scheme and runs the hosted `BarosTests`.
@@ -50,10 +53,6 @@ The three app jobs report as skipped on support-site-only or unrelated pull
 requests, which preserves their required-check results without reserving a
 macOS runner. Changes to `convex/auth.config.ts` are app-relevant because the
 Swift unit suite validates that file's Clerk audience and OIDC contract.
-
-A push to `main` also skips them when its merged pull request passed all three
-on exactly the same files, which is the case whenever the branch was up to date.
-If another change landed first, or the lookup fails, the push runs them.
 
 The UI smoke job intentionally selects only the four tests below instead of making the full `BarosUITests` target part of the required PR gate. Each selected test uses the UI suite's deterministic reset and in-memory launch helper. If an app job fails, first inspect the GitHub Actions log. A failed iOS job also uploads its `.xcresult` bundle and test log for local Xcode inspection; a failed `baros-core-tests` job uploads its `swift test` log.
 
