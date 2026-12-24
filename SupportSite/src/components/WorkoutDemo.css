@@ -98,7 +98,7 @@
     background: #000;
     box-shadow: 0 0 0 1px #ffffff27, 0 26px 65px -18px #000a;
   }
-  #today { object-position: 50% 51.7%; }
+  #today { object-position: 50% 52.7%; }
   /* Keep the note and four sets in view without cutting into the next exercise. */
   #history {
     box-sizing: border-box;

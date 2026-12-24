@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import WorkoutDemo from "../components/WorkoutDemo.astro";
+import WatchFrame from "../components/WatchFrame.astro";
 import DownloadDock from "../components/DownloadDock.astro";
 import "../styles/home.css";
 ---
@@ -8,7 +9,7 @@ import "../styles/home.css";
 <BaseLayout
   dark
   title="Baros — Workout tracker for iPhone"
-  description="Log sets, see your last workout and time your rest with Baros. Train offline and sync when you choose."
+  description="Log sets on iPhone. Check your heart rate, workout time, and rest countdown on Apple Watch. Train offline and sync when you choose."
 >
   <div class="page">
     <main class="story">
@@ -33,7 +34,7 @@ import "../styles/home.css";
               width="1206"
               height="2622"
               fetchpriority="high"
-              alt="Baros showing a Push Day workout: two of four bench press sets at 205 pounds for 5 reps are complete, with a rest timer counting down"
+              alt="Push Day in Baros with two bench press sets complete, a heart rate of 132 beats per minute, and the rest timer counting down"
             />
             <span class="island"></span>
           </div>
@@ -47,6 +48,17 @@ import "../styles/home.css";
         </a>
       </section>
       <WorkoutDemo />
+      <section id="watch" aria-labelledby="watch-title">
+        <div class="layout">
+          <div>
+            <h2 id="watch-title">Right on <span>your wrist.</span></h2>
+            <p>Log sets on iPhone. See your heart&nbsp;rate, workout time, and rest countdown on Apple&nbsp;Watch.</p>
+          </div>
+          <div class="watch-device">
+            <WatchFrame />
+          </div>
+        </div>
+      </section>
       <section id="questions" aria-labelledby="q-title">
         <div class="layout">
           <h2 id="q-title">
@@ -66,6 +78,14 @@ import "../styles/home.css";
             <details>
               <summary>Can I save a routine?</summary>
               <p>Yes. Save a template or repeat a workout from History.</p>
+            </details>
+            <details>
+              <summary>How do I use Apple Watch?</summary>
+              <p>
+                Install Baros on your Watch. In Baros on iPhone, turn on Save Workouts to Apple
+                Health in Settings and allow heart rate access. Use your iPhone to start and finish
+                your workout, log sets, and adjust or skip rest.
+              </p>
             </details>
             <details>
               <summary>Can I export my workouts?</summary>

@@ -104,7 +104,12 @@ function artworkSvg({ screenshotDataUrl, iconDataUrl, headline, glowX, fadeBotto
   `;
 }
 
-// The workout recording belongs only to baros.fit. Check it before replacing any assets.
+// Check the site-only captures before replacing any assets.
+const watch = await readFile(path.join(rawDirectory, "watch.png"));
+const screenInfo = await sharp(watch).metadata();
+if (screenInfo.format !== "png" || screenInfo.width !== 416 || screenInfo.height !== 496) {
+  throw new Error("Expected a 416×496 Apple Watch PNG from capture-watch.sh");
+}
 const recording = await readFile(path.join(rawDirectory, "set.mp4"));
 const poster = await readFile(path.join(rawDirectory, "set.jpg"));
 const { width, height } = await sharp(poster).metadata();
@@ -116,7 +121,7 @@ if (recording.toString("ascii", 4, 8) !== "ftyp" || !recording.includes("avc1") 
 // App Store Connect takes the Watch screens unframed. Without new captures, the approved ones stand.
 const watchNames = ["01-rest.png", "02-recording.png"];
 const watchDirectory = path.join(rawDirectory, "watch");
-const watchCaptures = await readdir(watchDirectory).catch(() => []);
+const watchCaptures = (await readdir(watchDirectory).catch(() => [])).filter((n) => n.endsWith(".png"));
 const watchShots = [];
 for (const name of watchCaptures.length ? watchNames : []) {
   const png = await readFile(path.join(watchDirectory, name));
@@ -163,6 +168,8 @@ for (const [index, shot] of listing.shots.entries()) {
 }
 if (watchShots.length) {
   approvedListing.appStoreWatch = {};
+  // Start clean: asc.mjs refuses a folder that holds any other PNG.
+  await rm(path.join(outputDirectory, "watch"), { recursive: true, force: true });
   await mkdir(path.join(outputDirectory, "watch"), { recursive: true });
   for (const { name, png } of watchShots) {
     await writeFile(path.join(outputDirectory, "watch", name), png);
@@ -172,5 +179,6 @@ if (watchShots.length) {
 }
 await publishSiteAsset(listing.siteVideo.file, recording);
 await publishSiteAsset(listing.siteVideo.poster, poster);
+await publishSiteAsset(listing.siteWatch, watch);
 await writeFile(approvedAssetsPath, `${JSON.stringify(approvedAssets, null, 2)}\n`);
 await writeFile(approvedListingPath, `${JSON.stringify(approvedListing, null, 2)}\n`);
