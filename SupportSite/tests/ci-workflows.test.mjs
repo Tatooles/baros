@@ -376,7 +376,7 @@ test("the nightly gate runs on ubuntu before the macOS job and fails open", asyn
   const suite = workflow.jobs["ios-ui-full"];
 
   assert.equal(gate["runs-on"], "ubuntu-latest");
-  assert.deepEqual(gate.permissions, { checks: "read" });
+  assert.deepEqual(gate.permissions, { actions: "read", checks: "read", contents: "read" });
   assert.equal(gate.outputs.run, "${{ steps.decide.outputs.run }}");
   assert.equal(gate.env.EVENT_NAME, "${{ github.event_name }}");
   assert.equal(gate.env.HEAD_SHA, "${{ github.sha }}");
@@ -489,6 +489,98 @@ test("a scheduled run skips only when an ios-ui-full job already ran the suite o
     ghExitCode: 1,
   });
   assert.equal(apiFailure.output, "run=true\n");
+});
+
+test("a scheduled run skips commits that leave the app unchanged since the suite last passed", async () => {
+  const workflow = await readWorkflow("ios-ui-nightly.yml");
+  const script = workflow.jobs["main-changes"].steps.find((step) => step.id === "decide").run;
+
+  // Every app path the PR checks watch, apart from files the UI suite doesn't build or read.
+  const gatePaths = script.match(/app_paths=\(([\s\S]*?)\)/)[1].trim().split(/\s+/);
+  const notInSuite = ["LiftingLog.xcodeproj", "convex/auth.config.ts", "convex/syncSim/merge-vectors.json"];
+  assert.deepEqual(
+    [...gatePaths].sort(),
+    appPaths
+      .map((path) => path.replace("/**", "").replace("app-ci.yml", "ios-ui-nightly.yml"))
+      .filter((path) => !notInSuite.includes(path))
+      .sort(),
+  );
+
+  const directory = await mkdtemp(join(tmpdir(), "nightly-unchanged-"));
+  const bin = await mkdtemp(join(tmpdir(), "nightly-unchanged-bin-"));
+  const git = (...args) => {
+    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  try {
+    git("init", "--quiet");
+    const commit = async (file) => {
+      await writeFile(join(directory, file), String(Math.random()));
+      git("add", file);
+      git("commit", "--quiet", "-m", file);
+      return git("rev-parse", "HEAD");
+    };
+    const older = await commit("Config");
+    const tested = await commit("Config");
+    const docsOnly = await commit("README.md");
+    const appChange = await commit("Config");
+
+    await writeFile(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'case "$2" in',
+        '  */workflows/*) key=runs ;;',
+        '  *) key="${2#repos/owner/repo/commits/}"; key="${key%%/*}" ;;',
+        "esac",
+        `jq --arg key "$key" '.[$key] // {check_runs: []}' <<< "$FAKE_GH" | jq -r "$4"`,
+        "",
+      ].join("\n"),
+    );
+    await chmod(join(bin, "gh"), 0o755);
+
+    const gate = async (headSha, results) => {
+      const output = join(bin, "output");
+      await writeFile(output, "");
+      const fake = { runs: { workflow_runs: results.map(([sha]) => ({ head_sha: sha })) } };
+      for (const [sha, ...conclusions] of results) {
+        fake[sha] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
+      }
+      const result = spawnSync("bash", ["-e", "-c", script], {
+        cwd: directory,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          EVENT_NAME: "schedule",
+          RUN_ATTEMPT: "1",
+          HEAD_SHA: headSha,
+          GH_REPO: "owner/repo",
+          FAKE_GH: JSON.stringify(fake),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(bin, "summary"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFile(output, "utf8");
+    };
+
+    assert.equal(await gate(docsOnly, [[tested, "success"]]), "run=false\n");
+    assert.equal(await gate(docsOnly, [[docsOnly, "skipped"], [tested, "success"]]), "run=false\n");
+    assert.equal(await gate(appChange, [[tested, "success"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, [[tested, "failure"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, [[tested, "success", "failure"]]), "run=true\n");
+    // A newer failure must not be hidden by an older pass.
+    assert.equal(await gate(docsOnly, [[tested, "failure"], [older, "success"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, []), "run=true\n");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
 });
 
 test("the Convex backup never publishes the export and only follows production", async () => {
