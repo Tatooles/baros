@@ -1,15 +1,9 @@
 name: Support Site CI
 
+# Pull requests run this on every PR (it takes about a minute) so it can be a
+# required check; pushes to main keep the path filter.
 on:
   pull_request:
-    paths:
-      - ".github/workflows/support-site-ci.yml"
-      - "SupportSite/**"
-      - "docs/release/app-store/**"
-      - "docs/release/app-store-submission-pack.md"
-      - "docs/release/listing.json"
-      - "docs/release/listing-approved.json"
-      - "BarosUITests/MarketingScreenshotTests.swift"
   push:
     branches:
       - main
