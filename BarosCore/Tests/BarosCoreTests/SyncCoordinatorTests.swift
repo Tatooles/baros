@@ -4395,6 +4395,8 @@ final class FakeSyncClient: SyncClient, @unchecked Sendable {
         hasMore: SyncHasMore(userSettings: false, exercises: false)
     )
     var onFetchChanges: (() -> Void)?
+    /// Answers a fetch from its cursors, instead of `fetchResponses`.
+    var respondToFetch: (@Sendable (SyncChangeCursors) async -> SyncFetchChangesResponse)?
     var onUpsertExercise: ((ExerciseSyncPayload) throws -> Void)?
     var onUpsertLoggedExercise: ((LoggedExerciseSyncPayload) throws -> Void)?
     var onUpsertLoggedSet: ((LoggedSetSyncPayload) throws -> Void)?
@@ -4489,6 +4491,9 @@ final class FakeSyncClient: SyncClient, @unchecked Sendable {
         if let fetchError { throw fetchError }
         fetchRequests.append((cursors, limit))
         onFetchChanges?()
+        if let respondToFetch {
+            return await respondToFetch(cursors)
+        }
         if !fetchResponses.isEmpty {
             return fetchResponses.removeFirst()
         }

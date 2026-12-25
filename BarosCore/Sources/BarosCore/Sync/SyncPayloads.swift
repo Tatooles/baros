@@ -255,7 +255,7 @@ enum SyncPayloadMapper {
     }
 }
 
-public struct SyncChangeCursors: Codable, Equatable {
+public struct SyncChangeCursors: Codable, Equatable, Sendable {
     public var userSettings: Double
     public var exercises: Double
     public var workoutSessions: Double = 0
