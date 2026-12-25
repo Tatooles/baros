@@ -78,6 +78,61 @@ final class SwiftDataAppleHealthSnapshotSourceTests: XCTestCase {
         XCTAssertTrue(snapshot.isDeleted)
     }
 
+    func testUnknownStatusIsDiscardedAndReadOnlyWhenRequested() throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let tracked = WorkoutSession(title: "Pull", startedAt: start, status: .completed, source: .blank)
+        let untracked = WorkoutSession(title: "Legs", startedAt: start, status: .completed, source: .blank)
+        [tracked, untracked].forEach {
+            container.mainContext.insert($0)
+            $0.statusRaw = "paused-by-a-later-build"
+        }
+        try container.mainContext.save()
+
+        let snapshots = try makeSource(container, .resolved(ownerTokenIdentifier: nil))
+            .snapshots(includingWorkoutIDs: [tracked.id])
+
+        XCTAssertEqual(snapshots.map(\.workoutID), [tracked.id])
+        XCTAssertEqual(snapshots.first?.status, .discarded)
+    }
+
+    func testDeletedActiveWorkoutIsReadWithoutBeingRequested() throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let session = WorkoutSession(
+            title: "Push", startedAt: start, status: .active, source: .blank, deletedAt: start.addingTimeInterval(120)
+        )
+        container.mainContext.insert(session)
+        try container.mainContext.save()
+
+        let snapshot = try XCTUnwrap(makeSource(container, .resolved(ownerTokenIdentifier: nil))
+            .snapshots(includingWorkoutIDs: []).first)
+
+        XCTAssertEqual(snapshot.workoutID, session.id)
+        XCTAssertTrue(snapshot.isDeleted)
+        XCTAssertFalse(snapshot.isVisible)
+    }
+
+    /// The Health ledger never drops a saved workout, so the request grows for as long as the app is used.
+    /// SQLite's default limit is 32,766 variables in one statement.
+    func testRequestLargerThanSQLitesDefaultVariableLimit() throws {
+        let storeURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).store")
+        defer {
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: storeURL.path + suffix)
+            }
+        }
+        let container = try SwiftDataTestSupport.makeDiskBackedContainer(storeURL: storeURL)
+        let tracked = WorkoutSession(title: "Pull", startedAt: start, status: .completed, source: .blank)
+        let untracked = WorkoutSession(title: "Legs", startedAt: start, status: .completed, source: .blank)
+        [tracked, untracked].forEach(container.mainContext.insert)
+        try container.mainContext.save()
+        let missingIDs = (0..<40_000).map { _ in UUID() }
+
+        let snapshots = try makeSource(container, .resolved(ownerTokenIdentifier: nil))
+            .snapshots(includingWorkoutIDs: Set(missingIDs + [tracked.id]))
+
+        XCTAssertEqual(snapshots.map(\.workoutID), [tracked.id], "An ID without a row is missing, not an error")
+    }
+
     func testUnresolvedOwnerIsUnknownNotMissing() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
 
