@@ -64,18 +64,22 @@ public enum ExercisePickerContent {
         )
     }
 
-    public static func makeBaseRows(
+    static func makeBaseRows(
         exercises: [Exercise],
         sessions: [WorkoutSession],
         ownerTokenIdentifier: String?
     ) -> [ExercisePickerRowContent] {
-        let resolvedHistory = ExerciseHistorySummary.makeResolvedHistory(
+        makeBaseRows(resolvedHistory: ExerciseHistorySummary.makeResolvedHistory(
             from: sessions,
             exercises: exercises,
             ownerTokenIdentifier: ownerTokenIdentifier
-        )
+        ))
+    }
 
-        return resolvedHistory.exercises.map { exercise in
+    public static func makeBaseRows(
+        resolvedHistory: ResolvedExerciseHistory
+    ) -> [ExercisePickerRowContent] {
+        resolvedHistory.exercises.map { exercise in
             ExercisePickerRowContent(
                 exercise: exercise,
                 historySummary: resolvedHistory.summary(for: exercise)

@@ -75,6 +75,13 @@ public enum ExerciseMuscleGroup: String, CaseIterable, Codable, Identifiable, Se
         PickerSection(title: "General", groups: [.fullBody, .cardio, .other]),
     ]
 
+    /// The group for a stored exercise. Rows from before groups existed hold `other`, and only the
+    /// older free-text muscle says more.
+    static func stored(groupRaw: String, muscleRaw: String) -> ExerciseMuscleGroup {
+        guard let group = ExerciseMuscleGroup(rawValue: groupRaw) else { return .other }
+        return group == .other ? legacyGroup(for: muscleRaw) : group
+    }
+
     static func legacyGroup(for rawValue: String) -> ExerciseMuscleGroup {
         let normalized = rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 

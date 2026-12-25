@@ -143,15 +143,7 @@ public final class Exercise: Identifiable {
 
     public var primaryMuscleGroup: ExerciseMuscleGroup {
         get {
-            guard let storedGroup = ExerciseMuscleGroup(rawValue: primaryMuscleGroupRaw) else {
-                return .other
-            }
-            guard storedGroup == .other else {
-                return storedGroup
-            }
-
-            let legacyGroup = ExerciseMuscleGroup.legacyGroup(for: primaryMuscleRaw)
-            return legacyGroup == .other ? .other : legacyGroup
+            .stored(groupRaw: primaryMuscleGroupRaw, muscleRaw: primaryMuscleRaw)
         }
         set {
             primaryMuscleGroupRaw = newValue.rawValue

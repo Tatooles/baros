@@ -97,11 +97,15 @@ public struct ExerciseHistorySummary: Identifiable, Hashable {
         from sessions: [WorkoutSession],
         ownerTokenIdentifier: String? = nil
     ) -> ExerciseHistoryIndex {
-        let entries = WorkoutSession.visibleCompletedSessions(
-            from: sessions,
-            ownerTokenIdentifier: ownerTokenIdentifier
-        ).flatMap { session -> [ExerciseHistoryAggregationEntry] in
-            session.sortedLoggedExercises.compactMap { loggedExercise -> ExerciseHistoryAggregationEntry? in
+        let visible = WorkoutSession.visibleCompletedSessions(from: sessions, ownerTokenIdentifier: ownerTokenIdentifier)
+        return makeIndex(from: ExerciseHistoryStoreReader.entries(for: visible) ?? walkedEntries(from: visible))
+    }
+
+    /// Reads the entries through the models: exact in every case, but one query
+    /// per relationship.
+    static func walkedEntries(from visibleSessions: [WorkoutSession]) -> [ExerciseHistoryAggregationEntry] {
+        visibleSessions.flatMap { session in
+            session.sortedLoggedExercises.compactMap { loggedExercise in
                 let completedSetCount = loggedExercise.sortedSets.filter(\.isCompleted).count
                 guard completedSetCount > 0 else { return nil }
 
@@ -112,7 +116,10 @@ public struct ExerciseHistorySummary: Identifiable, Hashable {
                 )
             }
         }
+    }
 
+    /// `entries` in session order, then exercise order within each session.
+    static func makeIndex(from entries: [ExerciseHistoryAggregationEntry]) -> ExerciseHistoryIndex {
         var linkedExerciseIDsBySnapshotIdentity: [ExerciseHistorySnapshotIdentity: Set<UUID>] = [:]
         for entry in entries {
             if let exerciseID = entry.linkedExerciseID {
@@ -185,27 +192,27 @@ public struct ExerciseHistorySummary: Identifiable, Hashable {
     ) {
         if var existing = grouped[key] {
             existing.completedSetCount += entry.completedSetCount
-            existing.performanceSessionIDs.insert(entry.session.id)
+            existing.performanceSessionIDs.insert(entry.sessionID)
             if recordsSnapshotFallback {
                 existing.snapshotFallbackIdentities.insert(entry.snapshotIdentity)
             }
-            if entry.session.startedAt > existing.lastPerformedAt {
-                existing.lastPerformedAt = entry.session.startedAt
-                existing.name = entry.loggedExercise.exerciseSnapshotName
-                existing.equipmentRaw = entry.loggedExercise.resolvedSnapshotEquipmentRaw
-                existing.primaryMuscleGroupRaw = entry.loggedExercise.resolvedSnapshotPrimaryMuscleGroupRaw
+            if entry.startedAt > existing.lastPerformedAt {
+                existing.lastPerformedAt = entry.startedAt
+                existing.name = entry.name
+                existing.equipmentRaw = entry.equipmentRaw
+                existing.primaryMuscleGroupRaw = entry.primaryMuscleGroupRaw
             }
             grouped[key] = existing
         } else {
             grouped[key] = ExerciseHistorySummary(
                 id: historyID,
                 exerciseID: exerciseID,
-                name: entry.loggedExercise.exerciseSnapshotName,
-                equipmentRaw: entry.loggedExercise.resolvedSnapshotEquipmentRaw,
-                primaryMuscleGroupRaw: entry.loggedExercise.resolvedSnapshotPrimaryMuscleGroupRaw,
-                lastPerformedAt: entry.session.startedAt,
+                name: entry.name,
+                equipmentRaw: entry.equipmentRaw,
+                primaryMuscleGroupRaw: entry.primaryMuscleGroupRaw,
+                lastPerformedAt: entry.startedAt,
                 completedSetCount: entry.completedSetCount,
-                performanceSessionIDs: [entry.session.id],
+                performanceSessionIDs: [entry.sessionID],
                 snapshotFallbackIdentities: recordsSnapshotFallback
                     ? [entry.snapshotIdentity]
                     : []
@@ -513,17 +520,40 @@ struct ExerciseHistoryVisibilityScope {
     }
 }
 
-private struct ExerciseHistoryAggregationEntry {
-    let session: WorkoutSession
-    let loggedExercise: LoggedExercise
+/// One logged exercise with a completed set, copied out of the models.
+struct ExerciseHistoryAggregationEntry: Equatable {
+    let sessionID: UUID
+    let startedAt: Date
+    let linkedExerciseID: UUID?
+    let name: String
+    let equipmentRaw: String?
+    let primaryMuscleGroupRaw: String?
     let completedSetCount: Int
+    let snapshotIdentity: ExerciseHistorySnapshotIdentity
 
-    var linkedExerciseID: UUID? {
-        loggedExercise.exercise?.id
+    init(
+        sessionID: UUID, startedAt: Date, linkedExerciseID: UUID?, name: String,
+        equipmentRaw: String?, primaryMuscleGroupRaw: String?, completedSetCount: Int
+    ) {
+        self.sessionID = sessionID
+        self.startedAt = startedAt
+        self.linkedExerciseID = linkedExerciseID
+        self.name = name
+        self.equipmentRaw = equipmentRaw
+        self.primaryMuscleGroupRaw = primaryMuscleGroupRaw
+        self.completedSetCount = completedSetCount
+        snapshotIdentity = ExerciseHistorySnapshotIdentity(name: name, equipmentRaw: equipmentRaw)
     }
 
-    var snapshotIdentity: ExerciseHistorySnapshotIdentity {
-        ExerciseHistorySnapshotIdentity(loggedExercise: loggedExercise)
+    init(session: WorkoutSession, loggedExercise: LoggedExercise, completedSetCount: Int) {
+        self.init(
+            sessionID: session.id, startedAt: session.startedAt,
+            linkedExerciseID: loggedExercise.exercise?.id,
+            name: loggedExercise.exerciseSnapshotName,
+            equipmentRaw: loggedExercise.resolvedSnapshotEquipmentRaw,
+            primaryMuscleGroupRaw: loggedExercise.resolvedSnapshotPrimaryMuscleGroupRaw,
+            completedSetCount: completedSetCount
+        )
     }
 }
 

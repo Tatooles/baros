@@ -66,7 +66,9 @@ enum ExercisePickerMode {
 typealias ExercisePickerSelection = (_ exercises: [Exercise], _ asSuperset: Bool) -> Void
 
 struct ExercisePickerView: View {
+    @Environment(\.modelContext) private var modelContext
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
+    @State private var exerciseHistoryState = ExerciseHistoryViewState()
     @Query(sort: \Exercise.name) private var exercises: [Exercise]
     @Query private var sessions: [WorkoutSession]
     let mode: ExercisePickerMode
@@ -89,15 +91,20 @@ struct ExercisePickerView: View {
     var body: some View {
         SearchableExercisePicker(
             baseRows: ExercisePickerContent.makeBaseRows(
-                exercises: exercises,
-                sessions: sessions,
-                ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
+                resolvedHistory: exerciseHistoryState.snapshot(
+                    sessions: sessions,
+                    exercises: exercises,
+                    ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
+                ).resolvedHistory
             ),
             mode: mode,
             showsCancel: showsCancel,
             sortPreferenceStore: sortPreferenceStore,
             onSelect: onSelect
         )
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { notification in
+            exerciseHistoryState.recordSave(notification, in: modelContext)
+        }
     }
 }
 
