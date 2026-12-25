@@ -436,33 +436,6 @@ struct SyncOutboxRecorder {
             }
     }
 
-    func entriesForPush(
-        ownerTokenIdentifier: String,
-        context: ModelContext
-    ) throws -> [SyncOutboxEntry] {
-        let pendingStatus = SyncOutboxStatus.pending.rawValue
-        let failedStatus = SyncOutboxStatus.failed.rawValue
-        let descriptor = FetchDescriptor<SyncOutboxEntry>(
-            predicate: #Predicate { entry in
-                (entry.statusRaw == pendingStatus || entry.statusRaw == failedStatus)
-                    && entry.ownerTokenIdentifier == ownerTokenIdentifier
-                    && entry.operationRaw != ""
-            },
-            sortBy: [
-                SortDescriptor(\SyncOutboxEntry.updatedAt),
-                SortDescriptor(\SyncOutboxEntry.createdAt),
-            ]
-        )
-
-        return try context.fetch(descriptor)
-            .filter { entry in
-                guard let entityKind = entry.entityKind, entityKind.isV1Synced else {
-                    return false
-                }
-                return entry.operation != nil
-            }
-    }
-
     private func activeEntry(
         entityKind: SyncEntityKind,
         entityID: UUID,
