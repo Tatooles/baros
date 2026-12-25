@@ -4346,6 +4346,141 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertFalse(entries.contains { $0.entityID == pendingExercise.id })
         XCTAssertEqual(client.upsertedExercises.map(\.clientId), [pendingExercise.id.uuidString.lowercased()])
     }
+
+    /// Entries without a local record upload as tombstones, so one log shows
+    /// the order across every kind. Each entry sorts before the next by one
+    /// key while the keys after it say the opposite.
+    func testRunUploadsInDependencyRetryTimeAndIDOrder() async throws {
+        let owner = "issuer|owner_a"
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        context.insert(SyncCursorState(
+            ownerTokenIdentifier: owner,
+            hasBootstrappedSettingsExercises: true,
+            hasBootstrappedWorkoutGraph: true
+        ))
+        func entry(
+            _ kind: SyncEntityKind, _ operation: SyncOperation, _ status: SyncOutboxStatus = .pending,
+            updated: TimeInterval, created: TimeInterval = 50, id: String
+        ) -> SyncOutboxEntry {
+            SyncOutboxEntry(
+                entityKind: kind,
+                entityID: UUID(uuidString: "00000000-0000-0000-0000-0000000000\(id)")!,
+                operation: operation,
+                status: status,
+                ownerTokenIdentifier: owner,
+                createdAt: Date(timeIntervalSince1970: created),
+                updatedAt: Date(timeIntervalSince1970: updated)
+            )
+        }
+        let expected = [
+            entry(.userSettings, .update, .failed, updated: 900, id: "FF"),
+            entry(.exercise, .update, updated: 500, created: 400, id: "F5"),
+            entry(.exercise, .delete, updated: 600, created: 200, id: "F4"),
+            entry(.exercise, .create, updated: 600, created: 300, id: "9A"),
+            entry(.exercise, .update, updated: 600, created: 300, id: "A9"),
+            entry(.exercise, .update, .failed, updated: 100, id: "01"),
+            // A deleted set ranks with a live workout, and the reverse below.
+            entry(.workoutSession, .create, updated: 90, id: "E2"),
+            entry(.loggedSet, .delete, updated: 95, id: "E1"),
+            entry(.loggedExercise, .delete, updated: 80, id: "D2"),
+            entry(.loggedExercise, .update, updated: 85, id: "D1"),
+            entry(.loggedSet, .create, updated: 70, id: "C2"),
+            entry(.workoutSession, .delete, updated: 75, id: "C1"),
+            entry(.workoutTemplate, .update, updated: 60, id: "B2"),
+            entry(.workoutTemplate, .delete, updated: 65, id: "B1"),
+        ]
+        let expectedIDs = expected.map(\.entityID)
+        for entry in expected.reversed() {
+            context.insert(entry)
+            try context.save()
+        }
+
+        let client = FakeSyncClient()
+        try await SyncCoordinator(client: client).run(ownerTokenIdentifier: owner, context: context)
+
+        XCTAssertEqual(client.tombstones.map(\.1), expectedIDs)
+    }
+
+    func testRunSendsOnlyTheOwnersDueEntries() async throws {
+        let owner = "issuer|owner_a"
+        let now = Date(timeIntervalSince1970: 1_000)
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        context.insert(SyncCursorState(
+            ownerTokenIdentifier: owner,
+            hasBootstrappedSettingsExercises: true,
+            hasBootstrappedWorkoutGraph: true
+        ))
+        func insertEntry(
+            _ kind: SyncEntityKind = .exercise, _ status: SyncOutboxStatus = .pending,
+            owner entryOwner: String?, nextAttemptAt: Date? = nil
+        ) -> UUID {
+            let entry = SyncOutboxEntry(
+                entityKind: kind, entityID: UUID(), operation: .delete, status: status,
+                ownerTokenIdentifier: entryOwner, createdAt: now, updatedAt: now
+            )
+            entry.nextAttemptAt = nextAttemptAt
+            context.insert(entry)
+            return entry.entityID
+        }
+        let due = [
+            insertEntry(owner: owner),
+            insertEntry(.exercise, .failed, owner: owner, nextAttemptAt: now),
+        ]
+        let kept = [
+            insertEntry(owner: "issuer|owner_b"),
+            insertEntry(owner: nil),
+            insertEntry(.seedMetadata, owner: owner),
+            insertEntry(.exercise, .blocked, owner: owner),
+            insertEntry(.exercise, .completed, owner: owner),
+            insertEntry(.exercise, .failed, owner: owner, nextAttemptAt: now.addingTimeInterval(1)),
+        ]
+        try context.save()
+
+        let client = FakeSyncClient()
+        try await SyncCoordinator(client: client, clock: { now }).run(ownerTokenIdentifier: owner, context: context)
+
+        XCTAssertEqual(client.tombstones.map(\.1), due)
+        XCTAssertEqual(Set(try context.fetch(FetchDescriptor<SyncOutboxEntry>()).map(\.entityID)), Set(kept))
+    }
+
+    func testRecordQueuedDuringAnUploadIsSentByTheNextRun() async throws {
+        let owner = "issuer|owner_a"
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        context.insert(SyncCursorState(
+            ownerTokenIdentifier: owner,
+            hasBootstrappedSettingsExercises: true,
+            hasBootstrappedWorkoutGraph: true
+        ))
+        func queueExercise(_ name: String) throws -> String {
+            let exercise = Exercise(
+                name: name, category: .strength, equipment: .barbell, primaryMuscle: "Back",
+                syncOwnerTokenIdentifier: owner
+            )
+            context.insert(exercise)
+            try SyncOutboxRecorder().recordCreate(
+                entityKind: .exercise, entityID: exercise.id, ownerTokenIdentifier: owner, context: context, now: .now
+            )
+            try context.save()
+            return exercise.id.uuidString.lowercased()
+        }
+        let first = try queueExercise("First")
+        var second: String?
+        let client = FakeSyncClient()
+        client.whileExerciseUploadInFlight = {
+            if second == nil { second = try? queueExercise("Second") }
+        }
+        let coordinator = SyncCoordinator(client: client)
+
+        try await coordinator.run(ownerTokenIdentifier: owner, context: context)
+        XCTAssertEqual(client.upsertedExercises.map(\.clientId), [first])
+
+        try await coordinator.run(ownerTokenIdentifier: owner, context: context)
+        XCTAssertEqual(client.upsertedExercises.map(\.clientId), [first, try XCTUnwrap(second)])
+        XCTAssertTrue(try context.fetch(FetchDescriptor<SyncOutboxEntry>()).isEmpty)
+    }
 }
 
 final class FakeSyncClient: SyncClient, @unchecked Sendable {
