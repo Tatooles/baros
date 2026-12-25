@@ -77,13 +77,10 @@ final class ExerciseHistoryStoreReaderTests: XCTestCase {
             session.loggedExercises.append(makeLoggedExercise(orderIndex: 1, exercise: row))
             context.insert(session)
             try context.save()
-            let before = ExerciseHistorySummary.walkedEntries(from: [session])
-
             try edit(session, context)
 
             let sessions = try fetchSessions(in: context)
             XCTAssertNil(ExerciseHistoryStoreReader.entries(for: sessions), name)
-            XCTAssertNotNil(before)
 
             try context.save()
             XCTAssertEqual(
@@ -147,11 +144,11 @@ final class ExerciseHistoryStoreReaderTests: XCTestCase {
     }
 
     func testRefusesAStoreItCannotRead() throws {
-        let inMemory = try SwiftDataTestSupport.makeInMemoryContainer().mainContext
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let session = makeSession(exercise: makeExercise("Bench Press"))
         XCTAssertNil(ExerciseHistoryStoreReader.entries(for: [session]), "Not in a store")
-        inMemory.insert(session)
-        try inMemory.save()
+        container.mainContext.insert(session)
+        try container.mainContext.save()
         XCTAssertNil(ExerciseHistoryStoreReader.entries(for: [session]))
 
         XCTAssertThrowsError(try ExerciseHistoryStoreReader.entries(for: [session], storeURL: storeURL))

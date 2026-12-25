@@ -80,8 +80,8 @@ enum ExerciseHistoryStoreReader {
         let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
         context.persistentStoreCoordinator = coordinator
         return try context.performAndWait {
-            // Both queries read the same version of the store, whatever is saved between them.
-            try context.setQueryGenerationFrom(.current)
+            // Workouts are only saved on the main actor, which waits here, so nothing changes between the
+            // queries. Pinning a query generation would write to the store.
             let setCounts = try completedSetCounts(in: context)
             return try rows(withCompletedSetCounts: setCounts, in: context)
         }
