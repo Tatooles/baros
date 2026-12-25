@@ -1318,6 +1318,56 @@ final class SyncSchedulerStatusTests: XCTestCase {
         XCTAssertTrue(try context.fetch(FetchDescriptor<SyncOutboxEntry>()).isEmpty)
     }
 
+    func testRejectionInAnEarlyPageIsReportedOnceTheRestHasUploaded() async throws {
+        let owner = "issuer|owner_a"
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        context.insert(SyncCursorState(
+            ownerTokenIdentifier: owner,
+            hasBootstrappedSettingsExercises: true,
+            hasBootstrappedWorkoutGraph: true
+        ))
+        for index in 0..<60 {
+            let exercise = Exercise(
+                name: "Exercise \(index)",
+                category: .strength,
+                equipment: .barbell,
+                primaryMuscle: "Back",
+                syncOwnerTokenIdentifier: owner
+            )
+            context.insert(exercise)
+            try SyncOutboxRecorder().recordUpdate(
+                entityKind: .exercise,
+                entityID: exercise.id,
+                ownerTokenIdentifier: owner,
+                context: context,
+                now: Date(timeIntervalSince1970: TimeInterval(index))
+            )
+        }
+        try context.save()
+
+        let client = FakeSyncClient()
+        client.onUpsertExercise = { record in
+            if record.name == "Exercise 0" {
+                throw SyncServerRejection(code: "invalidPayload", message: "bad")
+            }
+        }
+        let scheduler = SyncScheduler(
+            coordinator: SyncCoordinator(client: client),
+            modelContext: context
+        )
+        scheduler.currentOwnerTokenIdentifier = owner
+
+        scheduler.requestSync()
+        try await waitUntil {
+            (scheduler.lastFailure != nil || scheduler.lastSyncedAt != nil) && !scheduler.isSyncing
+        }
+
+        XCTAssertEqual(client.upsertedExercises.count, 59)
+        XCTAssertEqual(scheduler.lastFailure?.reason, .failedOutboxPush)
+        XCTAssertNil(scheduler.lastSyncedAt)
+    }
+
     func testSuccessfulCappedPageClearsResolvedFailureBeforeNextInitialPullInterruption() async throws {
         let owner = "issuer|owner_a"
         let container = try SwiftDataTestSupport.makeInMemoryContainer()

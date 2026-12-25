@@ -678,39 +678,37 @@ public final class SyncCoordinator {
     /// looks like a server problem rather than a bad record.
     private func pushPendingEntries(ownerTokenIdentifier: String, context: ModelContext) async throws -> SyncPushResult {
         let runStartedAt = clock()
-        let fetchedEntries = try recorder.entriesForPush(
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
-        )
-        .filter { SyncRejectionPolicy.isDue(nextAttemptAt: $0.nextAttemptAt, now: runStartedAt) }
+        // One read serves the queue and the parent lookup: nothing suspends
+        // between here and the first upload, so the outbox can't change.
+        let activeEntries = try activeOutboxEntries(context: context)
+        let fetchedEntries = activeEntries.filter { entry in
+            (entry.status == .pending || entry.status == .failed)
+                && entry.ownerTokenIdentifier == ownerTokenIdentifier
+                && entry.entityKind?.isV1Synced == true
+                && SyncRejectionPolicy.isDue(nextAttemptAt: entry.nextAttemptAt, now: runStartedAt)
+        }
         // Entries that wait for a rejected parent are passed over without using
         // up the batch, so a large rejected workout cannot starve the queue.
+        // Each entry's sort key is read once, not in every comparison, because
+        // model reads are slow and thousands of entries can wait.
         let entries = fetchedEntries
-            .sorted { lhs, rhs in
-                let lhsRank = syncPushRank(for: lhs)
-                let rhsRank = syncPushRank(for: rhs)
-                if lhsRank != rhsRank {
-                    return lhsRank < rhsRank
-                }
-                let lhsIsDurableRetry = lhs.status == .failed
-                let rhsIsDurableRetry = rhs.status == .failed
-                if lhsIsDurableRetry != rhsIsDurableRetry {
-                    return !lhsIsDurableRetry
-                }
-                if lhs.updatedAt != rhs.updatedAt {
-                    return lhs.updatedAt < rhs.updatedAt
-                }
-                if lhs.createdAt != rhs.createdAt {
-                    return lhs.createdAt < rhs.createdAt
-                }
-                // Records changed together share their times; keep their order stable.
-                return lhs.entityID.uuidString < rhs.entityID.uuidString
+            .map { entry in
+                (entry: entry, key: (
+                    syncPushRank(for: entry),
+                    entry.status == .failed ? 1 : 0, // durable retries go last
+                    entry.updatedAt,
+                    entry.createdAt,
+                    // Records changed together share their times; keep their order stable.
+                    entry.entityID.uuidString
+                ))
             }
+            .sorted { $0.key < $1.key }
+            .map(\.entry)
         var attemptedCount = 0
         var hasMorePendingEntries = false
 
         var activeEntriesByKey: [SyncOutboxKey: [SyncOutboxEntry]] = [:]
-        for entry in try activeOutboxEntries(context: context) {
+        for entry in activeEntries {
             if let key = entry.outboxKey {
                 activeEntriesByKey[key, default: []].append(entry)
             }

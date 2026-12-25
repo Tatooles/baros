@@ -590,6 +590,9 @@ public final class SyncScheduler {
         ownerTokenIdentifier: String?,
         context: ModelContext
     ) {
+        // Runs after every batch of uploads; with no failure to clear, skip
+        // reading the whole outbox.
+        guard lastFailure != nil else { return }
         let hasFailedOutboxEntries = hasFailedActiveV1OutboxEntries(
             ownerTokenIdentifier: ownerTokenIdentifier,
             context: context
