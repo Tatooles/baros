@@ -23,6 +23,7 @@ import "./WorkoutDemo.css";
       <img
         id="history"
         hidden
+        loading="lazy"
         src="/assets/baros-workout-history.jpg"
         width="1206"
         height="2622"
@@ -84,6 +85,8 @@ import "./WorkoutDemo.css";
   new IntersectionObserver(
     (entries) => {
       const onScreen = entries[entries.length - 1].intersectionRatio >= 0.5;
+      // Fetch the hidden image now, so the first tap on Last time doesn't show an empty frame.
+      if (onScreen) history.loading = "eager";
       if (!onScreen) video.pause();
       else if (wantsPlayback) play();
     },
