@@ -6,9 +6,11 @@ import XCTest
 final class WorkoutHistoryExporterTests: XCTestCase {
     private let ownerA = "issuer|owner_a"
     private let ownerB = "issuer|owner_b"
+    private var container: ModelContainer!
     private var directory: URL!
 
     override func setUp() async throws {
+        container = try SwiftDataTestSupport.makeInMemoryContainer()
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -16,10 +18,11 @@ final class WorkoutHistoryExporterTests: XCTestCase {
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: directory)
+        container = nil
     }
 
     func testFileHoldsOnlyTheOwnersCompletedWorkoutsByteForByte() async throws {
-        let context = try SwiftDataTestSupport.makeInMemoryContainer().mainContext
+        let context = container.mainContext
         insertTrickyWorkouts(in: context)
         for (index, owner) in [ownerB, ownerA, ownerA].enumerated() {
             let hidden = insertWorkout(id: 90 + index, title: "Hidden", owner: owner, in: context)
@@ -30,11 +33,11 @@ final class WorkoutHistoryExporterTests: XCTestCase {
 
         let contents = try await exportedText(from: context, unit: .kilograms)
 
-        XCTAssertEqual(contents, trickyWorkoutsFile)
+        XCTAssertEqual(Data(contents.utf8), Data(trickyWorkoutsFile.utf8), contents)
     }
 
     func testFileIncludesUnsavedEditsWithoutSavingThem() async throws {
-        let context = try SwiftDataTestSupport.makeInMemoryContainer().mainContext
+        let context = container.mainContext
         context.autosaveEnabled = false
         let edited = insertWorkout(id: 1, title: "Saved title", owner: ownerA, in: context)
         let deleted = insertWorkout(id: 2, title: "Deleted", owner: ownerA, in: context)
@@ -53,7 +56,7 @@ final class WorkoutHistoryExporterTests: XCTestCase {
     }
 
     func testOwnerChangeDuringExportDiscardsTheFile() async throws {
-        let context = try SwiftDataTestSupport.makeInMemoryContainer().mainContext
+        let context = container.mainContext
         insertWorkout(id: 1, title: "Push", owner: ownerA, in: context)
         try context.save()
         var owners = [ownerA, ownerB]
@@ -68,7 +71,7 @@ final class WorkoutHistoryExporterTests: XCTestCase {
     }
 
     func testCancelledExportWritesNoFile() async throws {
-        let context = try SwiftDataTestSupport.makeInMemoryContainer().mainContext
+        let context = container.mainContext
         insertWorkout(id: 1, title: "Push", owner: ownerA, in: context)
         try context.save()
 
@@ -83,7 +86,7 @@ final class WorkoutHistoryExporterTests: XCTestCase {
     }
 
     func testNoCompletedWorkoutsReturnsNoFile() async throws {
-        let context = try SwiftDataTestSupport.makeInMemoryContainer().mainContext
+        let context = container.mainContext
         insertWorkout(id: 1, title: "Someone else's", owner: ownerB, in: context)
         try context.save()
 
@@ -96,7 +99,7 @@ final class WorkoutHistoryExporterTests: XCTestCase {
     }
 
     func testWriteFailureIsThrown() async throws {
-        let context = try SwiftDataTestSupport.makeInMemoryContainer().mainContext
+        let context = container.mainContext
         insertWorkout(id: 1, title: "Push", owner: ownerA, in: context)
         try context.save()
         try FileManager.default.removeItem(at: directory)
@@ -180,7 +183,20 @@ final class WorkoutHistoryExporterTests: XCTestCase {
         set.loggedExercise = exercise
     }
 
-    private var trickyWorkoutsFile: String { "PENDING" }
+    /// Written by the exporter that walked relationships on the main actor, before this one replaced it.
+    private let trickyWorkoutsFile = [
+        "workout_date,workout_title,workout_notes,exercise_order,exercise_name,exercise_notes,set_order,set_kind,is_completed,weight,reps,unit,rpe,set_notes,completed_at,workout_id,logged_exercise_id,set_id,superset,duration_seconds",
+        "1970-01-01T00:00:00Z,'=1+1,≠ café,1,Row,,1,working,false,,8,kilograms,,,,00000000-0000-0000-0000-000000000002,00000000-0000-0000-0000-000000000015,00000000-0000-0000-0000-000000000027,,",
+        "2023-11-14T22:13:21Z,\"Legs 🦵🏽, \"\"heavy\"\"\",\"one",
+        "two\rthree\",1,Squat,,1,warmup,false,0,,kilograms,,,,00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000011,00000000-0000-0000-0000-000000000021,1,",
+        "2023-11-14T22:13:21Z,\"Legs 🦵🏽, \"\"heavy\"\"\",\"one",
+        "two\rthree\",1,Squat,,2,working,true,102.058,3,kilograms,8.5,'\u{200B}@x,2023-11-14T22:15:00Z,00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000011,00000000-0000-0000-0000-000000000022,1,",
+        "2023-11-14T22:13:21Z,\"Legs 🦵🏽, \"\"heavy\"\"\",\"one",
+        "two\rthree\",2,Curl,'\t-slow,1,drop,false,19.108,12,kilograms,,,,00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000012,00000000-0000-0000-0000-000000000024,1,",
+        "2023-11-14T22:13:21Z,\"Legs 🦵🏽, \"\"heavy\"\"\",\"one",
+        "two\rthree\",3,Plank,\"💪,\",1,working,false,,,kilograms,,,,00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000013,00000000-0000-0000-0000-000000000025,,90",
+        ""
+    ].joined(separator: "\n")
 
     private func uuid(_ value: Int) -> UUID {
         UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", value))!
