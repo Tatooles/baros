@@ -728,11 +728,14 @@ final class HistoryPersistenceTests: XCTestCase {
                 sessions: models.sessions, exercises: models.exercises, ownerTokenIdentifier: owner
             ).resolvedHistory
         }
-        func assertRefreshes(_ name: String, after change: () async throws -> Void) async throws {
+        func assertRefreshes(
+            _ name: String, completedSets: Int, after change: () async throws -> Void
+        ) async throws {
             let before = try fetch()
             let refresh = expectation(description: name)
             refresh.assertForOverFulfill = false
-            try withObservationTracking { _ = try shownHistory() } onChange: { refresh.fulfill() }
+            let shown = withObservationTracking { Result { try shownHistory() } } onChange: { refresh.fulfill() }
+            _ = try shown.get()
 
             try await change()
 
@@ -749,6 +752,7 @@ final class HistoryPersistenceTests: XCTestCase {
                 ).summaries,
                 name
             )
+            XCTAssertEqual(try shownHistory().summaries.reduce(0) { $0 + $1.completedSetCount }, completedSets, name)
         }
         func edit(_ change: (inout CompletedWorkoutEditDraft) -> Void) throws {
             var draft = CompletedWorkoutEditDraft(session: fixture.session)
@@ -758,12 +762,12 @@ final class HistoryPersistenceTests: XCTestCase {
             )
         }
 
-        try await assertRefreshes("sync adds a set") { try await fixture.pull(loggedSet: UUID(), isCompleted: true) }
-        try await assertRefreshes("sync unchecks a set") {
+        try await assertRefreshes("sync adds a set", completedSets: 2) { try await fixture.pull(loggedSet: UUID(), isCompleted: true) }
+        try await assertRefreshes("sync unchecks a set", completedSets: 1) {
             try await fixture.pull(loggedSet: fixture.set.id, isCompleted: false)
         }
-        try await assertRefreshes("edit a set") { try edit { $0.exercises[0].sets[0].isCompleted = true } }
-        try await assertRefreshes("delete a set") { try edit { $0.exercises[0].sets.removeLast() } }
+        try await assertRefreshes("edit a set", completedSets: 2) { try edit { $0.exercises[0].sets[0].isCompleted = true } }
+        try await assertRefreshes("delete a set", completedSets: 1) { try edit { $0.exercises[0].sets[1].isRemoved = true } }
 
         let press = Exercise(
             name: "Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .shoulders,
@@ -773,7 +777,7 @@ final class HistoryPersistenceTests: XCTestCase {
             name: "Overhead Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .shoulders,
             syncOwnerTokenIdentifier: owner
         )
-        try await assertRefreshes("add library exercises") {
+        try await assertRefreshes("add library exercises", completedSets: 1) {
             context.insert(press)
             context.insert(duplicate)
             try context.save()
@@ -787,26 +791,26 @@ final class HistoryPersistenceTests: XCTestCase {
         )
         context.insert(active)
         try context.save()
-        try await assertRefreshes("finish a workout") {
+        try await assertRefreshes("finish a workout", completedSets: 2) {
             try ActiveWorkoutEngine().finishWorkout(active, ownerTokenIdentifier: owner, context: context)
         }
         XCTAssertNotNil(try shownHistory().summary(for: duplicate))
-        try await assertRefreshes("merge exercises") {
+        try await assertRefreshes("merge exercises", completedSets: 2) {
             active.loggedExercises[0].exercise = press
             context.delete(duplicate)
             try context.save()
         }
         XCTAssertNotNil(try shownHistory().summary(for: press))
-        try await assertRefreshes("rename an exercise") {
+        try await assertRefreshes("rename an exercise", completedSets: 2) {
             try ExerciseMutationService().updateExercise(
                 press, name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscle: "Shoulders",
                 notes: "", ownerTokenIdentifier: owner, context: context
             )
         }
-        try await assertRefreshes("archive an exercise") {
+        try await assertRefreshes("archive an exercise", completedSets: 2) {
             try ExerciseMutationService().removeExercise(press, ownerTokenIdentifier: owner, context: context)
         }
-        try await assertRefreshes("delete a workout") {
+        try await assertRefreshes("delete a workout", completedSets: 1) {
             try WorkoutHistoryMutationService().deleteWorkoutHistory(
                 active, ownerTokenIdentifier: owner, context: context
             )

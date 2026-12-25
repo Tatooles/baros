@@ -33,4 +33,5 @@ Preconditions:
 - On a detail screen the back button is labeled `History`, the same as the tab. Press the tab scoped to the tab bar (`-s "Tab Bar"`), and use the top-left ref to go back.
 - `--uitest-seed-completed-bench-workout` takes the title as the next argument. Pass it as a second `--launch-args`, or the title flag eats the next flag.
 - An edited set is saved only after `SaveCompletedWorkoutEditButton`. Backing out of the editor discards the change.
+- Exercise history and the exercise picker read an on-disk store directly (`ExerciseHistoryStoreReader`), but walk the models for the baseline's in-memory store. Driving the baseline doesn't prove the direct read; `ExerciseHistoryStoreReaderTests` does.
 - Seeded fixtures carry fixed past dates, such as `Nov 14, 2023` for some seeds. Assert titles and set labels, not dates.
