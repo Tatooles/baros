@@ -48,7 +48,10 @@ struct HistoryView: View {
                 WorkoutHistoryDestinationView(sessionID: sessionID, linksExercises: true)
             case .exercise(let exerciseRoute):
                 if let summary = exerciseHistorySnapshot.resolvedHistory.summary(for: exerciseRoute) {
-                    ExerciseHistoryDetailView(summary: summary)
+                    ExerciseHistoryDetailView(
+                        summary: summary,
+                        performances: exerciseHistorySnapshot.performances(for: summary, in: modelContext)
+                    )
                 } else {
                     EmptyStateView(
                         title: "No Exercise History",
@@ -377,15 +380,17 @@ struct ExerciseHistorySaveChanges {
         self.changes = changes
     }
 
+    /// Pass `includingInserts` when no query on `WorkoutSession` or `Exercise` reports new rows.
     @MainActor
-    func affectsCompletedHistory(in context: ModelContext) -> Bool {
+    func affectsCompletedHistory(in context: ModelContext, includingInserts: Bool = false) -> Bool {
         if changes.invalidatedAllIdentifiers {
             return true
         }
         if changes.deletedIDs.contains(where: Self.isHistoryInput) {
             return true
         }
-        return changes.updatedIDs.contains { identifier in
+        let changedIDs = includingInserts ? changes.updatedIDs.union(changes.insertedIDs) : changes.updatedIDs
+        return changedIDs.contains { identifier in
             Self.isHistoryInput(identifier)
                 && !Self.belongsToNonCompletedWorkout(identifier, in: context)
         }
@@ -484,6 +489,9 @@ final class ExerciseHistoryViewSnapshot {
     ) -> ResolvedExerciseHistory
 
     private let resolveHistory: () -> ResolvedExerciseHistory
+    private let sessions: [WorkoutSession]
+    private let ownerTokenIdentifier: String?
+    private var performancesBySummary: [ExerciseHistorySummary: ExerciseHistoryPerformances] = [:]
 
     private(set) lazy var resolvedHistory = resolveHistory()
 
@@ -493,6 +501,8 @@ final class ExerciseHistoryViewSnapshot {
         ownerTokenIdentifier: String?,
         resolveHistory: @escaping ResolveHistory = ExerciseHistorySummary.makeResolvedHistory
     ) {
+        self.sessions = sessions
+        self.ownerTokenIdentifier = ownerTokenIdentifier
         self.resolveHistory = {
             #if DEBUG
             let startedAt = ProcessInfo.processInfo.systemUptime
@@ -508,6 +518,31 @@ final class ExerciseHistoryViewSnapshot {
                 ownerTokenIdentifier
             )
         }
+    }
+
+    /// Loaded once per snapshot, so a re-render reads nothing. A change to completed history
+    /// replaces the snapshot, and the next render loads the new rows.
+    func performances(
+        for summary: ExerciseHistorySummary,
+        in context: ModelContext
+    ) -> ExerciseHistoryPerformances {
+        if let performances = performancesBySummary[summary] {
+            return performances
+        }
+        let performances = (try? ExerciseHistoryPerformances.fetch(
+            matching: summary,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            in: context
+        )) ?? ExerciseHistoryPerformances(
+            groups: ExerciseHistorySessionGroup.makeGroups(
+                from: sessions,
+                matching: summary,
+                ownerTokenIdentifier: ownerTokenIdentifier
+            ),
+            equipmentRaw: summary.equipmentRaw
+        )
+        performancesBySummary[summary] = performances
+        return performances
     }
 }
 
