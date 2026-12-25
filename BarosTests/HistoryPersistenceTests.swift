@@ -707,6 +707,114 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertGreaterThan(forwarder.deliveredCount, 0)
     }
 
+    /// History, the exercise picker and quick history all show `ExerciseHistoryViewState`. Reading the
+    /// store observes no set or logged exercise, so each saved change must reach them another way.
+    func testExerciseHistoryRefreshesAfterEachChangeSavedToDisk() async throws {
+        let storeDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BarosHistoryRefreshTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: storeDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: storeDirectory) }
+        let fixture = try makeSyncedHistoryFixture(storeURL: storeDirectory.appendingPathComponent("Baros.store"))
+        let context = fixture.context, owner = fixture.owner
+        let state = makeExerciseHistoryViewState(resolutionCounter: ExerciseHistoryResolutionCounter())
+        let forwarder = ImmediateHistorySaveForwarder(state: state, context: context)
+
+        func fetch() throws -> (sessions: [WorkoutSession], exercises: [Exercise]) {
+            (try context.fetch(FetchDescriptor<WorkoutSession>()), try context.fetch(FetchDescriptor<Exercise>()))
+        }
+        func shownHistory() throws -> ResolvedExerciseHistory {
+            let models = try fetch()
+            return state.snapshot(
+                sessions: models.sessions, exercises: models.exercises, ownerTokenIdentifier: owner
+            ).resolvedHistory
+        }
+        func assertRefreshes(_ name: String, after change: () async throws -> Void) async throws {
+            let before = try fetch()
+            let refresh = expectation(description: name)
+            refresh.assertForOverFulfill = false
+            try withObservationTracking { _ = try shownHistory() } onChange: { refresh.fulfill() }
+
+            try await change()
+
+            // `@Query` redraws the view for a different list of models, observation for the rest.
+            let after = try fetch()
+            if before.sessions != after.sessions || before.exercises != after.exercises { refresh.fulfill() }
+            await fulfillment(of: [refresh], timeout: 0)
+            let visible = WorkoutSession.visibleCompletedSessions(from: after.sessions, ownerTokenIdentifier: owner)
+            XCTAssertNotNil(ExerciseHistoryStoreReader.entries(for: visible), "\(name): not read from the store")
+            XCTAssertEqual(
+                try shownHistory().summaries,
+                ExerciseHistorySummary.makeIndex(from: ExerciseHistorySummary.walkedEntries(from: visible)).resolved(
+                    for: ExerciseHistoryVisibilityScope(exercises: after.exercises, ownerTokenIdentifier: owner)
+                ).summaries,
+                name
+            )
+        }
+        func edit(_ change: (inout CompletedWorkoutEditDraft) -> Void) throws {
+            var draft = CompletedWorkoutEditDraft(session: fixture.session)
+            change(&draft)
+            try WorkoutHistoryMutationService().saveCompletedWorkoutEdit(
+                draft, for: fixture.session, ownerTokenIdentifier: owner, context: context
+            )
+        }
+
+        try await assertRefreshes("sync adds a set") { try await fixture.pull(loggedSet: UUID(), isCompleted: true) }
+        try await assertRefreshes("sync unchecks a set") {
+            try await fixture.pull(loggedSet: fixture.set.id, isCompleted: false)
+        }
+        try await assertRefreshes("edit a set") { try edit { $0.exercises[0].sets[0].isCompleted = true } }
+        try await assertRefreshes("delete a set") { try edit { $0.exercises[0].sets.removeLast() } }
+
+        let press = Exercise(
+            name: "Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .shoulders,
+            syncOwnerTokenIdentifier: owner
+        )
+        let duplicate = Exercise(
+            name: "Overhead Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .shoulders,
+            syncOwnerTokenIdentifier: owner
+        )
+        try await assertRefreshes("add library exercises") {
+            context.insert(press)
+            context.insert(duplicate)
+            try context.save()
+        }
+        let active = WorkoutSession(
+            title: "Active", startedAt: Date(timeIntervalSince1970: 200), status: .active, source: .blank,
+            syncOwnerTokenIdentifier: owner,
+            loggedExercises: [
+                LoggedExercise(orderIndex: 0, exercise: duplicate, sets: [LoggedSet(orderIndex: 0, isCompleted: true)])
+            ]
+        )
+        context.insert(active)
+        try context.save()
+        try await assertRefreshes("finish a workout") {
+            try ActiveWorkoutEngine().finishWorkout(active, ownerTokenIdentifier: owner, context: context)
+        }
+        XCTAssertNotNil(try shownHistory().summary(for: duplicate))
+        try await assertRefreshes("merge exercises") {
+            active.loggedExercises[0].exercise = press
+            context.delete(duplicate)
+            try context.save()
+        }
+        XCTAssertNotNil(try shownHistory().summary(for: press))
+        try await assertRefreshes("rename an exercise") {
+            try ExerciseMutationService().updateExercise(
+                press, name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscle: "Shoulders",
+                notes: "", ownerTokenIdentifier: owner, context: context
+            )
+        }
+        try await assertRefreshes("archive an exercise") {
+            try ExerciseMutationService().removeExercise(press, ownerTokenIdentifier: owner, context: context)
+        }
+        try await assertRefreshes("delete a workout") {
+            try WorkoutHistoryMutationService().deleteWorkoutHistory(
+                active, ownerTokenIdentifier: owner, context: context
+            )
+        }
+        XCTAssertEqual(try shownHistory().summaries.map(\.name), ["Bench Press"])
+        XCTAssertGreaterThan(forwarder.deliveredCount, 0)
+    }
+
     func testExerciseHistoryViewStateIgnoresSavesConfinedToAnActiveWorkout() throws {
         let fixture = try makeHistoryViewPerformanceFixture()
         let context = fixture.container.mainContext
