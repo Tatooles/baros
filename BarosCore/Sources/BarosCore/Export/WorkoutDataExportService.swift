@@ -14,27 +14,44 @@ public struct WorkoutDataExportService {
         return formatter
     }
 
-    public func csv(
+    /// Reads a session's exercises and an exercise's sets from their relationships unless told
+    /// otherwise. `WorkoutHistoryExporter` passes rows it has already fetched.
+    func csv(
         for sessions: [WorkoutSession],
         unit: MeasurementUnit,
-        ownerTokenIdentifier: String? = nil
+        ownerTokenIdentifier: String? = nil,
+        exercises: (WorkoutSession) -> [LoggedExercise] = { $0.loggedExercises },
+        sets: (LoggedExercise) -> [LoggedSet] = { $0.sets }
     ) -> String {
-        var rows: [[String]] = [Self.header]
+        var rows = [Self.header.joined(separator: ",")]
 
         for session in sortedCompletedSessions(from: sessions, ownerTokenIdentifier: ownerTokenIdentifier) {
-            let loggedExercises = sortedLoggedExercises(from: session)
+            let loggedExercises = sorted(exercises(session))
             let supersets = Self.supersetNumbers(for: loggedExercises)
+            let sessionID = session.id.uuidString
+            let sessionFields = [
+                formatDate(session.startedAt),
+                Self.textField(session.title),
+                Self.textField(session.notes)
+            ].joined(separator: ",")
+
             for loggedExercise in loggedExercises {
-                for set in sortedSets(from: loggedExercise) {
-                    rows.append(row(for: set, loggedExercise: loggedExercise, superset: supersets[loggedExercise.id],
-                                    session: session, unit: unit))
+                let ids = "\(sessionID),\(loggedExercise.id.uuidString)"
+                let superset = supersets[loggedExercise.id].map(String.init) ?? ""
+                let leadingFields = [
+                    sessionFields,
+                    String(loggedExercise.orderIndex + 1),
+                    Self.textField(loggedExercise.exerciseSnapshotName),
+                    Self.textField(loggedExercise.notes)
+                ].joined(separator: ",")
+
+                for set in sorted(sets(loggedExercise)) {
+                    rows.append(row(for: set, leadingFields: leadingFields, ids: ids, superset: superset, unit: unit))
                 }
             }
         }
 
-        return rows
-            .map { $0.map(Self.escape).joined(separator: ",") }
-            .joined(separator: "\n") + "\n"
+        return rows.joined(separator: "\n") + "\n"
     }
 
     private static let header = [
@@ -87,8 +104,8 @@ public struct WorkoutDataExportService {
             }
     }
 
-    private func sortedLoggedExercises(from session: WorkoutSession) -> [LoggedExercise] {
-        session.loggedExercises
+    private func sorted(_ loggedExercises: [LoggedExercise]) -> [LoggedExercise] {
+        loggedExercises
             .filter { !$0.isDeleted }
             .sorted { lhs, rhs in
                 if lhs.orderIndex != rhs.orderIndex {
@@ -99,8 +116,8 @@ public struct WorkoutDataExportService {
             }
     }
 
-    private func sortedSets(from loggedExercise: LoggedExercise) -> [LoggedSet] {
-        loggedExercise.sets
+    private func sorted(_ sets: [LoggedSet]) -> [LoggedSet] {
+        sets
             .filter { !$0.isDeleted }
             .sorted { lhs, rhs in
                 if lhs.orderIndex != rhs.orderIndex {
@@ -111,24 +128,21 @@ public struct WorkoutDataExportService {
             }
     }
 
+    /// Only the text columns can hold a character that needs quoting; the rest are numbers, dates,
+    /// ids and fixed words.
     private func row(
         for set: LoggedSet,
-        loggedExercise: LoggedExercise,
-        superset: Int?,
-        session: WorkoutSession,
+        leadingFields: String,
+        ids: String,
+        superset: String,
         unit: MeasurementUnit
-    ) -> [String] {
+    ) -> String {
         let validWeight = WorkoutNumericInputPolicy.validatedWeight(set.weight)
         let validReps = WorkoutNumericInputPolicy.validatedReps(set.reps)
         let validRPE = WorkoutNumericInputPolicy.validatedRPE(set.rpe)
 
         return [
-            formatDate(session.startedAt),
-            Self.neutralizedText(session.title),
-            Self.neutralizedText(session.notes),
-            String(loggedExercise.orderIndex + 1),
-            Self.neutralizedText(loggedExercise.exerciseSnapshotName),
-            Self.neutralizedText(loggedExercise.notes),
+            leadingFields,
             String(set.orderIndex + 1),
             set.kind.rawValue,
             String(set.isCompleted),
@@ -136,23 +150,24 @@ public struct WorkoutDataExportService {
             validReps.map(String.init) ?? "",
             unit.rawValue,
             validRPE.map(Self.formatDouble) ?? "",
-            Self.neutralizedText(set.notes),
+            Self.textField(set.notes),
             set.completedAt.map(formatDate) ?? "",
-            session.id.uuidString,
-            loggedExercise.id.uuidString,
+            ids,
             set.id.uuidString,
-            superset.map(String.init) ?? "",
+            superset,
             WorkoutNumericInputPolicy.validatedDuration(set.durationSeconds).map(String.init) ?? ""
-        ]
+        ].joined(separator: ",")
     }
 
     private func formatDate(_ date: Date) -> String {
         dateFormatter.string(from: date)
     }
 
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
     private static func formatDouble(_ value: Double) -> String {
         let rounded = (value * 1_000).rounded() / 1_000
-        var formatted = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), rounded)
+        var formatted = String(format: "%.3f", locale: posixLocale, rounded)
 
         while formatted.last == "0" {
             formatted.removeLast()
@@ -163,6 +178,10 @@ public struct WorkoutDataExportService {
         }
 
         return formatted == "-0" ? "0" : formatted
+    }
+
+    private static func textField(_ value: String) -> String {
+        value.isEmpty ? "" : escape(neutralizedText(value))
     }
 
     private static func escape(_ field: String) -> String {
