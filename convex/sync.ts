@@ -1470,8 +1470,8 @@ const maxUploadBatchEntries = 250;
 // Convex fails a mutation after 1 second of its own code, 4,096 queries, or
 // 16 MiB read or written. The entry count bounds none of these: one workout's
 // tombstone deletes everything under it, and one record can hold long notes.
-// The document budget covers time and queries, and a full batch without
-// cascades uses about half of it.
+// The document budget covers time and queries. A full batch of finished or
+// deleted workouts stays within it.
 const uploadBatchBudget = {
   documents: 2000,
   bytes: 8 * 1024 * 1024,
