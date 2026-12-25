@@ -118,6 +118,11 @@ public final class WorkoutSession: Identifiable {
         }
     }
 
+    /// One completed workout by id. The caller still applies `visibleCompletedSessions`.
+    public static func completed(id: UUID) -> FetchDescriptor<WorkoutSession> {
+        FetchDescriptor(predicate: #Predicate { $0.id == id && $0.statusRaw == "completed" })
+    }
+
     /// The sessions with a row linked to any of the exercises, in no particular
     /// order. Unlinked rows aren't included: they never match a library
     /// exercise's `ExerciseHistoryRoute`.

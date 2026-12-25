@@ -153,6 +153,24 @@ final class WorkoutHistoryLookupTests: XCTestCase {
         XCTAssertGreaterThan(foundHistory, 100)
     }
 
+    // MARK: - One completed workout
+
+    func testCompletedDescriptorFindsOnlyThatCompletedWorkout() throws {
+        let bench = insertExercise("Bench")
+        let wanted = insertWorkout([bench])
+        insertWorkout([bench])
+        let active = insertWorkout([bench], status: .active)
+        try context.save()
+
+        XCTAssertEqual(try context.fetch(WorkoutSession.completed(id: wanted.id)).map(\.id), [wanted.id])
+        XCTAssertTrue(try context.fetch(WorkoutSession.completed(id: active.id)).isEmpty)
+        XCTAssertTrue(try context.fetch(WorkoutSession.completed(id: UUID())).isEmpty)
+        // The view tells a deleted or other owner's workout apart afterwards.
+        wanted.markDeletedCascade()
+        let found = try context.fetch(WorkoutSession.completed(id: wanted.id))
+        XCTAssertTrue(WorkoutSession.visibleCompletedSessions(from: found, ownerTokenIdentifier: owner).isEmpty)
+    }
+
     // MARK: - Helpers
 
     private func assertRemoval(

@@ -4,16 +4,16 @@ import SwiftUI
 
 struct WorkoutHistoryDestinationView: View {
     let sessionID: UUID
-    var linksExercises = false
+    let linksExercises: Bool
 
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
-    @Query(
-        filter: #Predicate<WorkoutSession> { session in
-            session.statusRaw == "completed"
-        },
-        sort: \WorkoutSession.startedAt,
-        order: .reverse
-    ) private var sessions: [WorkoutSession]
+    @Query private var sessions: [WorkoutSession]
+
+    init(sessionID: UUID, linksExercises: Bool = false) {
+        self.sessionID = sessionID
+        self.linksExercises = linksExercises
+        _sessions = Query(WorkoutSession.completed(id: sessionID))
+    }
 
     private var session: WorkoutSession? {
         WorkoutSession.visibleCompletedSessions(
