@@ -4228,6 +4228,32 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(cursor.exercisesCursor, 40)
     }
 
+    func testRunWithNothingToSyncDoesNotSave() async throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        let client = FakeSyncClient()
+        client.fetchResponse = SyncFetchChangesResponse(
+            userSettings: [],
+            exercises: [],
+            workoutSessions: [],
+            loggedExercises: [],
+            loggedSets: [],
+            cursors: SyncChangeCursors(userSettings: 10, exercises: 20, workoutTemplates: 30),
+            hasMore: SyncHasMore(userSettings: false, exercises: false)
+        )
+        let coordinator = SyncCoordinator(client: client)
+        try await coordinator.run(ownerTokenIdentifier: "issuer|owner_a", context: context)
+
+        let noSave = expectation(forNotification: ModelContext.didSave, object: context)
+        noSave.isInverted = true
+        try await coordinator.run(ownerTokenIdentifier: "issuer|owner_a", context: context)
+        // `didSave` posts synchronously inside `save()`, so there is nothing to wait for.
+        await fulfillment(of: [noSave], timeout: 0)
+
+        XCTAssertEqual(client.fetchRequests.count, 2)
+        XCTAssertEqual(client.fetchRequests.last?.cursors, client.fetchResponse.cursors)
+    }
+
     func testRunDoesNotApplyRemoteExerciseToDifferentOwnerLocalRow() async throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
