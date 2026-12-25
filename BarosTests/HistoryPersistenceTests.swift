@@ -694,7 +694,7 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertEqual(completedSetCount(in: try fixture.snapshot(from: state)), 2, "Set inserted by sync")
         XCTAssertEqual(resolutionCounter.count, 2)
 
-        try await fixture.pull(loggedSet: fixture.set.id, isCompleted: true, deletedAt: 30)
+        try await fixture.pull(loggedSet: fixture.set.id, isCompleted: true, deletedAt: 30, serverUpdatedAt: 60)
         XCTAssertEqual(fixture.session.updatedAt, fixture.savedAt, "Sync deletes the set without touching its session")
         XCTAssertEqual(completedSetCount(in: try fixture.snapshot(from: state)), 1, "Set deleted by sync")
         XCTAssertEqual(resolutionCounter.count, 3)
@@ -988,7 +988,7 @@ final class HistoryPersistenceTests: XCTestCase {
             )
         }
 
-        func pull(loggedSet id: UUID, isCompleted: Bool, deletedAt: Double? = nil) async throws {
+        func pull(loggedSet id: UUID, isCompleted: Bool, deletedAt: Double? = nil, serverUpdatedAt: Double = 50) async throws {
             let client = FakeSyncClient()
             client.fetchResponses = [
                 SyncFetchChangesResponse(
@@ -1002,7 +1002,7 @@ final class HistoryPersistenceTests: XCTestCase {
                             createdAt: 10,
                             updatedAt: 20,
                             deletedAt: deletedAt,
-                            serverUpdatedAt: 50,
+                            serverUpdatedAt: serverUpdatedAt,
                             loggedExerciseClientId: loggedExercise.id.uuidString.lowercased(),
                             orderIndex: id == set.id ? 0 : 1,
                             weight: 185,
@@ -1016,7 +1016,7 @@ final class HistoryPersistenceTests: XCTestCase {
                             sourceLoggedSetID: nil
                         )
                     ],
-                    cursors: SyncChangeCursors(userSettings: 0, exercises: 0, loggedSets: 50),
+                    cursors: SyncChangeCursors(userSettings: 0, exercises: 0, loggedSets: serverUpdatedAt),
                     hasMore: SyncHasMore(userSettings: false, exercises: false)
                 )
             ]
