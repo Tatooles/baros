@@ -89,6 +89,70 @@ final class WorkoutHistoryLookupTests: XCTestCase {
         }
     }
 
+    // MARK: - Starting sets for an added exercise
+
+    func testAddedExerciseIgnoresUnlinkedLegacyRowsWithItsName() throws {
+        let curl = insertExercise("Curl")
+        insertUnlinkedRow(named: "Curl")
+        let edited = insertWorkout([insertExercise("Bench")], day: 10)
+        try context.save()
+        XCTAssertEqual(try assertSameStartingKinds(adding: [curl], to: edited), [[.working]])
+    }
+
+    func testAddedExerciseUsesUnsavedHistory() throws {
+        let curl = insertExercise("Curl")
+        let squat = insertExercise("Squat")
+        let linkedLater = insertWorkout([squat], kinds: [.warmup, .failure], day: 1)
+        let edited = insertWorkout([insertExercise("Bench")], day: 10)
+        try context.save()
+        XCTAssertEqual(try assertSameStartingKinds(adding: [curl], to: edited), [[.working]])
+
+        linkedLater.loggedExercises[0].exercise = curl
+        XCTAssertEqual(try assertSameStartingKinds(adding: [curl], to: edited), [[.warmup, .failure]])
+
+        insertWorkout([curl], kinds: [.drop], day: 2)
+        XCTAssertEqual(try assertSameStartingKinds(adding: [curl, squat], to: edited), [[.drop], [.working]])
+    }
+
+    func testAddedExercisesStartAsAFullHistoryWalkWouldAcrossMessyStores() throws {
+        var random = SeededGenerator(state: 7)
+        let library = (0..<6).map { insertExercise("Exercise \($0)") }
+        let never = insertExercise("Never")
+        var sessions: [WorkoutSession] = []
+        for _ in 0..<60 {
+            let session = insertWorkout(
+                (0..<3).map { _ in library.randomElement(using: &random)! },
+                kinds: (0..<3).map { _ in SetKind.allCases.randomElement(using: &random)! },
+                // Few days, so some workouts share a start time.
+                day: Double(Int.random(in: 0..<25, using: &random)),
+                owner: [owner, owner, nil, "someone else"].randomElement(using: &random)!,
+                status: [.completed, .completed, .completed, .active, .discarded].randomElement(using: &random)!
+            )
+            for row in session.loggedExercises {
+                switch Int.random(in: 0..<8, using: &random) {
+                case 0: row.markDeleted()
+                case 1: row.exercise = nil
+                case 2: row.exerciseSnapshotName = "Renamed"
+                case 3: row.sets.forEach { $0.isCompleted = false }
+                case 4: row.sets[0].markDeleted()
+                default: break
+                }
+            }
+            if Int.random(in: 0..<10, using: &random) == 0 { session.markDeletedCascade() }
+            sessions.append(session)
+        }
+        try context.save()
+
+        var foundHistory = 0
+        for session in sessions where session.status == .completed {
+            for viewer in [owner, nil] {
+                let kinds = try assertSameStartingKinds(adding: library + [never], to: session, viewer: viewer)
+                foundHistory += kinds.filter { $0 != [.working] }.count
+            }
+        }
+        XCTAssertGreaterThan(foundHistory, 100)
+    }
+
     // MARK: - Helpers
 
     private func assertRemoval(
@@ -98,6 +162,24 @@ final class WorkoutHistoryLookupTests: XCTestCase {
         let hasLinkedRow = try context.fetch(FetchDescriptor<LoggedExercise>()).contains { $0.exercise?.id == exercise.id }
         XCTAssertEqual(hasLinkedRow ? .archived : .deleted, expected, "walk: \(message)", file: file, line: line)
         XCTAssertEqual(try exercise.removalOutcome(context: context), expected, message, file: file, line: line)
+    }
+
+    /// Adds with the narrowed history and with every session, and returns the added sets' kinds.
+    @discardableResult
+    private func assertSameStartingKinds(
+        adding exercises: [Exercise], to session: WorkoutSession, viewer: String? = "owner",
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws -> [[SetKind]] {
+        func added(_ history: [WorkoutSession]) -> [[SetKind]] {
+            var draft = CompletedWorkoutEditDraft(session: session)
+            draft.exercises = []
+            draft.appendExercises(exercises, history: history, ownerTokenIdentifier: viewer)
+            return draft.exercises.map { $0.sets.map(\.kind) }
+        }
+        let everySession = try context.fetch(FetchDescriptor<WorkoutSession>())
+        let narrowed = added(try WorkoutSession.sessions(logging: exercises, context: context))
+        XCTAssertEqual(narrowed, added(everySession), file: file, line: line)
+        return narrowed
     }
 
     private func insertExercise(_ name: String) -> Exercise {
@@ -138,5 +220,13 @@ final class WorkoutHistoryLookupTests: XCTestCase {
         row.exerciseSnapshotName = name
         row.exerciseSnapshotEquipmentRaw = ExerciseEquipment.barbell.rawValue
         row.hasSnapshotMetadata = false
+    }
+
+    private struct SeededGenerator: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return state ^ (state >> 32)
+        }
     }
 }

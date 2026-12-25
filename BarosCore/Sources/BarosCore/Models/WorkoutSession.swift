@@ -118,6 +118,19 @@ public final class WorkoutSession: Identifiable {
         }
     }
 
+    /// The sessions with a row linked to any of the exercises, in no particular
+    /// order. Unlinked rows aren't included: they never match a library
+    /// exercise's `ExerciseHistoryRoute`.
+    public static func sessions(logging exercises: [Exercise], context: ModelContext) throws -> [WorkoutSession] {
+        var seen: Set<PersistentIdentifier> = []
+        return try exercises.flatMap { exercise in
+            var rows = LoggedExercise.linked(toExerciseID: exercise.id)
+            rows.relationshipKeyPathsForPrefetching = [\.session]
+            return try context.fetch(rows).compactMap(\.session)
+        }
+        .filter { seen.insert($0.persistentModelID).inserted }
+    }
+
     public static func visibleActiveSessions(
         from sessions: [WorkoutSession],
         ownerTokenIdentifier: String? = nil
