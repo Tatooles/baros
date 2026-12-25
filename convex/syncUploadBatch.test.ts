@@ -239,6 +239,20 @@ async function storedRows(t: TestDb) {
   });
 }
 
+type Row = { table: (typeof tables)[number]; fields: Record<string, unknown> };
+
+function storedRow(entry: Entry, stored: Record<string, unknown>): Row {
+  if (entry.kind === "tombstone") throw new Error("A tombstone is not a row");
+  const { clientId } = entry.record;
+  return { table: entry.kind, fields: { ...entry.record, ...stored, clientId, ownerTokenIdentifier: owner.tokenIdentifier } };
+}
+
+async function insertRows(t: TestDb, rows: Row[]): Promise<void> {
+  await t.run(async (ctx) => {
+    for (const { table, fields } of rows) await ctx.db.insert(table as "exercises", fields as any);
+  });
+}
+
 async function expectSameAsOneByOne(entries: Entry[], nextSize: () => number, seed?: (t: TestDb) => Promise<void>) {
   const single = await testDb();
   const batched = await testDb();
@@ -327,32 +341,24 @@ describe("uploadBatch matches one mutation per entry", () => {
     const vectors = JSON.parse(readFileSync(new URL("./syncSim/merge-vectors.json", import.meta.url), "utf8"));
     vi.setSystemTime(vectors.nowSeconds * 1000);
 
-    const rows: [(typeof tables)[number], Record<string, unknown>][] = [];
-    const entries: Entry[] = [];
+    const cases: { stored: Row | null; entry: Entry }[] = [];
     // The change feed needs its own version per row, so spread the vectors' shared one.
-    const store = (entry: Entry, stored: Record<string, any> | null) => {
-      if (entry.kind === "tombstone" || stored === null) return;
-      rows.push([
-        entry.kind,
-        {
-          ...entry.record,
-          ...stored,
-          clientId: entry.record.clientId,
-          ownerTokenIdentifier: owner.tokenIdentifier,
-          serverUpdatedAt: stored.serverUpdatedAt + rows.length / 10_000,
-        },
-      ]);
-    };
+    const row = (entry: Entry, stored: Record<string, any> | null): Row | null =>
+      stored === null
+        ? null
+        : storedRow(entry, { ...stored, serverUpdatedAt: stored.serverUpdatedAt + cases.length / 10_000 });
     const live = { createdAt: 1, updatedAt: 1, deletedAt: null, serverUpdatedAt: 1 };
-    store(session("live"), live);
-    store(session("deleted"), { ...live, updatedAt: 995, deletedAt: 995 });
+    const parents = [
+      row(session("live"), live),
+      row(session("deleted"), { ...live, updatedAt: 995, deletedAt: 995, serverUpdatedAt: 2 }),
+    ];
 
     vectors.upsert.forEach(([name, updatedAt, deletedAt, base, sameContent, parentDeletedAt]: any[], index: number) => {
       const parent = parentDeletedAt === null ? "live" : "deleted";
       const content = { orderIndex: 0, notes: "stored" };
-      store(loggedExercise(`upsert-${index}`, parent, content), vectors.storedCases[name]);
-      entries.push(
-        loggedExercise(`upsert-${index}`, parent, {
+      cases.push({
+        stored: row(loggedExercise(`upsert-${index}`, parent, content), vectors.storedCases[name]),
+        entry: loggedExercise(`upsert-${index}`, parent, {
           ...content,
           createdAt: 900,
           updatedAt,
@@ -360,31 +366,38 @@ describe("uploadBatch matches one mutation per entry", () => {
           ...(sameContent ? {} : { notes: "new" }),
           ...(base === "absent" ? {} : { baseUpdatedAt: base }),
         }),
-      );
+      });
     });
     vectors.merge.forEach(([layoutSyncOrder, versions, deletedAt, incoming]: any[], index: number) => {
       const { clientId: _clientId, ...stored } = vectors.mergeStored;
       const { orderIndex, supersetGroupID, notes } = stored;
       const content = { orderIndex, supersetGroupID, notes, createdAt: 900 };
-      store(loggedExercise(`merge-${index}`, "live", content), {
-        ...stored,
-        deletedAt,
-        ...(layoutSyncOrder === null ? {} : { layoutSyncOrder }),
-        ...(versions === null ? {} : { publishedVersions: versions }),
+      cases.push({
+        stored: row(loggedExercise(`merge-${index}`, "live", content), {
+          ...stored,
+          deletedAt,
+          ...(layoutSyncOrder === null ? {} : { layoutSyncOrder }),
+          ...(versions === null ? {} : { publishedVersions: versions }),
+        }),
+        entry: loggedExercise(`merge-${index}`, "live", { ...content, ...incoming }),
       });
-      entries.push(loggedExercise(`merge-${index}`, "live", { ...content, ...incoming }));
     });
     vectors.tombstone.forEach(([name, deletedAt]: any[], index: number) => {
-      store(loggedSet(`tombstone-${index}`, "none"), vectors.storedCases[name]);
-      entries.push(tombstone("loggedSets", `tombstone-${index}`, deletedAt));
-    });
-    expect(entries.length).toBe(vectors.upsert.length + vectors.merge.length + vectors.tombstone.length);
-
-    await expectSameAsOneByOne(entries, () => 250, async (t) => {
-      await t.run(async (ctx) => {
-        for (const [table, row] of rows) await ctx.db.insert(table as "exercises", row as any);
+      cases.push({
+        stored: row(loggedSet(`tombstone-${index}`, "none"), vectors.storedCases[name]),
+        entry: tombstone("loggedSets", `tombstone-${index}`, deletedAt),
       });
     });
+    expect(cases.length).toBe(vectors.upsert.length + vectors.merge.length + vectors.tombstone.length);
+
+    // convex-test scans whole tables, so a database per batch keeps this fast.
+    for (let start = 0; start < cases.length; start += 250) {
+      const batch = cases.slice(start, start + 250);
+      const rows = [...parents, ...batch.map(({ stored }) => stored)].filter((stored) => stored !== null);
+      await expectSameAsOneByOne(batch.map(({ entry }) => entry), () => 250, async (t) => {
+        await insertRows(t, rows);
+      });
+    }
   }, 60_000);
 });
 
@@ -556,11 +569,11 @@ describe("uploadBatch stopping early", () => {
     },
     {
       name: "when deletes cascade over many rows",
-      seeded: Array.from({ length: 40 }, (_, index) => workout(`w${index}`)).flat(),
-      entries: Array.from({ length: 40 }, (_, index) => tombstone("workoutSessions", `w${index}`)),
+      seeded: Array.from({ length: 6 }, (_, index) => workout(`w${index}`, 1, 300)).flat(),
+      entries: Array.from({ length: 6 }, (_, index) => tombstone("workoutSessions", `w${index}`)),
       firstCall: (count: number) => {
-        expect(count).toBeGreaterThan(10);
-        expect(count).toBeLessThan(40);
+        expect(count).toBeGreaterThan(1);
+        expect(count).toBeLessThan(6);
       },
     },
     {
@@ -572,7 +585,8 @@ describe("uploadBatch stopping early", () => {
   ])("$name, a shorter reply covers what was applied", async ({ seeded, entries, firstCall }) => {
     const single = await testDb();
     const batched = await testDb();
-    for (const t of [single, batched]) await uploadInBatches(t, seeded, () => 250);
+    const rows = seeded.map((entry, index) => storedRow(entry, { serverUpdatedAt: index + 1 }));
+    for (const t of [single, batched]) await insertRows(t, rows);
 
     const first = await uploadBatch(batched, entries);
     firstCall(first.length);
@@ -582,5 +596,5 @@ describe("uploadBatch stopping early", () => {
     const rest = entries.slice(first.length);
     expect(await uploadInBatches(batched, rest, () => rest.length)).toEqual(await uploadOneByOne(single, rest));
     expect(await storedRows(batched)).toEqual(await storedRows(single));
-  });
+  }, 30_000);
 });

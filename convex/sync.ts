@@ -1467,10 +1467,11 @@ export const tombstone = mutation({
 // change nothing the second time.
 const maxUploadBatchEntries = 250;
 
-// Convex stops a mutation after 1 second of its own code, or 16 MiB read or
-// written. The entry count does not bound either: one workout's tombstone
-// deletes everything under it, and one record can hold long notes. A full
-// batch without cascades uses about half of the document budget.
+// Convex fails a mutation after 1 second of its own code, 4,096 queries, or
+// 16 MiB read or written. The entry count bounds none of these: one workout's
+// tombstone deletes everything under it, and one record can hold long notes.
+// The document budget covers time and queries, and a full batch without
+// cascades uses about half of it.
 const uploadBatchBudget = {
   documents: 2000,
   bytes: 8 * 1024 * 1024,
