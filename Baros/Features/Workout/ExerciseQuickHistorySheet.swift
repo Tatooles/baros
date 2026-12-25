@@ -5,13 +5,13 @@ import SwiftUI
 struct ExerciseQuickHistorySheet: View {
     let loggedExercise: LoggedExercise
     let openFullHistory: (ExerciseHistoryRoute) -> Void
+    @State private var historyState = ExerciseQuickHistoryState()
     @State private var selectedWorkoutID: UUID?
     @AccessibilityFocusState private var focusedWorkoutID: UUID?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
-    @Query(sort: \Exercise.name) private var exercises: [Exercise]
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \UserSettings.createdAt) private var settingsRecords: [UserSettings]
 
     private var weightUnit: MeasurementUnit {
@@ -26,25 +26,15 @@ struct ExerciseQuickHistorySheet: View {
     }
 
     var body: some View {
-        let ownerTokenIdentifier = currentOwnerCoordinator.localDataOwnerTokenIdentifier
         let historyRoute = route
-        let historySnapshot = ExerciseHistoryViewSnapshot(
-            sessions: sessions,
-            exercises: exercises,
-            ownerTokenIdentifier: ownerTokenIdentifier
+        let history = historyState.history(
+            for: historyRoute,
+            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
+            in: modelContext
         )
-        let summary = historySnapshot.resolvedHistory.summary(for: historyRoute)
-        let allGroups = summary.map {
-            ExerciseHistorySessionGroup.makeGroups(
-                from: sessions,
-                matching: $0,
-                ownerTokenIdentifier: ownerTokenIdentifier
-            )
-        } ?? []
-        let recentGroups = Array(allGroups.prefix(3))
-        let records = summary.flatMap {
-            ExerciseHistoryRecords.make(from: allGroups, equipmentRaw: $0.equipmentRaw)
-        }
+        let summary = history?.summary
+        let recentGroups = Array((history?.performances.groups ?? []).prefix(3))
+        let records = history?.performances.records
 
         NavigationStack {
             ScrollView(showsIndicators: false) {
@@ -139,10 +129,67 @@ struct ExerciseQuickHistorySheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { notification in
+            historyState.recordSave(notification, in: modelContext)
+        }
     }
 
     private func showFullHistory(_ historyRoute: ExerciseHistoryRoute) {
         dismiss()
         openFullHistory(historyRoute)
+    }
+}
+
+/// Keeps the sheet's history between renders, and drops it when a save changes completed history.
+@MainActor
+@Observable
+final class ExerciseQuickHistoryState {
+    typealias History = (summary: ExerciseHistorySummary, performances: ExerciseHistoryPerformances)
+    typealias FetchHistory = (ExerciseHistoryRoute, String?, ModelContext) throws -> History?
+
+    private struct Key: Equatable {
+        let route: ExerciseHistoryRoute
+        let ownerTokenIdentifier: String?
+        let savedHistoryChangeCount: Int
+    }
+
+    @ObservationIgnored private let fetchHistory: FetchHistory
+    @ObservationIgnored private var loaded: (key: Key, history: History?)?
+    private var savedHistoryChangeCount = 0
+
+    init(fetchHistory: @escaping FetchHistory = ExerciseHistoryPerformances.fetch(for:ownerTokenIdentifier:in:)) {
+        self.fetchHistory = fetchHistory
+    }
+
+    func history(
+        for route: ExerciseHistoryRoute,
+        ownerTokenIdentifier: String?,
+        in context: ModelContext
+    ) -> History? {
+        let key = Key(
+            route: route,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            savedHistoryChangeCount: savedHistoryChangeCount
+        )
+        if let loaded, loaded.key == key {
+            return loaded.history
+        }
+        do {
+            let history = try fetchHistory(route, ownerTokenIdentifier, context)
+            loaded = (key, history)
+            return history
+        } catch {
+            return nil
+        }
+    }
+
+    func recordSave(_ notification: Notification, in context: ModelContext) {
+        if let savedContext = notification.object as? ModelContext,
+           savedContext.container !== context.container {
+            return
+        }
+        let changes = ExerciseHistorySaveChanges(PreviousSetsCacheSaveChanges(notification: notification))
+        guard changes.affectsCompletedHistory(in: context, includingInserts: true) else { return }
+        savedHistoryChangeCount &+= 1
     }
 }
