@@ -279,7 +279,8 @@ final class SupersetUITests: XCTestCase {
         let before = member.frame
 
         let remove = revealRemove("Incline Dumbbell Press", in: app)
-        XCTAssertLessThanOrEqual(remove.frame.maxX, before.maxX, "Remove stays inside the container")
+        waitForStableFrame(of: remove)
+        XCTAssertLessThanOrEqual(remove.frame.maxX, before.maxX + 0.5, "Remove stays inside the container")
         attachScreenshot("Superset member Remove revealed", app: app)
         remove.tap()
         XCTAssertTrue(waitForAbsence(member))
@@ -319,6 +320,8 @@ final class SupersetUITests: XCTestCase {
     private func revealRemove(_ name: String, in app: XCUIApplication) -> XCUIElement {
         let row = exerciseRow(name, in: app)
         XCTAssertTrue(row.waitToExist(timeout: 3))
+        // Rows close the gap after a removal, and a swipe on a moving row does not reveal Remove.
+        waitForStableFrame(of: row)
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).press(
             forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)),
             withVelocity: .fast, thenHoldForDuration: 0

@@ -3058,7 +3058,9 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(addNoteButton.waitToExist(timeout: 3))
         addNoteButton.tap()
         XCTAssertTrue(noteField.waitToExist(timeout: 3))
-        replaceText(in: noteField, with: savedNote)
+        // The field already has focus. Another tap can drop it, and an empty note then hides.
+        XCTAssertTrue(app.keyboards.firstMatch.waitToExist(timeout: 3))
+        noteField.typeText(savedNote)
         app.buttons["SaveCompletedWorkoutEditButton"].tap()
 
         XCTAssertTrue(displayedNote.waitToExist(timeout: 3))
@@ -3925,6 +3927,8 @@ final class BarosUITests: XCTestCase {
 
         secondWeightField.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitToExist(timeout: 3))
+        // The row scrolls as the keyboard opens, and a swipe during that does not reveal Delete.
+        waitForStableFrame(of: secondWeightField)
         secondWeightField.swipeLeft()
         let deleteButton = app.buttons["DeleteSetButton-0-1"]
         XCTAssertTrue(deleteButton.waitToExist(timeout: 2))
@@ -4630,20 +4634,6 @@ final class BarosUITests: XCTestCase {
     }
 
     @MainActor
-    private func waitForStableFrame(of element: XCUIElement, timeout: TimeInterval = 20) {
-        let deadline = Date().addingTimeInterval(timeout)
-        var previous = element.frame
-        var stableSamples = 0
-        while stableSamples < 3, Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.15)
-            let current = element.frame
-            stableSamples = current == previous ? stableSamples + 1 : 0
-            previous = current
-        }
-        XCTAssertGreaterThanOrEqual(stableSamples, 3, "The control kept moving.")
-    }
-
-    @MainActor
     private func lowestHittableSetWeightField(in app: XCUIApplication) -> XCUIElement {
         guard let root = try? app.snapshot() else {
             XCTFail("Could not snapshot the app.")
@@ -4877,5 +4867,21 @@ extension XCUIElement {
     @discardableResult
     func waitToDisappear(timeout: TimeInterval) -> Bool {
         waitUntil(timeout: timeout) { !exists }
+    }
+}
+
+extension XCTestCase {
+    @MainActor
+    func waitForStableFrame(of element: XCUIElement, timeout: TimeInterval = 20) {
+        let deadline = Date().addingTimeInterval(timeout)
+        var previous = element.frame
+        var stableSamples = 0
+        while stableSamples < 3, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.15) // allow-sleep: samples the frame until it stops changing
+            let current = element.frame
+            stableSamples = current == previous ? stableSamples + 1 : 0
+            previous = current
+        }
+        XCTAssertGreaterThanOrEqual(stableSamples, 3, "The control kept moving.")
     }
 }
