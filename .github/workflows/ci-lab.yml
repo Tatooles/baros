@@ -17,13 +17,14 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 5
       matrix:
         include:
-          - { v: noboot-cached, boot: "no", cache: "yes" }
-          - { v: lateboot-cached, boot: late, cache: "yes" }
-          - { v: earlyboot-cached, boot: early, cache: "yes" }
-          - { v: lateboot-uncached, boot: late, cache: "no" }
+          - { v: smoke-warm-1, boot: "no", cache: "yes", kind: smoke, scheme: Baros }
+          - { v: smoke-warm-2, boot: "no", cache: "yes", kind: smoke, scheme: Baros }
+          - { v: smoke-warm-3, boot: "no", cache: "yes", kind: smoke, scheme: Baros }
+          - { v: unit-warm-1, boot: "no", cache: "yes", kind: unit, scheme: BarosUnitTests }
+          - { v: unit-warm-2, boot: "no", cache: "yes", kind: unit, scheme: BarosUnitTests }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Select Xcode 26.5
@@ -51,7 +52,7 @@ jobs:
           restore-keys: lab-cas-smoke-all-
       - name: Resolve
         run: |
-          xcodebuild -resolvePackageDependencies -project Baros.xcodeproj -scheme Baros \
+          xcodebuild -resolvePackageDependencies -project Baros.xcodeproj -scheme ${{ matrix.scheme }} \
             -disableAutomaticPackageResolution -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
             -derivedDataPath "${RUNNER_TEMP}/DD"
       - name: Late boot
@@ -65,7 +66,7 @@ jobs:
             extra=(ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO COMPILATION_CACHE_ENABLE_CACHING=YES
               COMPILATION_CACHE_CAS_PATH="${RUNNER_TEMP}/XcodeCAS" COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES)
           fi
-          xcodebuild build-for-testing -project Baros.xcodeproj -scheme Baros \
+          xcodebuild build-for-testing -project Baros.xcodeproj -scheme ${{ matrix.scheme }} \
             -destination "${IOS_TEST_DESTINATION}" -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
             -derivedDataPath "${RUNNER_TEMP}/DD" ${extra[@]+"${extra[@]}"} 2>&1 | tee "${RUNNER_TEMP}/build.log" | tail -5
           echo "hits $(grep -c 'cache hit' "${RUNNER_TEMP}/build.log" || true) misses $(grep -c 'cache miss' "${RUNNER_TEMP}/build.log" || true)"
@@ -76,11 +77,11 @@ jobs:
         run: |
           set -o pipefail
           only=()
-          if [[ smoke == smoke ]]; then
+          if [[ "${{ matrix.kind }}" == smoke ]]; then
             for t in testLogWorkoutSmoke testTabNavigationAndFinishSheetSmoke testSettingsEditRequestsSyncInUITestMode testDeleteLocalDataReturnsToSettingsAfterReset; do
               only+=("-only-testing:BarosUITests/BarosUITests/${t}"); done
           fi
-          xcodebuild test-without-building -project Baros.xcodeproj -scheme Baros \
+          xcodebuild test-without-building -project Baros.xcodeproj -scheme ${{ matrix.scheme }} \
             -destination "id=${SIM_UDID}" -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
             -derivedDataPath "${RUNNER_TEMP}/DD" ${only[@]+"${only[@]}"} -retry-tests-on-failure -test-iterations 2 \
             2>&1 | grep -E "Test Suite|Test Case|Executed|error|\*\*"
