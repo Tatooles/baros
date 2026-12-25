@@ -2069,6 +2069,82 @@ describe("sync change cursors", () => {
     });
   });
 
+  test("each pulled row has exactly the keys its *SyncRecord struct in SyncPayloads.swift reads", async () => {
+    const t = testDb();
+    // Every optional column is set, so any stored field that leaks shows up here.
+    const server = {
+      ownerTokenIdentifier: userA.tokenIdentifier,
+      serverUpdatedAt: 3,
+      syncOrder: 2,
+    };
+    await t.run(async (ctx) => {
+      await ctx.db.insert("userSettings", { ...userSettingsRecord(), ...server });
+      await ctx.db.insert("exercises", { ...exerciseRecord(), ...server, trackingMethodRaw: "reps" });
+      await ctx.db.insert("workoutSessions", {
+        ...workoutSessionRecord({ sourceTemplateID: "template-1" }),
+        ...server,
+      });
+      await ctx.db.insert("loggedExercises", {
+        ...loggedExerciseRecord(),
+        ...server,
+        supersetGroupID: "group-1",
+        trackingMethodRaw: "reps",
+        layoutSyncOrder: 2,
+        publishedVersions: [2],
+      });
+      await ctx.db.insert("loggedSets", {
+        ...loggedSetRecord(),
+        ...server,
+        sourceLoggedSetID: "source-set-1",
+        durationSeconds: 90,
+      });
+      await ctx.db.insert("workoutTemplates", {
+        clientId: "template-1",
+        name: "Upper Day",
+        entries: [],
+        createdAt: 1,
+        updatedAt: 2,
+        deletedAt: null,
+        ...server,
+      });
+    });
+
+    const { cursors, hasMore, ...tables } = await t
+      .withIdentity(userA)
+      .query(api.sync.fetchChanges, { cursors: { ...zeroCursors, workoutTemplates: 0 } });
+
+    const shared = ["clientId", "createdAt", "updatedAt", "deletedAt", "serverUpdatedAt"];
+    const expected = {
+      userSettings: ["weightUnitRaw", "defaultRestTimerSeconds", "hasCompletedOnboarding"],
+      exercises: [
+        "seedIdentifier", "name", "categoryRaw", "equipmentRaw", "primaryMuscleRaw",
+        "primaryMuscleGroupRaw", "notes", "isArchived", "isSeeded", "trackingMethodRaw",
+      ],
+      workoutSessions: [
+        "title", "startedAt", "endedAt", "durationSeconds", "notes", "referenceNotes", "statusRaw",
+        "sourceRaw", "sourceSessionID", "healthLinkID", "sourceTemplateID",
+      ],
+      loggedExercises: [
+        "sessionClientId", "exerciseClientId", "orderIndex", "exerciseSnapshotName",
+        "exerciseSnapshotEquipmentRaw", "exerciseSnapshotPrimaryMuscleGroupRaw", "hasSnapshotMetadata",
+        "notes", "referenceNotes", "sourceLoggedExerciseID", "supersetGroupID", "trackingMethodRaw",
+      ],
+      loggedSets: [
+        "loggedExerciseClientId", "orderIndex", "weight", "reps", "rpe", "kindRaw", "isCompleted",
+        "completedAt", "notes", "healthLinkID", "sourceLoggedSetID", "durationSeconds",
+      ],
+      workoutTemplates: ["name", "entries"],
+    };
+    const returnedKeys = Object.fromEntries(
+      Object.entries(tables).map(([table, rows]) => [table, rows.map((row) => Object.keys(row).sort())]),
+    );
+    expect(returnedKeys).toEqual(
+      Object.fromEntries(
+        Object.entries(expected).map(([table, keys]) => [table, [[...shared, ...keys].sort()]]),
+      ),
+    );
+  });
+
   test("per-table cursors do not skip remaining rows when another table has a higher cursor", async () => {
     const t = testDb().withIdentity(userA);
 

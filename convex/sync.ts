@@ -202,6 +202,20 @@ function pageFromOverfetch<TRecord extends { serverUpdatedAt: number }>(
   };
 }
 
+// Drops the stored fields no app build reads, so pulls don't pay to send them.
+function pulledRecord<
+  TRecord extends {
+    _id: unknown;
+    _creationTime: number;
+    ownerTokenIdentifier: string;
+    syncOrder?: number;
+    layoutSyncOrder?: number;
+  },
+>(record: TRecord) {
+  const { _id, _creationTime, ownerTokenIdentifier, syncOrder, layoutSyncOrder, ...fields } = record;
+  return fields;
+}
+
 export async function deleteAccountDataWithBatches(
   runBatch: (
     tableName: AccountDeletionTable,
@@ -1800,11 +1814,11 @@ async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
   const loggedSets = loggedSetPage.records;
 
   const changes = {
-    userSettings,
-    exercises,
-    workoutSessions,
-    loggedExercises,
-    loggedSets,
+    userSettings: userSettings.map(pulledRecord),
+    exercises: exercises.map(pulledRecord),
+    workoutSessions: workoutSessions.map(pulledRecord),
+    loggedExercises: loggedExercises.map(pulledRecord),
+    loggedSets: loggedSets.map(pulledRecord),
     cursors: {
       userSettings: nextCursorFromRecords(
         userSettings,
@@ -1843,7 +1857,7 @@ async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
   const workoutTemplates = workoutTemplatePage.records;
   return {
     ...changes,
-    workoutTemplates,
+    workoutTemplates: workoutTemplates.map(pulledRecord),
     cursors: {
       ...changes.cursors,
       workoutTemplates: nextCursorFromRecords(workoutTemplates, templateCursor),
