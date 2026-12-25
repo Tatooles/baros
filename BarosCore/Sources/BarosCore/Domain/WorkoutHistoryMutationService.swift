@@ -781,7 +781,7 @@ public struct WorkoutHistoryMutationService {
         )
 
         for loggedExercise in session.loggedExercises {
-            try recorder.recordDelete(
+            try recorder.recordDeleteIfWaiting(
                 entityKind: .loggedExercise,
                 entityID: loggedExercise.id,
                 ownerTokenIdentifier: ownerTokenIdentifier,
@@ -790,7 +790,7 @@ public struct WorkoutHistoryMutationService {
             )
 
             for set in loggedExercise.sets {
-                try recorder.recordDelete(
+                try recorder.recordDeleteIfWaiting(
                     entityKind: .loggedSet,
                     entityID: set.id,
                     ownerTokenIdentifier: ownerTokenIdentifier,
@@ -870,11 +870,10 @@ public struct WorkoutHistoryMutationService {
             )
             for set in sets {
                 set.markDeleted(now: now)
-                try recordDeleteIfNeeded(
+                try recorder.recordDeleteIfWaiting(
                     entityKind: .loggedSet,
                     entityID: set.id,
                     ownerTokenIdentifier: ownerTokenIdentifier,
-                    shouldRecordOwnerlessOutbox: shouldRecordOwnerlessOutbox,
                     context: context,
                     now: now
                 )
