@@ -1,13 +1,13 @@
 import Foundation
 
-public struct WorkoutDataExportService {
+struct WorkoutDataExportService {
     private let dateFormatter: ISO8601DateFormatter
 
-    public init(dateFormatter: ISO8601DateFormatter = WorkoutDataExportService.makeDateFormatter()) {
+    init(dateFormatter: ISO8601DateFormatter = WorkoutDataExportService.makeDateFormatter()) {
         self.dateFormatter = dateFormatter
     }
 
-    public static func makeDateFormatter() -> ISO8601DateFormatter {
+    static func makeDateFormatter() -> ISO8601DateFormatter {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
