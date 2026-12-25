@@ -285,6 +285,24 @@ public final class SyncCoordinator {
         .filter { $0.isActive && $0.operation != nil }
     }
 
+    /// The outbox by record, read once so a bootstrap does not fetch it for
+    /// every record. Includes entries whose status this build does not know,
+    /// as `SyncOutboxRecorder` does when it looks for a record's entry.
+    private func uncompletedOutboxEntriesByRecord(context: ModelContext) throws -> [SyncOutboxKey: [SyncOutboxEntry]] {
+        let completedStatus = SyncOutboxStatus.completed.rawValue
+        var entriesByRecord: [SyncOutboxKey: [SyncOutboxEntry]] = [:]
+        for entry in try context.fetch(FetchDescriptor<SyncOutboxEntry>(
+            predicate: #Predicate { entry in
+                entry.statusRaw != completedStatus && entry.operationRaw != ""
+            }
+        )) where entry.operation != nil {
+            if let key = entry.outboxKey {
+                entriesByRecord[key, default: []].append(entry)
+            }
+        }
+        return entriesByRecord
+    }
+
     func prepareForSync(
         ownerTokenIdentifier: String,
         context: ModelContext,
@@ -338,12 +356,22 @@ public final class SyncCoordinator {
                     && entry.operationRaw != ""
             }
         ))
+        let workoutSessions = try workoutSessionsForOwnerlessEntries(in: outbox, context: context)
         for entry in outbox {
             guard let entityKind = entry.entityKind, entityKind.isV1Synced else {
                 continue
             }
 
-            if entry.ownerTokenIdentifier == nil, try SyncOutboxClaimEligibility.canClaim(
+            if entry.ownerTokenIdentifier == nil, let session = entry.outboxKey.flatMap({ workoutSessions[$0] }) {
+                if SyncOutboxClaimEligibility.canClaim(
+                    entry: entry,
+                    session: session,
+                    ownerTokenIdentifier: ownerTokenIdentifier
+                ) {
+                    entry.ownerTokenIdentifier = ownerTokenIdentifier
+                    session.syncOwnerTokenIdentifier = ownerTokenIdentifier
+                }
+            } else if entry.ownerTokenIdentifier == nil, try SyncOutboxClaimEligibility.canClaim(
                 entry: entry,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context
@@ -409,6 +437,50 @@ public final class SyncCoordinator {
         try context.save()
     }
 
+    /// The workout behind each ownerless workout entry. Fetched in pages before
+    /// any claim: a fetch per entry gets slower with every claim still unsaved.
+    private func workoutSessionsForOwnerlessEntries(
+        in entries: [SyncOutboxEntry],
+        context: ModelContext
+    ) throws -> [SyncOutboxKey: WorkoutSession] {
+        var idsByKind: [SyncEntityKind: [UUID]] = [:]
+        for entry in entries where entry.ownerTokenIdentifier == nil {
+            if let key = entry.outboxKey {
+                idsByKind[key.kind, default: []].append(key.id)
+            }
+        }
+
+        var sessions: [SyncOutboxKey: WorkoutSession] = [:]
+        // Parents first, so their rows are already loaded when a child reaches its workout.
+        for page in pages(of: idsByKind[.workoutSession]) {
+            for session in try context.fetch(FetchDescriptor<WorkoutSession>(
+                predicate: #Predicate { page.contains($0.id) }
+            )) {
+                sessions[SyncOutboxKey(kind: .workoutSession, id: session.id)] = session
+            }
+        }
+        for page in pages(of: idsByKind[.loggedExercise]) {
+            for loggedExercise in try context.fetch(FetchDescriptor<LoggedExercise>(
+                predicate: #Predicate { page.contains($0.id) }
+            )) {
+                sessions[SyncOutboxKey(kind: .loggedExercise, id: loggedExercise.id)] = loggedExercise.session
+            }
+        }
+        for page in pages(of: idsByKind[.loggedSet]) {
+            for set in try context.fetch(FetchDescriptor<LoggedSet>(
+                predicate: #Predicate { page.contains($0.id) }
+            )) {
+                sessions[SyncOutboxKey(kind: .loggedSet, id: set.id)] = set.loggedExercise?.session
+            }
+        }
+        return sessions
+    }
+
+    private func pages(of ids: [UUID]?, size: Int = 500) -> [[UUID]] {
+        let ids = ids ?? []
+        return stride(from: 0, to: ids.count, by: size).map { Array(ids[$0..<min($0 + size, ids.count)]) }
+    }
+
     private func candidatesForBootstrap(
         ownerTokenIdentifier: String,
         scope: BootstrapScope,
@@ -450,6 +522,7 @@ public final class SyncCoordinator {
         context: ModelContext,
         now: Date
     ) throws {
+        let outbox = try uncompletedOutboxEntriesByRecord(context: context)
         for settings in try context.fetch(FetchDescriptor<UserSettings>())
             where settings.syncOwnerTokenIdentifier == ownerTokenIdentifier && candidates.settingsIDs.contains(settings.id) {
             try recordBootstrapEntry(
@@ -458,7 +531,8 @@ public final class SyncCoordinator {
                 isDeleted: settings.isDeleted,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context,
-                now: now
+                now: now,
+                outbox: outbox
             )
         }
 
@@ -470,7 +544,8 @@ public final class SyncCoordinator {
                 isDeleted: exercise.isDeleted,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context,
-                now: now
+                now: now,
+                outbox: outbox
             )
         }
     }
@@ -485,6 +560,7 @@ public final class SyncCoordinator {
         guard try canBootstrapOwnerlessWorkoutGraph(ownerTokenIdentifier: ownerTokenIdentifier, context: context) else {
             return false
         }
+        let outbox = try uncompletedOutboxEntriesByRecord(context: context)
 
         for session in try context.fetch(FetchDescriptor<WorkoutSession>())
             where session.status == .completed && !session.isDeleted {
@@ -494,7 +570,8 @@ public final class SyncCoordinator {
                 entityID: session.id,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context,
-                now: now
+                now: now,
+                outbox: outbox
             )) {
                 try recordBootstrapEntry(
                     entityKind: .workoutSession,
@@ -502,7 +579,8 @@ public final class SyncCoordinator {
                     isDeleted: false,
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     context: context,
-                    now: now
+                    now: now,
+                    outbox: outbox
                 )
             }
 
@@ -512,7 +590,8 @@ public final class SyncCoordinator {
                     entityID: loggedExercise.id,
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     context: context,
-                    now: now
+                    now: now,
+                    outbox: outbox
                 )) {
                     try recordBootstrapEntry(
                         entityKind: .loggedExercise,
@@ -520,7 +599,8 @@ public final class SyncCoordinator {
                         isDeleted: false,
                         ownerTokenIdentifier: ownerTokenIdentifier,
                         context: context,
-                        now: now
+                        now: now,
+                        outbox: outbox
                     )
                 }
 
@@ -530,7 +610,8 @@ public final class SyncCoordinator {
                         entityID: set.id,
                         ownerTokenIdentifier: ownerTokenIdentifier,
                         context: context,
-                        now: now
+                        now: now,
+                        outbox: outbox
                     )) {
                         try recordBootstrapEntry(
                             entityKind: .loggedSet,
@@ -538,7 +619,8 @@ public final class SyncCoordinator {
                             isDeleted: false,
                             ownerTokenIdentifier: ownerTokenIdentifier,
                             context: context,
-                            now: now
+                            now: now,
+                            outbox: outbox
                         )
                     }
                 }
@@ -552,6 +634,7 @@ public final class SyncCoordinator {
         context: ModelContext,
         now: Date
     ) throws {
+        let outbox = try uncompletedOutboxEntriesByRecord(context: context)
         for set in try context.fetch(FetchDescriptor<LoggedSet>()) where !set.isDeleted {
             guard let loggedExercise = set.loggedExercise,
                   !loggedExercise.isDeleted,
@@ -568,7 +651,8 @@ public final class SyncCoordinator {
                 isDeleted: false,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context,
-                now: now
+                now: now,
+                outbox: outbox
             )
         }
     }
@@ -580,23 +664,23 @@ public final class SyncCoordinator {
         )
     }
 
+    /// `outbox` holds the entries from before the bootstrap. Each record is
+    /// visited once, so entries added since are never for the same record.
     private func recordBootstrapEntry(
         entityKind: SyncEntityKind,
         entityID: UUID,
         isDeleted: Bool,
         ownerTokenIdentifier: String,
         context: ModelContext,
-        now: Date
+        now: Date,
+        outbox: [SyncOutboxKey: [SyncOutboxEntry]]
     ) throws {
-        guard try !hasFailedBootstrapEquivalent(
-            entityKind: entityKind,
-            entityID: entityID,
-            isDeleted: isDeleted,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
-        ) else {
-            return
+        let ownedEntries = outbox[SyncOutboxKey(kind: entityKind, id: entityID), default: []]
+            .filter { $0.ownerTokenIdentifier == ownerTokenIdentifier }
+        let hasFailedEquivalent = ownedEntries.contains { entry in
+            (entry.status == .failed || entry.status == .blocked) && (entry.operation == .delete) == isDeleted
         }
+        guard !hasFailedEquivalent else { return }
 
         if isDeleted {
             try recorder.recordDelete(
@@ -607,10 +691,11 @@ public final class SyncCoordinator {
                 now: now
             )
         } else {
-            try recorder.recordCreate(
+            recorder.recordCreate(
                 entityKind: entityKind,
                 entityID: entityID,
                 ownerTokenIdentifier: ownerTokenIdentifier,
+                activeEntries: ownedEntries,
                 context: context,
                 now: now
             )
@@ -641,20 +726,11 @@ public final class SyncCoordinator {
         entityID: UUID,
         ownerTokenIdentifier: String,
         context: ModelContext,
-        now: Date
+        now: Date,
+        outbox: [SyncOutboxKey: [SyncOutboxEntry]]
     ) throws -> Bool {
-        let entityKindRaw = entityKind.rawValue
-        let completedStatus = SyncOutboxStatus.completed.rawValue
-        guard let entry = try context.fetch(FetchDescriptor<SyncOutboxEntry>(
-            predicate: #Predicate { entry in
-                entry.entityKindRaw == entityKindRaw
-                    && entry.entityID == entityID
-                    && entry.ownerTokenIdentifier == nil
-                    && entry.statusRaw != completedStatus
-                    && entry.operationRaw != ""
-            }
-        ))
-            .first(where: { $0.isActive && $0.operation != nil }) else {
+        guard let entry = outbox[SyncOutboxKey(kind: entityKind, id: entityID)]?
+            .first(where: { $0.ownerTokenIdentifier == nil && $0.isActive }) else {
             return false
         }
 
@@ -2277,33 +2353,6 @@ public final class SyncCoordinator {
         ))
             .contains { entry in
                 entry.isActive && entry.operation != nil
-            }
-    }
-
-    private func hasFailedBootstrapEquivalent(
-        entityKind: SyncEntityKind,
-        entityID: UUID,
-        isDeleted: Bool,
-        ownerTokenIdentifier: String,
-        context: ModelContext
-    ) throws -> Bool {
-        let entityKindRaw = entityKind.rawValue
-        let failedStatus = SyncOutboxStatus.failed.rawValue
-        let blockedStatus = SyncOutboxStatus.blocked.rawValue
-        return try context.fetch(FetchDescriptor<SyncOutboxEntry>(
-            predicate: #Predicate { entry in
-                entry.entityKindRaw == entityKindRaw
-                    && entry.entityID == entityID
-                    && entry.ownerTokenIdentifier == ownerTokenIdentifier
-                    && (entry.statusRaw == failedStatus || entry.statusRaw == blockedStatus)
-                    && entry.operationRaw != ""
-            }
-        ))
-            .contains { entry in
-                guard entry.status == .failed || entry.status == .blocked, let operation = entry.operation else {
-                    return false
-                }
-                return isDeleted ? operation == .delete : operation == .create || operation == .update
             }
     }
 
