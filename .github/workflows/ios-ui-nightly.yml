@@ -74,15 +74,26 @@ jobs:
             echo "run=true" >> "${GITHUB_OUTPUT}"
           fi
 
-  ios-ui-full:
-    name: ios-ui-full
+  # Three runners each build the app and run a third of the tests. ci_scripts/ui_test_shard.py picks
+  # them. Three leaves two of the account's five macOS runners free for pull requests.
+  ios-ui-shard:
+    name: ios-ui-shard-${{ matrix.shard }}
     needs: main-changes
     if: ${{ !cancelled() && (needs.main-changes.result != 'success' || needs.main-changes.outputs.run == 'true') }}
     runs-on: macos-26
-    timeout-minutes: 255
+    timeout-minutes: 195
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # Each shard sets only its own output, because shards that share one overwrite each other.
     outputs:
-      failed-tests: ${{ steps.failed.outputs.names }}
+      failed-1: ${{ steps.failed.outputs.names-1 }}
+      failed-2: ${{ steps.failed.outputs.names-2 }}
+      failed-3: ${{ steps.failed.outputs.names-3 }}
     env:
+      SHARD: ${{ matrix.shard }}
+      SHARD_COUNT: ${{ strategy.job-total }}
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=26.5
 
     steps:
@@ -112,15 +123,18 @@ jobs:
           done
           exit 1
 
-      - name: Run full Baros UI test target
-        timeout-minutes: 240
+      - name: Run this shard of the Baros UI test target
+        timeout-minutes: 180
         run: |
           set -o pipefail
+          selection="$(python3 ci_scripts/ui_test_shard.py "${SHARD}" "${SHARD_COUNT}")"
+          tests=()
+          while IFS= read -r flag; do tests+=("${flag}"); done <<< "${selection}"
           xcodebuild test \
             -project Baros.xcodeproj \
             -scheme Baros \
             -destination "${IOS_TEST_DESTINATION}" \
-            -only-testing:BarosUITests \
+            "${tests[@]}" \
             -parallel-testing-enabled NO \
             -maximum-concurrent-test-simulator-destinations 1 \
             -test-timeouts-enabled YES \
@@ -159,7 +173,7 @@ jobs:
               --compact
           )"
           count() { plutil -extract "$1" raw -o - - <<< "${summary}"; }
-          line="Executed UI tests: $(count totalTestCount) (passed $(count passedTests), failed $(count failedTests), skipped $(count skippedTests))"
+          line="Executed UI tests in shard ${SHARD}: $(count totalTestCount) (passed $(count passedTests), failed $(count failedTests), skipped $(count skippedTests))"
           echo "${line}"
           echo "${line}" >> "${GITHUB_STEP_SUMMARY}"
 
@@ -177,7 +191,7 @@ jobs:
           fi
           echo "${failed_tests}"
           {
-            echo "names<<FAILED_TESTS_EOF"
+            echo "names-${SHARD}<<FAILED_TESTS_EOF"
             echo "${failed_tests}"
             echo "FAILED_TESTS_EOF"
           } >> "${GITHUB_OUTPUT}"
@@ -186,12 +200,43 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: BarosUIFull-xcresult
+          name: BarosUIFull-xcresult-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/BarosUIFull.xcresult
             ${{ runner.temp }}/BarosUIFull.log
           if-no-files-found: warn
           retention-days: 14
+
+  # One result for the whole suite. The gate above looks for this check by name. When a shard never
+  # got a runner the shards end as "cancelled", so this is skipped and the next night tries again.
+  ios-ui-full:
+    name: ios-ui-full
+    needs: ios-ui-shard
+    if: ${{ !cancelled() && (needs.ios-ui-shard.result == 'success' || needs.ios-ui-shard.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      failed-tests: ${{ steps.failed.outputs.names }}
+
+    steps:
+      - name: Combine the shard results
+        id: failed
+        env:
+          RESULT: ${{ needs.ios-ui-shard.result }}
+          FAILED_TESTS: |
+            ${{ needs.ios-ui-shard.outputs.failed-1 }}
+            ${{ needs.ios-ui-shard.outputs.failed-2 }}
+            ${{ needs.ios-ui-shard.outputs.failed-3 }}
+        run: |
+          failed_tests="$(sed '/^[[:space:]]*$/d' <<< "${FAILED_TESTS}")"
+          echo "Shards: ${RESULT}"
+          echo "${failed_tests}"
+          {
+            echo "names<<FAILED_TESTS_EOF"
+            echo "${failed_tests}"
+            echo "FAILED_TESTS_EOF"
+          } >> "${GITHUB_OUTPUT}"
+          [[ "${RESULT}" == "success" ]]
 
   track-nightly-result:
     name: track-nightly-result
