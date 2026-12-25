@@ -1317,23 +1317,23 @@ public final class SyncCoordinator {
                 responseCursor: response.cursors.loggedSets,
                 result: loggedSetApplyResult
             )
-            state.userSettingsCursor = max(state.userSettingsCursor, response.cursors.userSettings)
-            state.exercisesCursor = max(state.exercisesCursor, response.cursors.exercises)
+            advance(\.userSettingsCursor, of: state, to: response.cursors.userSettings)
+            advance(\.exercisesCursor, of: state, to: response.cursors.exercises)
             if let workoutTemplatesCursor = response.cursors.workoutTemplates {
                 fetchCursors.workoutTemplates = max(fetchCursors.workoutTemplates ?? 0, workoutTemplatesCursor)
-                state.workoutTemplatesCursor = max(state.workoutTemplatesCursor, workoutTemplatesCursor)
+                advance(\.workoutTemplatesCursor, of: state, to: workoutTemplatesCursor)
             }
             if let appliedWorkoutSessionCursor = workoutSessionApplyResult.appliedCursor {
-                state.workoutSessionsCursor = max(state.workoutSessionsCursor, appliedWorkoutSessionCursor)
+                advance(\.workoutSessionsCursor, of: state, to: appliedWorkoutSessionCursor)
             }
             if let appliedLoggedExerciseCursor = loggedExerciseApplyResult.appliedCursor, !loggedExercisesCursorBlocked {
-                state.loggedExercisesCursor = max(state.loggedExercisesCursor, appliedLoggedExerciseCursor)
+                advance(\.loggedExercisesCursor, of: state, to: appliedLoggedExerciseCursor)
             }
             if loggedExerciseApplyResult.skippedMissingParent {
                 loggedExercisesCursorBlocked = true
             }
             if let appliedLoggedSetCursor = loggedSetApplyResult.appliedCursor, !loggedSetsCursorBlocked {
-                state.loggedSetsCursor = max(state.loggedSetsCursor, appliedLoggedSetCursor)
+                advance(\.loggedSetsCursor, of: state, to: appliedLoggedSetCursor)
             }
             if loggedSetApplyResult.skippedMissingParent {
                 loggedSetsCursorBlocked = true
@@ -1344,6 +1344,17 @@ public final class SyncCoordinator {
         }
 
         return summary
+    }
+
+    /// Assigning an equal value would still mark the state dirty, and the save
+    /// that follows would make every mounted `@Query` fetch again.
+    private func advance(
+        _ cursor: ReferenceWritableKeyPath<SyncCursorState, Double>,
+        of state: SyncCursorState,
+        to newValue: Double
+    ) {
+        guard newValue > state[keyPath: cursor] else { return }
+        state[keyPath: cursor] = newValue
     }
 
     private func nextChildFetchCursor(
