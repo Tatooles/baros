@@ -138,4 +138,11 @@ extension SyncOutboxEntry {
     var outboxKey: SyncOutboxKey? {
         entityKind.map { SyncOutboxKey(kind: $0, id: entityID) }
     }
+
+    /// The only entries that can show the sync failure banner. A view that
+    /// queries the rest too loads the whole queue again for every upload.
+    public static var needsAttention: Predicate<SyncOutboxEntry> {
+        // Must match SyncOutboxStatus: a predicate can't read an enum's raw value.
+        #Predicate { $0.statusRaw == "failed" || $0.statusRaw == "blocked" }
+    }
 }
