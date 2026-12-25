@@ -51,6 +51,8 @@ requests, which preserves their required-check results without reserving a
 macOS runner. Changes to `convex/auth.config.ts` are app-relevant because the
 Swift unit suite validates that file's Clerk audience and OIDC contract.
 
+The iOS jobs share two caches. `main` pushes save the Swift packages and Xcode's compile cache, and pull requests restore them, so a pull request recompiles only what it changed. `main` never restores compiled code, so it still builds everything from scratch. If a pull request build looks wrong in a way a clean build doesn't, delete the `xcode-compile-v1-` caches under Actions → Caches and rerun it.
+
 The UI smoke job intentionally selects only the four tests below instead of making the full `BarosUITests` target part of the required PR gate. Each selected test uses the UI suite's deterministic reset and in-memory launch helper. If an app job fails, first inspect the GitHub Actions log. A failed iOS job also uploads its `.xcresult` bundle and test log for local Xcode inspection; a failed `baros-core-tests` job uploads its `swift test` log.
 
 Run the exact UI smoke shard locally with:

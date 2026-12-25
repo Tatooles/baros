@@ -152,6 +152,23 @@ jobs:
           xcodebuild -version
           xcrun simctl list devices available | grep -E "iPhone 17" || true
 
+      - name: Restore Swift packages
+        id: packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: xcode-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      # Xcode's compile cache: a file recompiles only when it or something it depends on changed.
+      # Only pull requests restore it. main compiles everything, so a bad entry can't hide there.
+      - name: Restore compiled code from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/XcodeCompileCache
+          key: xcode-compile-v1-${{ runner.os }}-${{ runner.arch }}-xcode26.5-${{ github.sha }}
+          restore-keys: xcode-compile-v1-${{ runner.os }}-${{ runner.arch }}-xcode26.5-
+
       - name: Resolve Swift packages
         run: |
           for attempt in 1 2 3; do
@@ -159,6 +176,7 @@ jobs:
               -project Baros.xcodeproj \
               -scheme BarosUnitTests \
               -disableAutomaticPackageResolution \
+              -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
               -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData"; then
               exit 0
             fi
@@ -174,10 +192,14 @@ jobs:
             -project Baros.xcodeproj \
             -scheme BarosUnitTests \
             -destination "${IOS_TEST_DESTINATION}" \
+            -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
             -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
             -retry-tests-on-failure \
             -test-iterations 2 \
             -resultBundlePath "${RUNNER_TEMP}/BarosTests.xcresult" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="${RUNNER_TEMP}/XcodeCompileCache" \
             2>&1 | tee "${RUNNER_TEMP}/BarosTests.log"
 
       - name: Report unit tests that only passed on retry
@@ -219,6 +241,23 @@ jobs:
           xcodebuild -version
           xcrun simctl list devices available | grep -E "iPhone 17" || true
 
+      - name: Restore Swift packages
+        id: packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: xcode-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      # Xcode's compile cache: a file recompiles only when it or something it depends on changed.
+      # Only pull requests restore it. main compiles everything, so a bad entry can't hide there.
+      - name: Restore compiled code from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/XcodeCompileCache
+          key: xcode-compile-v1-${{ runner.os }}-${{ runner.arch }}-xcode26.5-${{ github.sha }}
+          restore-keys: xcode-compile-v1-${{ runner.os }}-${{ runner.arch }}-xcode26.5-
+
       - name: Resolve Swift packages
         run: |
           for attempt in 1 2 3; do
@@ -226,7 +265,8 @@ jobs:
               -project Baros.xcodeproj \
               -scheme Baros \
               -disableAutomaticPackageResolution \
-              -derivedDataPath "${RUNNER_TEMP}/BarosUISmokeDerivedData"; then
+              -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
+              -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData"; then
               exit 0
             fi
             echo "Package resolution attempt ${attempt} failed."
@@ -246,10 +286,14 @@ jobs:
             -only-testing:BarosUITests/BarosUITests/testTabNavigationAndFinishSheetSmoke \
             -only-testing:BarosUITests/BarosUITests/testSettingsEditRequestsSyncInUITestMode \
             -only-testing:BarosUITests/BarosUITests/testDeleteLocalDataReturnsToSettingsAfterReset \
-            -derivedDataPath "${RUNNER_TEMP}/BarosUISmokeDerivedData" \
+            -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
+            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
             -retry-tests-on-failure \
             -test-iterations 2 \
             -resultBundlePath "${RUNNER_TEMP}/BarosUISmoke.xcresult" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="${RUNNER_TEMP}/XcodeCompileCache" \
             2>&1 | tee "${RUNNER_TEMP}/BarosUISmoke.log"
 
       - name: Report UI smoke tests that only passed on retry
@@ -282,3 +326,19 @@ jobs:
             ${{ runner.temp }}/BarosUISmoke.log
           if-no-files-found: warn
           retention-days: 14
+
+      # Only main saves, because GitHub lets a pull request read caches from main but not from other
+      # pull requests. This job's scheme builds everything ios-unit-tests does, so one save is enough.
+      - name: Save Swift packages for pull requests
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.packages.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+
+      - name: Save compiled code for pull requests
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/XcodeCompileCache
+          key: xcode-compile-v1-${{ runner.os }}-${{ runner.arch }}-xcode26.5-${{ github.sha }}
