@@ -2122,6 +2122,8 @@ final class BarosUITests: XCTestCase {
 
         let matchingRow = app.buttons["ExercisePickerRow-Bench Press-Barbell"]
         XCTAssertTrue(matchingRow.waitToExist(timeout: 3))
+        // The list is still filtering just after typing, and a tap on a moving button does nothing.
+        waitForStableFrame(of: creationButton)
         XCTAssertGreaterThan(creationButton.frame.minY, matchingRow.frame.maxY)
         creationButton.tap()
 
