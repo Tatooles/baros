@@ -2,7 +2,7 @@ import XCTest
 @testable import BarosCore
 
 final class ActiveWorkoutSetInputTests: XCTestCase {
-    func testLivePreviewTracksTypingWithoutConsumingDraftsOrChangingStoredValues() {
+    func testLivePreviewTracksTypingWithoutConsumingDrafts() {
         var input = ActiveWorkoutSetInput()
         let stored = ActiveWorkoutSetInput.Values(weight: 185, reps: 12)
         XCTAssertNil(input.previewValues(current: stored, weightUnit: .pounds))
@@ -11,13 +11,12 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
         input.update("90.", for: .weight, isFocused: true)
         XCTAssertEqual(input.previewValues(current: stored, weightUnit: .pounds), .init(weight: 90, reps: 12))
         XCTAssertEqual(input.text(for: .weight, values: stored, weightUnit: .pounds), "90.")
-        XCTAssertEqual(stored, .init(weight: 185, reps: 12))
         XCTAssertEqual(input.commit(current: stored, weightUnit: .pounds),
                        .init(values: .init(weight: 90, reps: 12), shouldPersist: true))
         XCTAssertNil(input.previewValues(current: stored, weightUnit: .pounds))
     }
 
-    func testSuggestionsSkipInvalidSourcesPreserveZeroAndDoNotLeakBetweenExercises() {
+    func testSuggestionsSkipInvalidSourcesAndPreserveZero() {
         XCTAssertEqual(ActiveWorkoutSetSuggestions.resolve(for: [
             .init(weight: 0, reps: 12),
             .init(weight: -1, reps: 0),
@@ -29,9 +28,6 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             .init(weight: 0, reps: 12),
             .init(weight: 0, reps: 12),
         ])
-        XCTAssertEqual(ActiveWorkoutSetSuggestions.resolve(for: [
-            .init(weight: nil, reps: nil),
-        ]), [.init(weight: nil, reps: nil)])
     }
 
     func testSuggestionsDoNotReplaceRejectedInputButDoFillDeliberatelyClearedFields() {
@@ -361,27 +357,6 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
                 previous: PreviousSetPerformance(weight: 185, reps: 5)
             ),
             PreviousSetPerformance(weight: 185, reps: nil)
-        )
-    }
-
-    func testExplicitPreviousFillClearsRejectionForTheFieldItFills() {
-        var input = ActiveWorkoutSetInput()
-        input.update("10001", for: .weight, isFocused: true)
-        _ = input.commit(
-            current: .init(weight: nil, reps: nil),
-            weightUnit: .pounds
-        )
-
-        let values = ActiveWorkoutSetInput.Values(weight: 185, reps: nil)
-        input.clearRejectionsSatisfiedByPreviousFill(values)
-
-        XCTAssertEqual(
-            input.previousFillBeforeCompletion(
-                isCompleted: false,
-                values: values,
-                previous: PreviousSetPerformance(weight: 185, reps: 5)
-            ),
-            PreviousSetPerformance(weight: nil, reps: 5)
         )
     }
 

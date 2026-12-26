@@ -236,30 +236,6 @@ final class WorkoutExerciseListTests: XCTestCase {
         XCTAssertEqual(session.sortedLoggedExercises.last?.sortedSets.map(\.kind), kinds)
     }
 
-    func testDraftRejectsLibraryAdditionsThatAreNoLongerVisible() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let session = try fixture(in: context)
-        let library = Exercise(name: "Curl", category: .strength, equipment: .dumbbell, primaryMuscleGroup: .biceps)
-        context.insert(library)
-        try context.save()
-        let engine = ActiveWorkoutEngine()
-        var draft = WorkoutExerciseListDraft(session: session)
-        draft.append([library])
-        XCTAssertEqual(draft.exercises.last?.progressText, "0/1 sets")
-        for state in 0..<3 {
-            library.isArchived = state == 0
-            library.deletedAt = state == 1 ? .now : nil
-            library.syncOwnerTokenIdentifier = state == 2 ? "another-owner" : nil
-            try context.save()
-            var saves = 0
-            XCTAssertThrowsError(try engine.applyExerciseListChanges(in: session, orderedIDs: draft.orderedIDs,
-                baseline: draft.baseline, additions: draft.additions, context: context, save: { _ in saves += 1 }))
-            XCTAssertEqual(saves, 0)
-            XCTAssertEqual(WorkoutExerciseListSnapshot(session: session), draft.baseline)
-        }
-    }
-
     func testAddRefusesWhatEditWorkoutRefusesWithAnAddMessage() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext

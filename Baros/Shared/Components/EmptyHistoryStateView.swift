@@ -38,32 +38,14 @@ struct EmptyHistoryStateView: View {
     let emptyMessage: String
     var hasVisibleCompletedWorkouts = false
     @State private var authIsPresented = false
-    #if DEBUG
-    @State private var uiTestCurrentOwnerStateOverride: CurrentOwnerCoordinator.State?
-    @State private var uiTestIsRecoveringAuthenticationOverride: Bool?
-    #endif
 
     private var presentation: EmptyHistoryPresentation {
-        #if DEBUG
-        let currentOwnerState = uiTestCurrentOwnerStateOverride
-            ?? currentOwnerCoordinator.state
-        #else
-        let currentOwnerState = currentOwnerCoordinator.state
-        #endif
-
-        return EmptyHistoryPresentation.make(
-            currentOwnerState: currentOwnerState,
+        EmptyHistoryPresentation.make(
+            currentOwnerState: currentOwnerCoordinator.state,
             isSyncing: syncScheduler.isSyncing,
             signedOutOwnerData: syncScheduler.signedOutOwnerData,
             hasVisibleCompletedWorkouts: hasVisibleCompletedWorkouts,
-            isRecoveringAuthentication: {
-                #if DEBUG
-                uiTestIsRecoveringAuthenticationOverride
-                    ?? currentOwnerCoordinator.isRecoveringAuthentication
-                #else
-                currentOwnerCoordinator.isRecoveringAuthentication
-                #endif
-            }()
+            isRecoveringAuthentication: currentOwnerCoordinator.isRecoveringAuthentication
         )
     }
 
@@ -131,43 +113,9 @@ struct EmptyHistoryStateView: View {
             }
         }
         .sheet(isPresented: $authIsPresented) {
-            ZStack(alignment: .bottom) {
-                AuthView()
-                    .presentationDragIndicator(.visible)
-                    .accessibilityIdentifier("EmptyHistoryAuthView")
-
-                #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("--uitest-simulate-empty-history-auth-recovery") {
-                    Button("Simulate successful authentication") {
-                        authIsPresented = false
-                        simulateInitialRecoveryForUITesting()
-                    }
-                    .font(.caption2)
-                    .padding(8)
-                    .background(.regularMaterial, in: Capsule())
-                    .accessibilityIdentifier("UITestSimulateEmptyHistoryAuthenticationButton")
-                }
-                #endif
-            }
+            AuthView()
+                .presentationDragIndicator(.visible)
+                .accessibilityIdentifier("EmptyHistoryAuthView")
         }
     }
-
-    #if DEBUG
-    private func simulateInitialRecoveryForUITesting() {
-        let resolvingState = CurrentOwnerCoordinator.State.resolving(
-            ownerTokenIdentifier: "issuer|ui_test_owner"
-        )
-        uiTestIsRecoveringAuthenticationOverride = true
-        uiTestCurrentOwnerStateOverride = resolvingState
-
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            let activeState = CurrentOwnerCoordinator.State.active(
-                ownerTokenIdentifier: "issuer|ui_test_owner"
-            )
-            uiTestCurrentOwnerStateOverride = activeState
-            uiTestIsRecoveringAuthenticationOverride = false
-        }
-    }
-    #endif
 }

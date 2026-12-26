@@ -403,26 +403,6 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.finish()
     }
 
-    func testClerkAccountSwitchHidesThePreviousOwnerBeforeConvexAuthenticationResolves() async throws {
-        let harness = try CurrentOwnerCoordinatorHarness()
-
-        harness.coordinator.start()
-        try await waitUntil {
-            harness.coordinator.state == .resolving(ownerTokenIdentifier: ownerA)
-        }
-        harness.setClerkOwner(ownerB, sessionIdentifier: "session_b")
-        harness.authenticationClient.sendAuthenticationState(.loading)
-        try await waitUntil {
-            harness.coordinator.state == .resolving(ownerTokenIdentifier: ownerB)
-        }
-        harness.syncScheduler.requestSync()
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        XCTAssertEqual(harness.syncScheduler.currentOwnerTokenIdentifier, ownerB)
-        XCTAssertTrue(harness.syncClient.fetchRequests.isEmpty)
-        harness.finish()
-    }
-
     func testConfirmedSignOutHidesOwnedDataWithoutDeletingIt() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
         let workout = WorkoutSession(

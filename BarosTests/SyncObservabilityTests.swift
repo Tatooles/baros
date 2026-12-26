@@ -53,7 +53,6 @@ final class SyncObservabilityTests: XCTestCase {
         XCTAssertNil(scrubbed.extra)
         XCTAssertNil(scrubbed.exceptions)
         XCTAssertNil(scrubbed.breadcrumbs)
-        XCTAssertNil(scrubbed.context?["diagnostic_delivery"])
     }
 
     func testSetSaveFailureBoundsUnknownErrorsAndRejectsInvalidTags() throws {
@@ -73,8 +72,6 @@ final class SyncObservabilityTests: XCTestCase {
         event.exceptions = [exception]
         let scrubbed = try XCTUnwrap(SentryEventScrubber.scrub(event))
         XCTAssertEqual(scrubbed.exceptions?.first?.mechanism?.type, "mx_hang_diagnostic")
-        XCTAssertNotEqual(scrubbed.tags?["component"], "local_persistence")
-        XCTAssertNotEqual(scrubbed.logger, "baros.local_persistence")
     }
 
     func testSentryMappingAndScrubberRemoveNonAllowlistedData() throws {

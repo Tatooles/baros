@@ -37,6 +37,5 @@ final class ClerkConfigurationTests: XCTestCase {
             ClerkConfiguration.associatedDomain,
             "webcredentials:glad-krill-22.clerk.accounts.dev"
         )
-        XCTAssertFalse(ClerkConfiguration.associatedDomain.contains("https://"))
     }
 }

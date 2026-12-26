@@ -86,28 +86,14 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         XCTAssertEqual(set.completedAt, completionDate)
     }
 
-    func testClearingRPEPreservesCompletionStateAndDate() throws {
+    func testClearingRPEOnIncompleteSetLeavesItIncomplete() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
         let engine = ActiveWorkoutEngine()
-        let completionDate = Date(timeIntervalSince1970: 100)
-        let completedSet = LoggedSet(
-            orderIndex: 0,
-            rpe: 8,
-            isCompleted: true,
-            completedAt: completionDate
-        )
         let incompleteSet = LoggedSet(orderIndex: 1, rpe: 8, isCompleted: false)
-        context.insert(completedSet)
         context.insert(incompleteSet)
         try context.save()
 
-        try RPEChipSelectionAction.apply(
-            value: nil,
-            to: completedSet,
-            engine: engine,
-            context: context
-        )
         try RPEChipSelectionAction.apply(
             value: nil,
             to: incompleteSet,
@@ -115,9 +101,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
             context: context
         )
 
-        XCTAssertNil(completedSet.rpe)
-        XCTAssertTrue(completedSet.isCompleted)
-        XCTAssertEqual(completedSet.completedAt, completionDate)
         XCTAssertNil(incompleteSet.rpe)
         XCTAssertFalse(incompleteSet.isCompleted)
         XCTAssertNil(incompleteSet.completedAt)

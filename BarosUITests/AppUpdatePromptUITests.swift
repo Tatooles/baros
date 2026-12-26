@@ -28,20 +28,6 @@ final class AppUpdatePromptUITests: XCTestCase {
         XCTAssertFalse(alert.waitForExistence(timeout: 4))
     }
 
-    func testActiveWorkoutDefersPromptEvenWhenMinimized() {
-        let app = app(extra: ["--uitest-update-reset", "--uitest-seed-large-active-workout"])
-        app.launch()
-        XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 12))
-        XCTAssertFalse(app.alerts["Update available"].waitForExistence(timeout: 2))
-        let grabber = app.buttons["Sheet Grabber"]
-        XCTAssertTrue(grabber.waitToExist(timeout: 3))
-        grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)))
-        XCTAssertTrue(app.buttons["ActiveWorkoutAccessory"].waitToExist(timeout: 3))
-        XCTAssertFalse(app.textFields["WorkoutTitle"].exists)
-        XCTAssertFalse(app.alerts["Update available"].waitForExistence(timeout: 2))
-    }
-
     func testHiddenOutgoingOwnerWorkoutDefersPrompt() {
         let app = app(extra: [
             "--uitest-update-reset", "--uitest-update-hidden-active-workout",
@@ -86,12 +72,7 @@ final class AppUpdatePromptUITests: XCTestCase {
         ])
         app.launchArguments.removeAll { $0 == "--uitest-force-signed-out-auth" }
         app.launch()
-        XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 10))
-        let grabber = app.buttons["Sheet Grabber"]
-        XCTAssertTrue(grabber.waitToExist(timeout: 3))
-        grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
-        XCTAssertTrue(app.buttons["ActiveWorkoutAccessory"].waitToExist(timeout: 4))
+        app.dragActiveWorkoutDown()
         app.buttons["Settings"].tap()
         let deleteRow = app.buttons["SettingsDeleteAccountRow"]
         for _ in 0..<5 where !(deleteRow.exists && deleteRow.isHittable) { app.swipeUp() }

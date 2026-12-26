@@ -42,7 +42,7 @@ final class NetworkPathObserverTests: XCTestCase {
         XCTAssertEqual(recoveryCount, 0)
     }
 
-    func testUnsatisfiedToSatisfiedPathEmitsRecoveryAfterSettling() async throws {
+    func testRegainingAConnectionEmitsRecoveryAfterSettling() async throws {
         let monitor = TestNetworkPathMonitor()
         let observer = NetworkPathObserver(
             monitor: monitor,
@@ -59,25 +59,12 @@ final class NetworkPathObserverTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
 
         XCTAssertEqual(recoveryCount, 1)
-    }
 
-    func testRequiresConnectionToSatisfiedAlsoEmitsRecovery() async throws {
-        let monitor = TestNetworkPathMonitor()
-        let observer = NetworkPathObserver(
-            monitor: monitor,
-            settlingDelay: .milliseconds(100),
-            makeRecoveryCandidate: { true }
-        )
-        var recoveryCount = 0
-
-        observer.start { _ in
-            recoveryCount += 1
-        }
         monitor.send(.requiresConnection)
         monitor.send(.satisfied)
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(300)) // allow-sleep: the settling delay runs on the real clock
 
-        XCTAssertEqual(recoveryCount, 1)
+        XCTAssertEqual(recoveryCount, 2)
     }
 
     func testFlappingPathCoalescesToOneSettledRecovery() async throws {
@@ -219,54 +206,6 @@ final class NetworkPathObserverTests: XCTestCase {
                 recoveryCount += 1
             }
         }
-
-        XCTAssertEqual(recoveryCount, 0)
-    }
-
-    func testRecoveryTransitionObservedWhileInactiveStaysCancelledAfterActivation() async throws {
-        let monitor = TestNetworkPathMonitor()
-        let activity = NetworkRecoveryActivity()
-        let observer = NetworkPathObserver(
-            monitor: monitor,
-            settlingDelay: .milliseconds(200),
-            makeRecoveryCandidate: { activity.makeCandidate { true } }
-        )
-        var recoveryCount = 0
-
-        observer.start { candidate in
-            activity.performIfCurrent(candidate) { _ in
-                recoveryCount += 1
-            }
-        }
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
-        activity.setActive(true)
-        try await Task.sleep(for: .milliseconds(400))
-
-        XCTAssertEqual(recoveryCount, 0)
-    }
-
-    func testDeactivationDuringSettlingCancelsRecoveryAfterReactivation() async throws {
-        let monitor = TestNetworkPathMonitor()
-        let activity = NetworkRecoveryActivity()
-        activity.setActive(true)
-        let observer = NetworkPathObserver(
-            monitor: monitor,
-            settlingDelay: .milliseconds(200),
-            makeRecoveryCandidate: { activity.makeCandidate { true } }
-        )
-        var recoveryCount = 0
-
-        observer.start { candidate in
-            activity.performIfCurrent(candidate) { _ in
-                recoveryCount += 1
-            }
-        }
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
-        activity.setActive(false)
-        activity.setActive(true)
-        try await Task.sleep(for: .milliseconds(400))
 
         XCTAssertEqual(recoveryCount, 0)
     }

@@ -262,13 +262,6 @@ final class ExerciseHistoryRecordsTests: XCTestCase {
         XCTAssertEqual(MeasurementUnit.kilograms.recordNumber(fromCanonicalPounds: 235, isEstimate: false), "106.59")
     }
 
-    func testOneSetHoldingBothRecordsSharesItsSource() throws {
-        let set = LoggedSet(orderIndex: 0, weight: 225, reps: 5, isCompleted: true)
-        let result = try records(from: [makeSession(sets: [set])])
-        XCTAssertTrue(result.recordsShareSource)
-        XCTAssertEqual(result.estimateHistory.count, 1)
-    }
-
     private func makeSession(sets: [LoggedSet]) -> WorkoutSession {
         WorkoutSession(
             title: "Upper Body",

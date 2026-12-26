@@ -124,45 +124,27 @@ final class SyncStatusDisplayStateTests: XCTestCase {
         XCTAssertTrue(state.showsGlobalFailureNotice)
     }
 
-    func testUnavailableNetworkMapsActiveSyncToWaitingForConnection() {
-        let state = SyncStatusDisplayState.make(
-            ownerTokenIdentifier: "issuer|owner_a",
-            isSyncing: true,
-            networkAvailability: .unavailable,
-            lastSyncedAt: nil,
-            lastFailureMessage: nil,
-            pendingCount: 1,
-            failedCount: 0,
-            now: Date(timeIntervalSince1970: 1_000)
-        )
+    func testUnavailableNetworkShowsPendingWorkAsWaitingForConnection() {
+        for isSyncing in [false, true] {
+            let state = SyncStatusDisplayState.make(
+                ownerTokenIdentifier: "issuer|owner_a",
+                isSyncing: isSyncing,
+                networkAvailability: .unavailable,
+                lastSyncedAt: nil,
+                lastFailureMessage: nil,
+                pendingCount: 1,
+                failedCount: 0,
+                now: Date(timeIntervalSince1970: 1_000)
+            )
 
-        XCTAssertEqual(state.kind, .waitingForConnection)
-        XCTAssertEqual(state.subtitle, "Waiting for connection. Your data is saved on this iPhone.")
-        XCTAssertEqual(state.detailText, "1 waiting.")
-        XCTAssertEqual(state.trailingText, "Offline")
-        XCTAssertEqual(state.tint, .secondary)
-        XCTAssertFalse(state.canRetry)
-        XCTAssertFalse(state.showsGlobalFailureNotice)
-    }
-
-    func testUnavailableNetworkKeepsPendingWorkWaitingAfterSyncAttemptSettles() {
-        let state = SyncStatusDisplayState.make(
-            ownerTokenIdentifier: "issuer|owner_a",
-            isSyncing: false,
-            networkAvailability: .unavailable,
-            lastSyncedAt: nil,
-            lastFailureMessage: nil,
-            pendingCount: 1,
-            failedCount: 0,
-            now: Date(timeIntervalSince1970: 1_000)
-        )
-
-        XCTAssertEqual(state.kind, .waitingForConnection)
-        XCTAssertEqual(state.subtitle, "Waiting for connection. Your data is saved on this iPhone.")
-        XCTAssertEqual(state.detailText, "1 waiting.")
-        XCTAssertEqual(state.trailingText, "Offline")
-        XCTAssertFalse(state.canRetry)
-        XCTAssertFalse(state.showsGlobalFailureNotice)
+            XCTAssertEqual(state.kind, .waitingForConnection, "isSyncing: \(isSyncing)")
+            XCTAssertEqual(state.subtitle, "Waiting for connection. Your data is saved on this iPhone.", "isSyncing: \(isSyncing)")
+            XCTAssertEqual(state.detailText, "1 waiting.", "isSyncing: \(isSyncing)")
+            XCTAssertEqual(state.trailingText, "Offline", "isSyncing: \(isSyncing)")
+            XCTAssertEqual(state.tint, .secondary, "isSyncing: \(isSyncing)")
+            XCTAssertFalse(state.canRetry, "isSyncing: \(isSyncing)")
+            XCTAssertFalse(state.showsGlobalFailureNotice, "isSyncing: \(isSyncing)")
+        }
     }
 
     func testUnavailableNetworkKeepsQueuedSchedulerWorkWaiting() {
@@ -249,41 +231,25 @@ final class SyncStatusDisplayStateTests: XCTestCase {
     }
 
     func testUnavailableNetworkKeepsDurableSyncFailureInNeedsAttention() {
-        let state = SyncStatusDisplayState.make(
-            ownerTokenIdentifier: "issuer|owner_a",
-            isSyncing: false,
-            networkAvailability: .unavailable,
-            lastSyncedAt: nil,
-            lastFailureMessage: "Cloud sync could not finish.",
-            lastFailureReason: .failedOutboxPush,
-            pendingCount: 0,
-            failedCount: 1,
-            now: Date(timeIntervalSince1970: 1_000)
-        )
+        for isSyncing in [false, true] {
+            let state = SyncStatusDisplayState.make(
+                ownerTokenIdentifier: "issuer|owner_a",
+                isSyncing: isSyncing,
+                networkAvailability: .unavailable,
+                lastSyncedAt: nil,
+                lastFailureMessage: "Cloud sync could not finish.",
+                lastFailureReason: .failedOutboxPush,
+                pendingCount: 0,
+                failedCount: 1,
+                now: Date(timeIntervalSince1970: 1_000)
+            )
 
-        XCTAssertEqual(state.kind, .needsAttention)
-        XCTAssertEqual(state.detailText, "1 failed.")
-        XCTAssertEqual(state.trailingText, "Retry")
-        XCTAssertTrue(state.canRetry)
-        XCTAssertTrue(state.showsGlobalFailureNotice)
-    }
-
-    func testUnavailableNetworkKeepsDurableFailureVisibleDuringRetry() {
-        let state = SyncStatusDisplayState.make(
-            ownerTokenIdentifier: "issuer|owner_a",
-            isSyncing: true,
-            networkAvailability: .unavailable,
-            lastSyncedAt: nil,
-            lastFailureMessage: "Cloud sync could not finish.",
-            lastFailureReason: .failedOutboxPush,
-            pendingCount: 0,
-            failedCount: 1,
-            now: Date(timeIntervalSince1970: 1_000)
-        )
-
-        XCTAssertEqual(state.kind, .needsAttention)
-        XCTAssertEqual(state.trailingText, "Retry")
-        XCTAssertTrue(state.showsGlobalFailureNotice)
+            XCTAssertEqual(state.kind, .needsAttention, "isSyncing: \(isSyncing)")
+            XCTAssertEqual(state.detailText, "1 failed.", "isSyncing: \(isSyncing)")
+            XCTAssertEqual(state.trailingText, "Retry", "isSyncing: \(isSyncing)")
+            XCTAssertTrue(state.canRetry, "isSyncing: \(isSyncing)")
+            XCTAssertTrue(state.showsGlobalFailureNotice, "isSyncing: \(isSyncing)")
+        }
     }
 
     func testFailedEntriesMapToNeedsAttentionAndGlobalNotice() {
@@ -403,13 +369,6 @@ final class SyncStatusDisplayStateTests: XCTestCase {
         XCTAssertEqual(state.trailingText, "Up to date")
         XCTAssertEqual(state.tint, .success)
         XCTAssertFalse(state.canRetry)
-    }
-
-    func testKnownOfflineErrorUsesShortReason() {
-        XCTAssertEqual(
-            SyncStatusDisplayState.sanitizedFailureReason(from: "The Internet connection appears to be offline."),
-            "The network appears to be offline."
-        )
     }
 
     func testFailureMessageWithoutCountsUsesSanitizedDetailText() {
