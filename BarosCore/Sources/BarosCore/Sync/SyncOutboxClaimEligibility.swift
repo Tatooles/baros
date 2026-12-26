@@ -71,7 +71,7 @@ enum SyncOutboxClaimEligibility {
         }
     }
 
-    private static func canClaim(
+    static func canClaim(
         entry: SyncOutboxEntry,
         session: WorkoutSession,
         ownerTokenIdentifier: String

@@ -46,6 +46,28 @@ struct SyncOutboxRecorder {
         )
     }
 
+    /// `recordCreate` for a caller that already holds the record's waiting
+    /// entries for this owner.
+    func recordCreate(
+        entityKind: SyncEntityKind,
+        entityID: UUID,
+        ownerTokenIdentifier: String?,
+        activeEntries: [SyncOutboxEntry],
+        context: ModelContext,
+        now: Date
+    ) {
+        guard entityKind.isV1Synced else { return }
+
+        coalesceCreate(
+            entityKind: entityKind,
+            entityID: entityID,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            existingEntry: activeEntries.min(by: Self.activeEntryPrecedes),
+            context: context,
+            now: now
+        )
+    }
+
     func recordCreates(
         _ records: [CreateRecord],
         ownerTokenIdentifier: String?,
