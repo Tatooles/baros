@@ -14,25 +14,25 @@ final class WorkoutHistoryDestinationViewTests: XCTestCase {
         window = nil
     }
 
-    func testOpenWorkoutShowsSavedEditsThenBecomesUnavailableWhenTombstoned() async throws {
+    func testOpenWorkoutStaysThroughASavedEditThenBecomesUnavailableWhenTombstoned() async throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
         let session = insertWorkout("Push Day", into: context)
         insertWorkout("Leg Day", into: context)
         try context.save()
         try show(session.id, in: container)
-        await waitForText("Push Day")
+        await waitForWorkout(isOpen: true)
 
         session.title = "Pull Day"
         session.touch()
         try context.save()
-        await waitForText("Pull Day")
+        window.layoutIfNeeded()
+        XCTAssertTrue(isWorkoutOpen)
 
         // A sync pull tombstones the row on the main context.
         session.markDeletedCascade()
         try context.save()
-        await waitForText("Workout Unavailable")
-        XCTAssertFalse(texts.contains { $0.contains("Pull Day") })
+        await waitForWorkout(isOpen: false)
     }
 
     func testOpenWorkoutBecomesUnavailableWhenAnotherContextRemovesItsRow() async throws {
@@ -42,7 +42,7 @@ final class WorkoutHistoryDestinationViewTests: XCTestCase {
         try container.mainContext.save()
         let id = session.id
         try show(id, in: container)
-        await waitForText("Push Day")
+        await waitForWorkout(isOpen: true)
 
         // Local-data reset deletes rows through its own context.
         let other = ModelContext(container)
@@ -50,7 +50,7 @@ final class WorkoutHistoryDestinationViewTests: XCTestCase {
             other.delete(row)
         }
         try other.save()
-        await waitForText("Workout Unavailable")
+        await waitForWorkout(isOpen: false)
     }
 
     private func show(_ sessionID: UUID, in container: ModelContainer) throws {
@@ -71,30 +71,28 @@ final class WorkoutHistoryDestinationViewTests: XCTestCase {
         window.makeKeyAndVisible()
     }
 
-    private func waitForText(_ text: String, file: StaticString = #filePath, line: UInt = #line) async {
-        let appears = XCTNSPredicateExpectation(
+    private func waitForWorkout(isOpen: Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        let changes = XCTNSPredicateExpectation(
             predicate: NSPredicate { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.texts.contains { $0.contains(text) } ?? false }
+                MainActor.assumeIsolated { self?.isWorkoutOpen == isOpen }
             },
             object: nil
         )
-        let result = await XCTWaiter().fulfillment(of: [appears], timeout: 10)
-        XCTAssertEqual(result, .completed, "\(text) not in \(texts)", file: file, line: line)
+        let result = await XCTWaiter().fulfillment(of: [changes], timeout: 10)
+        XCTAssertEqual(result, .completed, "Workout open: \(isWorkoutOpen)", file: file, line: line)
     }
 
-    /// Accessibility labels in the window, as VoiceOver would read them.
-    private var texts: [String] {
-        var found: [String] = []
-        func visit(_ object: NSObject) {
-            if let label = object.accessibilityLabel { found.append(label) }
-            let elements = object.accessibilityElements as? [NSObject]
-                ?? (0..<max(0, object.accessibilityElementCount() == NSNotFound ? 0 : object.accessibilityElementCount()))
-                .compactMap { object.accessibilityElement(at: $0) as? NSObject }
-            elements.forEach(visit)
-            (object as? UIView)?.subviews.forEach(visit)
+    /// Only an open workout puts Edit and its actions menu in the navigation bar.
+    /// The screen's text can't be read here: SwiftUI builds accessibility
+    /// elements only when an assistive technology is on, and in CI none is.
+    private var isWorkoutOpen: Bool {
+        func navigationController(in controller: UIViewController) -> UINavigationController? {
+            controller as? UINavigationController
+                ?? controller.children.lazy.compactMap(navigationController(in:)).first
         }
-        if let window { visit(window) }
-        return found
+        guard let root = window?.rootViewController,
+              let item = navigationController(in: root)?.topViewController?.navigationItem else { return false }
+        return !item.trailingItemGroups.flatMap(\.barButtonItems).isEmpty
     }
 
     @discardableResult

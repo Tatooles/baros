@@ -73,7 +73,11 @@ final class WorkoutHistoryLookupTests: XCTestCase {
         let changes: [(String, (LoggedExercise) -> Void)] = [
             ("unlinked", { $0.exercise = nil }),
             ("relinked", { $0.exercise = squat }),
-            ("deleted", { [context] in context!.delete($0) }),
+            ("deleted", { [context] row in
+                // iOS 26 crashes when it rolls back a cascade to sets that were never loaded.
+                _ = row.sets.map(\.orderIndex)
+                context!.delete(row)
+            }),
         ]
         for (name, change) in changes {
             // Each row in turn, because SQLite may return either one first.
