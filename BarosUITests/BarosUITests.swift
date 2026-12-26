@@ -4611,11 +4611,10 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     private func waitForKeyboardControl(_ control: XCUIElement, in app: XCUIApplication) {
-        // After typeText, XCTest can still see the keyboard while it is below the screen.
+        // After typeText the keyboard can sit below the screen, for a moment or for good (XCTest acts
+        // like a hardware keyboard). Give it time to return, then go by where the control settles.
         let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(waitUntil(timeout: readyTimeout) {
-            keyboard.exists && keyboard.frame.intersects(app.frame)
-        })
+        _ = waitUntil(timeout: 2) { keyboard.exists && keyboard.frame.intersects(app.frame) }
         waitForStableFrame(of: control)
     }
 
