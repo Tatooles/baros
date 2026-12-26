@@ -142,7 +142,7 @@ struct CompletedWorkoutEditView: View {
                             draft.appendExercises(
                                 exercises,
                                 asSuperset: asSuperset,
-                                history: exerciseHistory(),
+                                history: exerciseHistory(for: exercises),
                                 ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
                             )
                         }
@@ -850,7 +850,7 @@ struct CompletedWorkoutEditView: View {
         draft.swapExercise(
             id: exercise.id,
             with: replacement,
-            history: exerciseHistory(),
+            history: exerciseHistory(for: [replacement]),
             ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
         )
     }
@@ -860,9 +860,9 @@ struct CompletedWorkoutEditView: View {
         revealedExerciseNoteIDs.remove(exerciseID)
     }
 
-    /// Completed workouts for an added exercise's starting set kinds.
-    private func exerciseHistory() -> [WorkoutSession] {
-        (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
+    /// Workouts for the added exercises' starting set kinds.
+    private func exerciseHistory(for exercises: [Exercise]) -> [WorkoutSession] {
+        (try? WorkoutSession.sessions(logging: exercises, context: modelContext)) ?? []
     }
 
     private func rebaseNumberInputTextsAfterRemovingSet(exerciseID: UUID, removedSetIndex: Int) {
@@ -1020,7 +1020,7 @@ private struct CompletedWorkoutReorderSheet: View {
     }
 
     private func append(_ exercises: [Exercise], asSuperset: Bool) {
-        let sessions = (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
+        let sessions = (try? WorkoutSession.sessions(logging: exercises, context: modelContext)) ?? []
         edit {
             draft.appendExercises(
                 exercises,

@@ -221,10 +221,8 @@ public final class Exercise: Identifiable {
 
     public func removalOutcome(context: ModelContext) throws -> ExerciseRemovalOutcome {
         if isSeeded { return .archived }
-        let exerciseID = id
-        let hasLoggedHistory = try context.fetch(FetchDescriptor<LoggedExercise>())
-            .contains { $0.exercise?.id == exerciseID }
-        return hasLoggedHistory ? .archived : .deleted
+        let useCount = try context.fetchCount(LoggedExercise.linked(toExerciseID: id))
+        return useCount > 0 ? .archived : .deleted
     }
 
     @discardableResult

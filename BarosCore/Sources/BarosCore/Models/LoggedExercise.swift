@@ -130,6 +130,13 @@ public final class LoggedExercise: Identifiable {
         resolvedSnapshotPrimaryMuscleGroupRaw ?? ExerciseMuscleGroup.other.rawValue
     }
 
+    /// Every row linked to a library exercise, including tombstones and other
+    /// owners' rows. Don't add a `fetchLimit`: SQLite applies it before SwiftData
+    /// drops rows with unsaved changes, so a limited fetch can miss a match.
+    static func linked(toExerciseID exerciseID: UUID) -> FetchDescriptor<LoggedExercise> {
+        FetchDescriptor(predicate: #Predicate { $0.exercise?.id == exerciseID })
+    }
+
     func touch(now: Date = .now) {
         stampEdit(now: now)
         session?.touch(now: now)
