@@ -200,6 +200,29 @@ test("iOS workflows and check-changed.sh fail on an out-of-date Package.resolved
   );
 });
 
+test("pull requests reuse main's compiled code, and main always compiles from scratch", async () => {
+  const { jobs } = await readWorkflow("app-ci.yml");
+  const usesCache = (step, action) => step.uses?.startsWith(`actions/cache/${action}@`);
+  const compilePath = "${{ runner.temp }}/XcodeCompileCache";
+
+  const { steps } = jobs["ios-tests"];
+  const restore = steps.find((step) => usesCache(step, "restore") && step.with.path === compilePath);
+  assert.equal(restore.if, "github.event_name == 'pull_request'", "main must compile from scratch");
+  assert.match(restore.with.key, /-xcode26\.5-\$\{\{ github\.sha \}\}$/, "a new Xcode must start a new cache");
+
+  // Compiled code is reused only when these paths match the ones main saved.
+  const build = steps.find((step) => step.id === "build").run;
+  assert.match(build, /-derivedDataPath "\$\{RUNNER_TEMP\}\/BarosDerivedData"/);
+  assert.match(build, /-clonedSourcePackagesDirPath "\$\{RUNNER_TEMP\}\/SourcePackages"/);
+  assert.match(build, /COMPILATION_CACHE_CAS_PATH="\$\{RUNNER_TEMP\}\/XcodeCompileCache"/);
+
+  const saves = Object.values(jobs).flatMap((job) => job.steps).filter((step) => usesCache(step, "save"));
+  assert.equal(saves.length, 2);
+  for (const step of saves) {
+    assert.match(step.if, /!cancelled\(\) && github\.event_name == 'push'/, `${step.name} must run only on main`);
+  }
+});
+
 test("app classification uses the correct comparison for pull requests and pushes", async () => {
   const workflow = await readWorkflow("app-ci.yml");
   const classifier = workflow.jobs["app-changes"].steps.find((step) => step.id === "detect");
