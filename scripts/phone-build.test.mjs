@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { APP_BUNDLE_ID, BUNDLE_IDS, exportOptions, usableProfile } from "./phone-build.mjs";
+import { APP_BUNDLE_ID, BUNDLE_IDS, exportOptions, profilesNamed, usableProfile } from "./phone-build.mjs";
 
 const profile = (id, profileState, certificateId) => ({
   id,
@@ -16,6 +16,13 @@ test("a profile is reused only while it is active and holds the signing certific
   assert.equal(usableProfile([invalid, old, good], "current"), good);
   assert.equal(usableProfile([invalid, old], "current"), null);
   assert.equal(usableProfile([], "current"), null);
+});
+
+test("the app's profile is never confused with its extensions'", () => {
+  const found = ["app.watchkitapp", "app", "app.LiveActivity"].map((name) => ({ attributes: { name } }));
+
+  assert.deepEqual(profilesNamed(found, "app"), [found[1]]);
+  assert.deepEqual(profilesNamed(found, "missing"), []);
 });
 
 test("builds are signed for the dev app only and can never go to the App Store", () => {

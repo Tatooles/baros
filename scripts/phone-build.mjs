@@ -56,6 +56,11 @@ const normalizeSerial = (serial) => serial.toUpperCase().replace(/^0+/, "");
 
 const profileName = (bundleId) => `PR builds ${bundleId}`;
 
+/** Apple's name filter also returns longer names, and the app's name starts its extensions' names. */
+export function profilesNamed(profiles, name) {
+  return profiles.filter(({ attributes }) => attributes.name === name);
+}
+
 /** The profile to sign with, or null when it's missing, invalid, or made for another certificate. */
 export function usableProfile(profiles, certificateId) {
   return (
@@ -105,10 +110,11 @@ async function saveExportOptions(directory) {
     const bundleId = bundleIds.find(({ attributes }) => attributes.identifier === identifier);
     if (!bundleId) throw new Error(`${identifier} isn't registered in the Apple account.`);
     const name = profileName(identifier);
-    const { data: existing } = await api(
+    const { data: found } = await api(
       "GET",
       `/v1/profiles?filter[name]=${encodeURIComponent(name)}&include=certificates`,
     );
+    const existing = profilesNamed(found, name);
     let profile = usableProfile(existing, certificate.id);
     if (!profile) {
       for (const { id } of existing) await api("DELETE", `/v1/profiles/${id}`);
