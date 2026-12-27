@@ -46,6 +46,8 @@ final class SimServer {
     var poisonIDs: Set<String> = []
     private let clock: () -> Double
     private(set) var writeCount = 0
+    /// The record each tombstone request named, in order.
+    private(set) var tombstoneRequests: [String] = []
 
     init(clock: @escaping () -> Double) {
         self.clock = clock
@@ -128,6 +130,7 @@ final class SimServer {
     }
 
     func tombstone(_ kind: SyncEntityKind, clientId: String, deletedAt: Double) -> SyncMutationResult {
+        tombstoneRequests.append(clientId)
         let now = clock()
         let existing = row(kind, clientId)
         var nextVersion = serverVersionAllocator(now: now)
