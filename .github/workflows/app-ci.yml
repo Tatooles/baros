@@ -34,8 +34,12 @@ jobs:
   app-changes:
     name: app-change-detection
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
-      changed: ${{ steps.detect.outputs.changed }}
+      changed: ${{ steps.tested.outputs.already == 'true' && 'false' || steps.detect.outputs.changed }}
 
     steps:
       - name: Check out repository history
@@ -91,6 +95,47 @@ jobs:
           else
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
+
+      # A PR that was up to date when it merged leaves main with exactly the files its checks
+      # tested. Anything unexpected leaves "already" unset, so the tests run.
+      - name: Skip a push whose files already passed on its pull request
+        id: tested
+        if: github.event_name == 'push' && steps.detect.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          pull="$(
+            gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/pulls" \
+              --jq '[.[] | select(.merge_commit_sha == env.HEAD_SHA)][0] // empty | "\(.number) \(.head.sha)"'
+          )" || pull=""
+          read -r number pull_sha <<< "${pull}" || true
+          if [[ -z "${pull_sha}" ]] || ! git fetch --quiet origin "refs/pull/${number}/head"; then
+            echo "No merged pull request found for ${HEAD_SHA}, so running the tests."
+            exit 0
+          fi
+
+          pull_tree="$(git rev-parse --verify --quiet "${pull_sha}^{tree}")" || pull_tree="unknown"
+          if [[ "${pull_tree}" != "$(git rev-parse "${HEAD_SHA}^{tree}")" ]]; then
+            echo "main differs from what #${number} tested, so running the tests."
+            exit 0
+          fi
+
+          passed="$(
+            gh api "repos/${GH_REPO}/commits/${pull_sha}/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name]
+                | map(select(IN("baros-core-tests", "ios-unit-tests", "ios-ui-smoke"))) | unique | length'
+          )" || passed=0
+          if [[ "${passed}" != "3" ]]; then
+            echo "#${number} has ${passed} of 3 required checks passing, so running the tests."
+            exit 0
+          fi
+
+          message="Skipped: #${number} already passed the app checks on these exact files."
+          echo "${message}"
+          echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "already=true" >> "${GITHUB_OUTPUT}"
 
   baros-core-tests:
     name: baros-core-tests
