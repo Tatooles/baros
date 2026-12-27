@@ -200,6 +200,57 @@ test("iOS workflows and check-changed.sh fail on an out-of-date Package.resolved
   );
 });
 
+test("ios-tests turns off unused simulator services before the simulator boots", async () => {
+  const { jobs } = await readWorkflow("app-ci.yml");
+  const boot = jobs["ios-tests"].steps.find((step) => step.run?.includes("simctl boot"));
+  assert.match(boot.run, /ci_scripts\/slim_simulator\.sh "\$\{udid\}"\n\s*xcrun simctl boot "\$\{udid\}"\n$/);
+
+  // The app uses Apple Health and Live Activities, so their services must stay on.
+  const profile = JSON.parse(await readFile(new URL("ci_scripts/simulator-services.json", repositoryRoot), "utf8"));
+  assert.ok(profile.except.includes("health"));
+  for (const service of ["com.apple.chronod", "com.apple.liveactivitiesd"]) {
+    assert.ok(profile.keep.includes(service), `${service} must stay on`);
+  }
+});
+
+test("slim_simulator.sh never runs an unverified download and never fails the job", async () => {
+  const script = fileURLToPath(new URL("ci_scripts/slim_simulator.sh", repositoryRoot));
+  const bin = await mkdtemp(join(tmpdir(), "slim-simulator-"));
+  const calls = join(bin, "calls");
+  const fake = async (name, body) => {
+    await writeFile(join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
+    await chmod(join(bin, name), 0o755);
+  };
+  const run = async ({ curl = 0, checksum = 0, simslim = 0 }) => {
+    await writeFile(calls, "");
+    await fake("curl", `exit ${curl}`);
+    await fake("shasum", `exit ${checksum}`);
+    // Stands in for unpacking: the folder after -C gets a simslim that records its arguments.
+    await fake("tar", `printf '#!/usr/bin/env bash\\necho "$*" >> "${calls}"\\nexit ${simslim}\\n' > "$4/simslim"; chmod +x "$4/simslim"`);
+    const result = spawnSync("bash", [script, "UDID"], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+    return { status: result.status, warned: result.stdout.includes("::warning::"), calls: await readFile(calls, "utf8") };
+  };
+
+  try {
+    const passing = await run({});
+    assert.equal(passing.status, 0);
+    assert.equal(passing.warned, false);
+    assert.match(passing.calls, /^on UDID --no-boot --profile \S+\/ci_scripts\/simulator-services\.json\n$/);
+
+    for (const failure of [{ curl: 22 }, { checksum: 1 }]) {
+      assert.deepEqual(await run(failure), { status: 0, warned: true, calls: "" });
+    }
+    const failedTool = await run({ simslim: 1 });
+    assert.equal(failedTool.status, 0);
+    assert.equal(failedTool.warned, true);
+  } finally {
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
 test("pull requests reuse main's compiled code, and main always compiles from scratch", async () => {
   const { jobs } = await readWorkflow("app-ci.yml");
   const usesCache = (step, action) => step.uses?.startsWith(`actions/cache/${action}@`);

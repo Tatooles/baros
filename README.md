@@ -45,7 +45,7 @@ up to date. If another change landed first, or the lookup fails, the push runs
 them. The checks are:
 
 - `baros-core-tests`: runs `swift test --package-path BarosCore` on macOS, with no simulator. It does not retry failed tests: without a simulator, a failure is almost always real.
-- `ios-tests`: builds the app and both test targets once, then runs the hosted `BarosTests` and the four UI smoke tests on the same simulator. Two required checks report its parts:
+- `ios-tests`: builds the app and both test targets once, then runs the hosted `BarosTests` and the four UI smoke tests on the same simulator. `ci_scripts/slim_simulator.sh` first turns off simulator services Baros doesn't use. If a new test needs one, add it to `keep` in `ci_scripts/simulator-services.json`. Two required checks report its parts:
   - `ios-unit-tests`: the hosted `BarosTests`.
   - `ios-ui-smoke`: four deterministic UI tests covering completed workout logging, workout/tab navigation, a settings-triggered sync request, and signed-out local-data reset.
 - `convex-checks`: runs Convex Vitest coverage and Convex typecheck.
