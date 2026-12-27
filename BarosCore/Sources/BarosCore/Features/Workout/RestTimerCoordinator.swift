@@ -67,12 +67,12 @@ public struct SilentRestNotifications: RestNotificationScheduling {
 @Observable
 @MainActor
 public final class RestTimerCoordinator {
-    public private(set) var current: RestTimerPeriod?
+    private var presented: RestTimerPeriod?
     public private(set) var isEnabled: Bool
     private(set) var inlineIsVisible: Bool?
     @ObservationIgnored private var slots: [UUID: WeakSlot] = [:]
-    @ObservationIgnored private var presentedSlots: [RestTimerSlot] = []
-    @ObservationIgnored private var visibleSetIDs: Set<UUID> = []
+    @ObservationIgnored private var presentedSlot: RestTimerSlot?
+    @ObservationIgnored private var undoDeadline: Date?
     @ObservationIgnored private var savedRest: WorkoutRest?
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private let persist: (WorkoutRest?) -> Void
@@ -81,7 +81,6 @@ public final class RestTimerCoordinator {
     @ObservationIgnored private let foregroundAlert: () -> Void
     @ObservationIgnored private let voiceOverRunning: () -> Bool
     @ObservationIgnored private let schedulesTasks: Bool
-    @ObservationIgnored private let keepsOpenedControls: Bool
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var collapseTask: Task<Void, Never>?
     @ObservationIgnored private var scenePhase = RestTimerScenePhase.foreground
@@ -96,8 +95,7 @@ public final class RestTimerCoordinator {
         notifications: any RestNotificationScheduling = SilentRestNotifications(),
         foregroundAlert: @escaping () -> Void = {},
         voiceOverRunning: @escaping () -> Bool = { false },
-        schedulesTasks: Bool = true,
-        keepsOpenedControls: Bool = false
+        schedulesTasks: Bool = true
     ) {
         savedRest = restoredRest
         self.isEnabled = isEnabled
@@ -108,10 +106,15 @@ public final class RestTimerCoordinator {
         self.foregroundAlert = foregroundAlert
         self.voiceOverRunning = voiceOverRunning
         self.schedulesTasks = schedulesTasks
-        self.keepsOpenedControls = keepsOpenedControls
     }
 
-    public var showsHeaderFallback: Bool { current != nil && inlineIsVisible == false }
+    /// The Watch, Live Activity and minimized workout stop counting as soon as Skip is tapped.
+    public var current: RestTimerPeriod? {
+        guard let presented, !presented.rest.wasSkipped else { return nil }
+        return presented
+    }
+
+    public var headerPeriod: RestTimerPeriod? { inlineIsVisible == false ? presented : nil }
 
     public func slot(for setID: UUID) -> RestTimerSlot {
         if let slot = slots[setID]?.slot { return slot }
@@ -137,8 +140,6 @@ public final class RestTimerCoordinator {
             id: UUID(), sessionID: sessionID, setID: setID,
             participatingSetIDs: participatingSetIDs, startedAt: now, endsAt: now.addingTimeInterval(Double(max(1, duration))), wasSkipped: false)
         install(rest)
-        current?.controlsExpanded = !voiceOverRunning()
-        scheduleCollapse(after: 3)
         notifications.schedule(rest, requestAuthorization: true)
         scheduleExpiry()
     }
@@ -154,21 +155,38 @@ public final class RestTimerCoordinator {
     }
 
     public func skip() {
-        guard var rest = current?.rest else { return }
-        rest.wasSkipped = true
-        savedRest = rest
-        persist(rest)
-        clearPresentation()
+        let now = clock()
+        guard let period = current, !period.isFinished, period.rest.endsAt > now else { return }
+        collapseControls()
+        period.rest.wasSkipped = true
+        savedRest = period.rest
+        persist(savedRest)
         notifications.remove()
+        undoDeadline = min(now.addingTimeInterval(5), period.rest.endsAt)
+        scheduleExpiry()
+    }
+
+    public func undoSkip(restID: UUID) {
+        guard let period = presented, period.rest.id == restID, let undoDeadline else { return }
+        guard clock() < undoDeadline else {
+            clearPresentation()
+            return
+        }
+        self.undoDeadline = nil
+        period.rest.wasSkipped = false
+        savedRest = period.rest
+        persist(savedRest)
+        notifications.schedule(period.rest, requestAuthorization: false)
+        scheduleExpiry()
     }
 
     func cancel(ifStartedBy setID: UUID) {
-        guard (current?.rest ?? savedRest)?.setIDs.contains(setID) == true else { return }
+        guard restForReconciliation?.setIDs.contains(setID) == true else { return }
         cancel()
     }
 
     func cancel(sessionID: UUID) {
-        guard (current?.rest ?? savedRest)?.sessionID == sessionID else { return }
+        guard restForReconciliation?.sessionID == sessionID else { return }
         cancel()
     }
 
@@ -179,21 +197,21 @@ public final class RestTimerCoordinator {
         notifications.remove()
     }
 
-    public var restForReconciliation: WorkoutRest? { current?.rest ?? savedRest }
+    public var restForReconciliation: WorkoutRest? { presented?.rest ?? savedRest }
 
     public func reconcile(with session: WorkoutSession?, ownerState: CurrentOwnerCoordinator.State = .localOnly) {
         guard isEnabled else {
             if restForReconciliation != nil { cancel() }
             return
         }
-        if current == nil, case .resolving(ownerTokenIdentifier: nil) = ownerState { return }
-        guard let rest = current?.rest ?? savedRest else { return }
+        if presented == nil, case .resolving(ownerTokenIdentifier: nil) = ownerState { return }
+        guard let rest = restForReconciliation else { return }
         guard let session, session.status == .active, !session.isDeleted, rest.starterIsCompleted(in: session)
         else {
             cancel()
             return
         }
-        guard current == nil else { return }
+        guard presented == nil else { return }
         guard !rest.wasSkipped, rest.endsAt > clock() else {
             cancel()
             return
@@ -213,6 +231,10 @@ public final class RestTimerCoordinator {
     }
 
     func expireIfNeeded() {
+        if let undoDeadline {
+            if clock() >= undoDeadline { clearPresentation() }
+            return
+        }
         guard let period = current, !period.isFinished, period.rest.endsAt <= clock() else { return }
         period.isFinished = true
         collapseControls()
@@ -229,16 +251,14 @@ public final class RestTimerCoordinator {
         }
     }
 
-    public func reportInlineVisibility(_ visible: Bool, restID: UUID, setID: UUID? = nil) {
-        guard let rest = current?.rest, rest.id == restID else { return }
-        let id = setID ?? rest.setID
-        if visible { visibleSetIDs.insert(id) } else { visibleSetIDs.remove(id) }
-        let anyVisible = !visibleSetIDs.isEmpty
-        if inlineIsVisible != anyVisible { inlineIsVisible = anyVisible }
+    public func reportInlineVisibility(_ visible: Bool, restID: UUID) {
+        guard presented?.rest.id == restID, inlineIsVisible != visible else { return }
+        inlineIsVisible = visible
+        if visible { collapseControls() }
     }
 
     public func toggleControls() {
-        guard let period = current, !period.isFinished else { return }
+        guard let period = headerPeriod, !period.isFinished, !period.rest.wasSkipped else { return }
         period.controlsExpanded.toggle()
         scheduleOpenedControlsCollapse()
     }
@@ -250,11 +270,12 @@ public final class RestTimerCoordinator {
 
     private func install(_ rest: WorkoutRest) {
         let period = RestTimerPeriod(rest: rest)
-        current = period
+        presented = period
         inlineIsVisible = nil
         slots = slots.filter { $0.value.slot != nil }
-        presentedSlots = rest.setIDs.map { slot(for: $0) }
-        for slot in presentedSlots { slot.period = period }
+        // The set that completed the round owns the row. All partners still participate in cancellation.
+        presentedSlot = slot(for: rest.setID)
+        presentedSlot?.period = period
         savedRest = rest
         persist(rest)
     }
@@ -262,25 +283,25 @@ public final class RestTimerCoordinator {
     private func clearPresentation() {
         expiryTask?.cancel()
         collapseTask?.cancel()
-        for slot in presentedSlots { slot.period = nil }
-        presentedSlots = []
-        visibleSetIDs = []
-        current = nil
+        presentedSlot?.period = nil
+        presentedSlot = nil
+        undoDeadline = nil
+        presented = nil
         inlineIsVisible = nil
     }
 
     private func scheduleExpiry() {
         expiryTask?.cancel()
-        guard schedulesTasks, let period = current else { return }
-        let restID = period.rest.id
-        let delay = max(0, period.rest.endsAt.timeIntervalSince(clock()))
+        guard schedulesTasks, let period = presented else { return }
+        let delay = max(0, (undoDeadline ?? period.rest.endsAt).timeIntervalSince(clock()))
         expiryTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            guard let self, self.current?.rest.id == restID else { return }
+            guard let self, !Task.isCancelled, self.presented === period else { return }
             self.expireIfNeeded()
+            guard period.isFinished, self.presented === period else { return }
             let remaining = max(0, period.rest.endsAt.addingTimeInterval(4).timeIntervalSince(self.clock()))
             do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-            guard self.current?.rest.id == restID else { return }
+            guard self.presented === period else { return }
             self.clearPresentation()
         }
     }
@@ -288,18 +309,10 @@ public final class RestTimerCoordinator {
     var isCollapseScheduled: Bool { collapseTask.map { !$0.isCancelled } ?? false }
 
     private func scheduleOpenedControlsCollapse() {
-        guard !keepsOpenedControls else {
-            collapseTask?.cancel()
-            return
-        }
-        scheduleCollapse(after: 6)
-    }
-
-    private func scheduleCollapse(after seconds: Double) {
         collapseTask?.cancel()
-        guard schedulesTasks, current?.controlsExpanded == true else { return }
+        guard schedulesTasks, headerPeriod?.controlsExpanded == true, !voiceOverRunning() else { return }
         collapseTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            do { try await Task.sleep(for: .seconds(6)) } catch { return }
             self?.collapseControls()
         }
     }

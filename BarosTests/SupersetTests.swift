@@ -11,7 +11,7 @@ final class SupersetGroupingTests: XCTestCase {
 
 @MainActor
 final class SupersetWorkoutTests: XCTestCase {
-    func testRoundRestSharesOnePeriodAndPartnerUncheckCancelsIt() throws {
+    func testRestAppearsUnderTheRoundCompletingSetAndPartnerUncheckCancelsIt() throws {
         let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, 0])
         let timer = RestTimerCoordinator(schedulesTasks: false)
         let engine = ActiveWorkoutEngine(restTimer: timer)
@@ -19,13 +19,12 @@ final class SupersetWorkoutTests: XCTestCase {
         let slots = sets.map { timer.slot(for: $0.id) }
         for set in sets { try engine.toggleSetCompletion(set, context: context) }
         let period = try XCTUnwrap(timer.current)
-        XCTAssertTrue(slots.allSatisfy { $0.period === period })
+        XCTAssertNil(slots[0].period)
+        XCTAssertNil(slots[1].period)
+        XCTAssertTrue(slots[2].period === period)
         let end = period.rest.endsAt
         timer.adjust(by: 30)
-        XCTAssertTrue(slots.allSatisfy { $0.period?.rest.endsAt == end.addingTimeInterval(30) })
-        timer.reportInlineVisibility(true, restID: period.rest.id, setID: sets[0].id)
-        timer.reportInlineVisibility(false, restID: period.rest.id, setID: sets[1].id)
-        XCTAssertFalse(timer.showsHeaderFallback, "One visible partner suffices")
+        XCTAssertEqual(slots[2].period?.rest.endsAt, end.addingTimeInterval(30))
         try engine.toggleSetCompletion(sets[1], context: context)
         XCTAssertNil(timer.current)
         XCTAssertTrue(slots.allSatisfy { $0.period == nil })
@@ -36,10 +35,13 @@ final class SupersetWorkoutTests: XCTestCase {
         let restored = RestTimerCoordinator(restoredRest: try JSONDecoder().decode(WorkoutRest.self, from: saved), schedulesTasks: false)
         restored.reconcile(with: session)
         let restoredSlots = sets.map { restored.slot(for: $0.id) }
-        XCTAssertTrue(restoredSlots.allSatisfy { $0.period === restored.current })
+        XCTAssertNil(restoredSlots[0].period)
+        XCTAssertTrue(restoredSlots[1].period === restored.current)
+        XCTAssertNil(restoredSlots[2].period)
         timer.skip()
-        XCTAssertTrue(slots.allSatisfy { $0.period == nil })
+        XCTAssertEqual(slots[1].period?.rest.wasSkipped, true)
         try engine.toggleSetCompletion(sets[1], context: context)
+        XCTAssertTrue(slots.allSatisfy { $0.period == nil })
         try engine.toggleSetCompletion(sets[1], context: context)
         try engine.removeSet(sets[2], context: context)
         XCTAssertNil(timer.current, "Deleting a partner cancels round rest")

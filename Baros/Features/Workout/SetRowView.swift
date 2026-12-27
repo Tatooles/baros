@@ -102,6 +102,14 @@ struct SetRowView: View, @MainActor Equatable {
                 standardRowContent
             }
         }
+        .background {
+            if isSelected {
+                let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+                shape.fill(AppTheme.brandAccentMuted.opacity(0.68))
+                    .overlay { shape.strokeBorder(AppTheme.brandAccentForeground.opacity(0.55), lineWidth: 1) }
+                    .padding(.horizontal, -8)
+            }
+        }
         .onAppear {
             guard commitRegistrationID == nil else { return }
             commitRegistrationID = setInputRegistry.register(
@@ -132,12 +140,25 @@ struct SetRowView: View, @MainActor Equatable {
         }
     }
 
+    private var isSelected: Bool { isWeightFocused || isRepsFocused || isTimeEditing }
+
+    private var setNumber: some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        return Text(large ? "Set \(index + 1)" : "\(index + 1)")
+            .font((large ? Font.headline : .subheadline.weight(.semibold)).monospacedDigit())
+            .foregroundStyle(isSelected ? AppTheme.onBrandAccent : (large ? AppTheme.textPrimary : AppTheme.textSecondary))
+            .padding(.horizontal, large ? 6 : 0)
+            .frame(width: large ? nil : 28)
+            .frame(minHeight: large ? 44 : 28)
+            .background(isSelected ? AppTheme.brandAccentFill : .clear, in: Capsule())
+            .accessibilityLabel("Set \(index + 1)")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityIdentifier("SetNumber-\(exerciseIndex)-\(index)")
+    }
+
     private var standardRowContent: some View {
         HStack(spacing: 10) {
-            Text("\(index + 1)")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(AppTheme.textSecondary)
-                .frame(width: 28)
+            setNumber
 
             previousColumn()
 
@@ -160,16 +181,14 @@ struct SetRowView: View, @MainActor Equatable {
                 .fill(AppTheme.completedSetFill)
                 .padding(.horizontal, -8)
                 .padding(.vertical, 3)
-                .opacity(set.isCompleted ? 1 : 0)
+                .opacity(set.isCompleted && !isSelected ? 1 : 0)
         }
     }
 
     private var accessibilityRowContent: some View {
         VStack(spacing: 4) {
             HStack(spacing: 12) {
-                Text("Set \(index + 1)")
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(AppTheme.textPrimary)
+                setNumber
 
                 labeledColumn(
                     label: "PREVIOUS",
