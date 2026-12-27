@@ -145,7 +145,7 @@ pnpm run convex:typecheck
 
 Every pull request that changes the app gets a TestFlight build you can install from anywhere. When its App CI checks pass, the pull request gets a comment with the build number and a link that opens **Baros Dev** in TestFlight. Baros Dev is a separate app in App Store Connect (`com.kevintatooles.LiftingLog.dev`), so these builds never mix with production Baros, and Apple marks them internal-only.
 
-- Build numbers start with the pull request's number: `669.3021.1` is #669. To try another pull request, install its build from the earlier builds in TestFlight. Only one Baros Dev is installed at a time. Turn off automatic updates for Baros Dev in TestFlight, or it replaces the build you chose.
+- Build numbers end with the pull request's number: `29713546.669` is #669. The first part is the upload time, so newer uploads always sort first. To try another pull request, install its build from the earlier builds in TestFlight. Only one Baros Dev is installed at a time. Turn off automatic updates for Baros Dev in TestFlight, or it replaces the build you chose.
 - A phone build is the Debug app Xcode installs: dev Convex and Clerk, and developer diagnostics. It uses the shared dev Convex deployment, so push a pull request's backend changes there before testing them.
 - `phone-build` in `app-ci.yml` archives the app without any secrets. `phone-build.yml` then signs and uploads it from `main`'s code, so pull request code never runs beside the signing certificate. Dependabot and fork pull requests get no build.
 - Apple stops an app's uploads for a day after about 20. When that happens, `upload-phone-build` fails; re-run it the next day. It isn't a required check.

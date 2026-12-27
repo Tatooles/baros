@@ -426,12 +426,9 @@ jobs:
           path: ${{ runner.temp }}/SourcePackages
           key: xcode-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
-      # TestFlight lists builds by number, so the number starts with the pull request's.
       - name: Archive the dev app
-        env:
-          BUILD_NUMBER: ${{ github.event.pull_request.number }}.${{ github.run_number }}.${{ github.run_attempt }}
         run: |
-          scripts/xcode/archive-phone-build.sh "${BUILD_NUMBER}" "${RUNNER_TEMP}/phone-build" \
+          scripts/xcode/archive-phone-build.sh "${RUNNER_TEMP}/phone-build" \
             -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
             -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
             -quiet

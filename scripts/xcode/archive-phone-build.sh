@@ -3,12 +3,11 @@
 # build. It needs no Apple account: the archive gets ad hoc signatures that carry the entitlements,
 # and .github/workflows/phone-build.yml replaces them with real ones.
 #
-#   scripts/xcode/archive-phone-build.sh <build-number> <output-directory> [xcodebuild arguments]
+#   scripts/xcode/archive-phone-build.sh <output-directory> [xcodebuild arguments]
 set -euo pipefail
 
-build_number="${1:?build number}"
-output="${2:?output directory}"
-shift 2
+output="${1:?output directory}"
+shift
 
 cd "$(dirname "$0")/../.."
 archive="${output}/Baros.xcarchive"
@@ -26,8 +25,7 @@ xcodebuild archive \
   -disableAutomaticPackageResolution \
   "$@" \
   CODE_SIGNING_ALLOWED=NO \
-  COMPILER_INDEX_STORE_ENABLE=NO \
-  CURRENT_PROJECT_VERSION="${build_number}"
+  COMPILER_INDEX_STORE_ENABLE=NO
 
 # Exporting copies entitlements from the archive's signatures, so sign with them, inside out.
 domain="$(sed -n 's/^CLERK_ASSOCIATED_DOMAIN = //p' Config/Baros.Debug.xcconfig)"

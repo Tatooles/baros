@@ -88,20 +88,28 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Check the archive is this pull request's dev app
+      # Pull requests finish in any order and uploads can be re-run, so the number comes from the
+      # upload time: each one is higher than the last. It ends with the pull request's number, which
+      # TestFlight's build list shows.
+      - name: Check the archive is the dev app and number the build
         id: archive
         env:
           PULL: ${{ needs.find-build.outputs.pull }}
         run: |
           cd "${RUNNER_TEMP}/phone-build"
           tar -xzf Baros.xcarchive.tar.gz
-          info="Baros.xcarchive/Products/Applications/Baros.app/Info.plist"
-          bundle_id="$(plutil -extract CFBundleIdentifier raw "${info}")"
-          build="$(plutil -extract CFBundleVersion raw "${info}")"
-          if [[ "${bundle_id}" != "com.kevintatooles.LiftingLog.dev" || ! "${build}" =~ ^${PULL}\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Refusing to sign ${bundle_id} build ${build}."
+          app="Baros.xcarchive/Products/Applications/Baros.app"
+          bundle_id="$(plutil -extract CFBundleIdentifier raw "${app}/Info.plist")"
+          if [[ "${bundle_id}" != "com.kevintatooles.LiftingLog.dev" ]]; then
+            echo "::error::Refusing to sign ${bundle_id}."
             exit 1
           fi
+          build="$(( $(date +%s) / 60 )).${PULL}"
+          plutil -replace ApplicationProperties.CFBundleVersion -string "${build}" Baros.xcarchive/Info.plist
+          for bundle in "${app}/PlugIns/BarosLiveActivity.appex" "${app}/Watch/BarosWatch.app" "${app}"; do
+            plutil -replace CFBundleVersion -string "${build}" "${bundle}/Info.plist"
+            codesign --force --sign - --preserve-metadata=entitlements "${bundle}"
+          done
           echo "build=${build}" >> "${GITHUB_OUTPUT}"
 
       - name: Sign and upload to TestFlight
