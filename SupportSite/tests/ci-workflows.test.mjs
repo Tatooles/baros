@@ -958,6 +958,31 @@ test("PR checks run repository code only without a write token", async () => {
   );
 });
 
+test("phone builds keep the signing secrets away from pull request code", async () => {
+  const appCI = await readWorkflow("app-ci.yml");
+  const archive = appCI.jobs["phone-build"];
+  assert.deepEqual(archive.needs, ["app-changes", "baros-core-tests", "ios-unit-tests", "ios-ui-smoke"]);
+  assert.equal(archive.environment, undefined);
+  assert.doesNotMatch(JSON.stringify(appCI), /secrets\./);
+
+  const workflow = await readWorkflow("phone-build.yml");
+  assert.deepEqual(workflow.on, { workflow_run: { workflows: ["App CI"], types: ["completed"] } });
+  assert.deepEqual(workflow.permissions, {});
+  assert.match(workflow.jobs["find-build"].if, /head_repository\.full_name == github\.repository/);
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    if (/secrets\./.test(JSON.stringify(job))) {
+      assert.equal(job.environment, "testflight", `${name} must use the environment only main can use`);
+    }
+    for (const step of job.steps) {
+      if (step.uses?.startsWith("actions/checkout@")) {
+        assert.deepEqual(step.with, { "persist-credentials": false }, `${name} must check out main`);
+      }
+      // GitHub pastes expressions into scripts as code, and branch names and titles come from the PR.
+      assert.doesNotMatch(step.run ?? "", /\$\{\{/, `${name} must pass values through env`);
+    }
+  }
+});
+
 test("check-changed.sh selects the same paths as the CI workflows", async () => {
   const script = await readFile(new URL("scripts/check-changed.sh", repositoryRoot), "utf8");
   const pattern = (name) => {
