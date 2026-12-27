@@ -37,11 +37,12 @@ declares a protocol or closure and the app supplies the adapter.
 
 ## CI
 
-Pull requests classify changed paths before selecting the relevant GitHub
-Actions checks. Pushes to `main` use the same path boundaries. A push also skips
-the app checks when its merged pull request passed them on exactly the same files,
-which is the case whenever the branch was up to date. If another change landed
-first, or the lookup fails, the push runs them. The checks are:
+Pull requests classify changed paths before selecting the app checks; the
+other checks run on every pull request. Pushes to `main` use path boundaries for
+every workflow. A push also skips the app checks when its merged pull request
+passed them on exactly the same files, which is the case whenever the branch was
+up to date. If another change landed first, or the lookup fails, the push runs
+them. The checks are:
 
 - `baros-core-tests`: runs `swift test --package-path BarosCore` on macOS, with no simulator. It does not retry failed tests: without a simulator, a failure is almost always real.
 - `ios-tests`: builds the app and both test targets once, then runs the hosted `BarosTests` and the four UI smoke tests on the same simulator. Two required checks report its parts:
@@ -55,6 +56,21 @@ The app jobs report as skipped on support-site-only or unrelated pull
 requests, which preserves their required-check results without reserving a
 macOS runner. Changes to `convex/auth.config.ts` are app-relevant because the
 Swift unit suite validates that file's Clerk audience and OIDC contract.
+`convex-checks` and `support-site-checks` take about a minute, so they run on
+every pull request, which lets `main` require them; their pushes to `main` keep
+the path filters.
+
+Dependabot opens one grouped PR per ecosystem for minor and patch updates, and
+waits 7 days after a release before proposing it: weekly on Monday morning for
+root npm and Swift packages, monthly for the support site and GitHub Actions.
+Major updates arrive as separate PRs. `.github/workflows/dependabot-auto-merge.yml`
+turns on auto-merge for the root npm dev-tools group (except root TypeScript) and the
+support-site group when Dependabot opens the PR, but only while the repository
+variable `DEPENDABOT_AUTO_MERGE` is `true`. Set it only while `main` requires
+`convex-checks` and `support-site-checks`. Clearing it stops new PRs from being
+armed; turn auto-merge off by hand on any PR already armed. GitHub Actions,
+root TypeScript, Swift packages, root npm runtime dependencies such as `convex`, and
+every major update wait for review.
 
 The iOS job uses two caches. `main` pushes save the Swift packages and Xcode's compile cache, and pull requests restore them, so a pull request recompiles only what it changed. `main` never restores compiled code, so it still builds everything from scratch. If a pull request build looks wrong in a way a clean build doesn't, delete the `xcode-compile-v1-` caches under Actions → Caches and rerun it.
 
