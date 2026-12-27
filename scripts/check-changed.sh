@@ -105,8 +105,9 @@ finish_started() {
   done
 }
 
+# Only the compiles take a build slot. The tests run on a few cores.
 core_build() {
-  swift build --package-path BarosCore --build-tests
+  scripts/build-slot.py swift build --build-tests --package-path BarosCore
 }
 
 # The sync simulations take half the suite's time, so they run beside the other tests, each in its
@@ -136,7 +137,7 @@ workflow_contracts() {
 
 # arm64 only: ConvexMobile ships no x86_64 simulator slice (#384).
 app_build() {
-  xcodebuild build-for-testing \
+  scripts/build-slot.py xcodebuild build-for-testing \
     -project Baros.xcodeproj \
     -scheme Baros \
     -destination 'generic/platform=iOS Simulator' \

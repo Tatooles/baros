@@ -59,4 +59,53 @@ final class SyncOutboxEntryTests: XCTestCase {
         XCTAssertEqual(entry.updatedAt, refreshedAt)
         XCTAssertNil(entry.lastErrorMessage)
     }
+
+    /// The banner's query must return the failed and blocked rows for every
+    /// owner and kind, and no others, including a status this build doesn't know.
+    func testNeedsAttentionMatchesOnlyFailedAndBlockedEntries() throws {
+        let context = ModelContext(try SwiftDataTestSupport.makeInMemoryContainer())
+        let statuses = SyncOutboxStatus.allCases.map(\.rawValue) + ["paused", "Failed", ""]
+        let kinds = SyncEntityKind.allCases.map(\.rawValue) + ["unknownTable"]
+        for statusRaw in statuses {
+            for kindRaw in kinds {
+                for owner in ["issuer|owner_a", "issuer|owner_b", nil] {
+                    let entry = SyncOutboxEntry(
+                        entityKind: .loggedSet, entityID: UUID(), operation: .update, ownerTokenIdentifier: owner
+                    )
+                    entry.statusRaw = statusRaw
+                    entry.entityKindRaw = kindRaw
+                    context.insert(entry)
+                }
+            }
+        }
+        try context.save()
+
+        let expected = try context.fetch(FetchDescriptor<SyncOutboxEntry>())
+            .filter { $0.status == .failed || $0.status == .blocked }
+        let fetched = try context.fetch(FetchDescriptor(predicate: SyncOutboxEntry.needsAttention))
+
+        XCTAssertEqual(expected.count, 2 * kinds.count * 3)
+        XCTAssertEqual(Set(fetched.map(\.id)), Set(expected.map(\.id)))
+        XCTAssertEqual(fetched.count, expected.count)
+    }
+
+    func testNeedsAttentionFollowsStatusChangesBeforeAndAfterSaving() throws {
+        let context = ModelContext(try SwiftDataTestSupport.makeInMemoryContainer())
+        context.autosaveEnabled = false
+        let entry = SyncOutboxEntry(entityKind: .loggedSet, entityID: UUID(), operation: .update)
+        context.insert(entry)
+        try context.save()
+
+        func isFetched() throws -> Bool {
+            try !context.fetch(FetchDescriptor(predicate: SyncOutboxEntry.needsAttention)).isEmpty
+        }
+        for (status, needsAttention) in [
+            (SyncOutboxStatus.inFlight, false), (.failed, true), (.pending, false), (.blocked, true), (.completed, false),
+        ] {
+            entry.status = status
+            XCTAssertEqual(try isFetched(), needsAttention, "\(status) unsaved")
+            try context.save()
+            XCTAssertEqual(try isFetched(), needsAttention, "\(status) saved")
+        }
+    }
 }

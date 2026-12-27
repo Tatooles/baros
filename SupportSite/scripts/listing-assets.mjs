@@ -142,9 +142,9 @@ const { appStoreWatch } = JSON.parse(await readFile(approvedListingPath, "utf8")
 const approvedListing = { appStore: {}, appStoreWatch };
 
 async function publishSiteAsset(name, data) {
-  await writeFile(path.join(siteRoot, "public/assets", name), data);
-  approvedAssets[`assets/${name}`] = createHash("sha256").update(data).digest("hex");
-  console.log(`baros.fit  public/assets/${name}`);
+  await writeFile(path.join(siteRoot, "src/assets", name), data);
+  approvedAssets[`src/assets/${name}`] = createHash("sha256").update(data).digest("hex");
+  console.log(`baros.fit  src/assets/${name}`);
 }
 
 for (const [index, shot] of listing.shots.entries()) {

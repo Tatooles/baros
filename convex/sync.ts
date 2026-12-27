@@ -1,4 +1,4 @@
-import { v, type Infer } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import {
   action,
@@ -71,32 +71,10 @@ type TombstoneResult = { status: "tombstoned"; serverUpdatedAt: number };
 
 type AccountDataDeletionResult = {
   status: "deleted";
-  deletedCounts: {
-    loggedSets: number;
-    loggedExercises: number;
-    workoutSessions: number;
-    exercises: number;
-    userSettings: number;
-    workoutTemplates: number;
-  };
+  deletedCounts: Record<AccountDeletionTable, number>;
 };
 
-type AccountDeletionTable =
-  | "loggedSets"
-  | "loggedExercises"
-  | "workoutSessions"
-  | "exercises"
-  | "userSettings"
-  | "workoutTemplates";
-
-const accountDeletionTableValidator = v.union(
-  v.literal("loggedSets"),
-  v.literal("loggedExercises"),
-  v.literal("workoutSessions"),
-  v.literal("exercises"),
-  v.literal("userSettings"),
-  v.literal("workoutTemplates"),
-);
+type AccountDeletionTable = Infer<typeof entityKindValidator>;
 
 const accountDeletionTableOrder = [
   "loggedSets",
@@ -149,7 +127,6 @@ type FetchChangesArgs = {
   cursors: SyncCursors;
   limit?: number;
 };
-type SyncReadCtx = QueryCtx | MutationCtx;
 
 function assertFiniteNumber(value: number, fieldName: string): void {
   if (!Number.isFinite(value)) {
@@ -200,6 +177,20 @@ function pageFromOverfetch<TRecord extends { serverUpdatedAt: number }>(
     records: records.slice(0, limit),
     hasMore: records.length > limit,
   };
+}
+
+// Drops the stored fields no app build reads, so pulls don't pay to send them.
+function pulledRecord<
+  TRecord extends {
+    _id: unknown;
+    _creationTime: number;
+    ownerTokenIdentifier: string;
+    syncOrder?: number;
+    layoutSyncOrder?: number;
+  },
+>(record: TRecord) {
+  const { _id, _creationTime, ownerTokenIdentifier, syncOrder, layoutSyncOrder, ...fields } = record;
+  return fields;
 }
 
 export async function deleteAccountDataWithBatches(
@@ -441,6 +432,18 @@ async function accountDeletionMarkerForOwner(
   return markers[0] ?? null;
 }
 
+/** Whether a Connected Assistant must be refused because the account is being deleted. */
+export async function accountDeletionBlocksOwner(
+  ctx: QueryCtx,
+  ownerTokenIdentifier: string,
+): Promise<boolean> {
+  const marker = await accountDeletionMarkerForOwner(ctx, ownerTokenIdentifier);
+  // An expired "started" marker is an abandoned deletion, as below.
+  return (
+    marker !== null && !(marker.phaseRaw === "started" && accountDeletionMarkerExpired(marker))
+  );
+}
+
 async function assertAccountDeletionNotStarted(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
@@ -548,13 +551,6 @@ async function resolveExpiredAccountDeletionMarker(
   ctx: MutationCtx,
   marker: Doc<"accountDeletionMarkers">,
 ): Promise<boolean> {
-  if (
-    marker.phaseRaw === "cloudDataDeleted" ||
-    marker.phaseRaw === "deletionIncomplete"
-  ) {
-    return false;
-  }
-
   if (marker.phaseRaw === "started") {
     await ctx.db.delete(marker._id);
     return true;
@@ -590,8 +586,9 @@ type ParentState =
 type UpsertPlan<TRecord extends SyncPayload> = {
   table: SyncTableName;
   record: TRecord;
-  insertFields: (record: TRecord) => TRecord;
-  updateFields: (record: TRecord, existing: SyncDoc) => TRecord;
+  // Left out when the upload is stored as sent.
+  insertFields?: (record: TRecord) => TRecord;
+  updateFields?: (record: TRecord, existing: SyncDoc) => TRecord;
   // Only asked when the upload would keep the record live.
   parentState?: () => Promise<ParentState>;
 };
@@ -610,19 +607,19 @@ export function serverVersionAllocator(
   };
 }
 
-export async function findSyncedRecord(
-  ctx: MutationCtx,
-  table: SyncTableName,
+export async function findSyncedRecord<TTable extends SyncTableName>(
+  ctx: QueryCtx,
+  table: TTable,
   ownerTokenIdentifier: string,
   clientId: string,
-): Promise<SyncDoc | null> {
-  // The cast only narrows the table union; every synced table has this index.
-  return await ctx.db
+): Promise<Doc<TTable> | null> {
+  // The casts only narrow the table union; every synced table has this index.
+  return (await ctx.db
     .query(table as "exercises")
     .withIndex("by_ownerTokenIdentifier_and_clientId", (q) =>
       q.eq("ownerTokenIdentifier", ownerTokenIdentifier).eq("clientId", clientId),
     )
-    .unique();
+    .unique()) as Doc<TTable> | null;
 }
 
 function keepsUploadLive(decision: UpsertDecision): boolean {
@@ -636,6 +633,7 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   plan: UpsertPlan<TRecord>,
+  nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier),
 ): Promise<UpsertResult> {
   const { table, record } = plan;
   const existing = await findSyncedRecord(ctx, table, ownerTokenIdentifier, record.clientId);
@@ -645,16 +643,17 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
     keepsRecordLive && plan.parentState !== undefined
       ? await plan.parentState()
       : { kind: "live" };
-  const upload = existing === null ? plan.insertFields(record) : plan.updateFields(record, existing);
+  const upload =
+    (existing === null ? plan.insertFields?.(record) : plan.updateFields?.(record, existing)) ?? record;
   const { fields, decision } = mergeUpload(existing, upload, {
     nowSeconds: Date.now() / 1000,
     parentDeletedAt: parent.kind === "deleted" ? parent.deletedAt : null,
   });
+  // uploadBatch carries on past this error, so it must come before any write.
   if (parent.kind === "missing" && keepsUploadLive(decision)) {
     throw syncError(parent.code, parent.message);
   }
 
-  const nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier);
   switch (decision.action) {
     case "ignore":
       if (existing!.deletedAt !== null) {
@@ -730,10 +729,10 @@ async function tombstoneSyncedRecord(
   table: SyncTableName,
   clientId: string,
   deletedAt: number,
+  nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier),
 ): Promise<TombstoneResult> {
   const existing = await findSyncedRecord(ctx, table, ownerTokenIdentifier, clientId);
   const decision = decideTombstone(existing, deletedAt, Date.now() / 1000);
-  const nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier);
   switch (decision.action) {
     case "insertPlaceholder": {
       const serverUpdatedAt = await nextVersion();
@@ -943,19 +942,19 @@ async function upsertUserSettingsByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: UserSettingsPayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "userSettings",
     record,
-    insertFields: (upload) => ({ ...upload }),
-    updateFields: (upload) => ({ ...upload }),
-  });
+  }, nextVersion);
 }
 
 async function upsertExerciseByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: ExercisePayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "exercises",
@@ -968,27 +967,20 @@ async function upsertExerciseByClientId(
         (existing as Doc<"exercises">).primaryMuscleGroupRaw ??
         defaultPrimaryMuscleGroupRaw,
     }),
-  });
+  }, nextVersion);
 }
 
 async function upsertWorkoutSessionByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: WorkoutSessionPayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "workoutSessions",
     record,
-    insertFields: (upload) => ({ ...upload }),
-    // patch keeps sourceTemplateID when an older build leaves it out.
-    updateFields: (upload, existing) => ({
-      ...upload,
-      sourceTemplateID:
-        upload.sourceTemplateID === undefined
-          ? (existing as Doc<"workoutSessions">).sourceTemplateID
-          : upload.sourceTemplateID,
-    }),
-  });
+    // The patch keeps sourceTemplateID when an older build leaves it out.
+  }, nextVersion);
 }
 
 export function mergeWorkoutTemplateEntries(
@@ -1003,11 +995,11 @@ async function upsertWorkoutTemplateByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: WorkoutTemplatePayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "workoutTemplates",
     record,
-    insertFields: (upload) => ({ ...upload }),
     updateFields: (upload, existing) => ({
       ...upload,
       entries: mergeWorkoutTemplateEntries(
@@ -1015,33 +1007,7 @@ async function upsertWorkoutTemplateByClientId(
         upload.entries,
       ),
     }),
-  });
-}
-
-async function findWorkoutSessionByClientId(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-  clientId: string,
-): Promise<Doc<"workoutSessions"> | null> {
-  return (await findSyncedRecord(
-    ctx,
-    "workoutSessions",
-    ownerTokenIdentifier,
-    clientId,
-  )) as Doc<"workoutSessions"> | null;
-}
-
-async function findLoggedExerciseByClientId(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-  clientId: string,
-): Promise<Doc<"loggedExercises"> | null> {
-  return (await findSyncedRecord(
-    ctx,
-    "loggedExercises",
-    ownerTokenIdentifier,
-    clientId,
-  )) as Doc<"loggedExercises"> | null;
+  }, nextVersion);
 }
 
 async function loggedExerciseParentState(
@@ -1050,7 +1016,7 @@ async function loggedExerciseParentState(
   record: LoggedExercisePayload,
 ): Promise<ParentState> {
   const session = parentStateFromRow(
-    await findWorkoutSessionByClientId(ctx, ownerTokenIdentifier, record.sessionClientId),
+    await findSyncedRecord(ctx, "workoutSessions", ownerTokenIdentifier, record.sessionClientId),
     "Cannot upsert active logged exercise without its workout session parent.",
   );
   if (session.kind !== "live" || record.exerciseClientId === null) {
@@ -1078,8 +1044,9 @@ async function loggedSetParentState(
   record: LoggedSetPayload,
 ): Promise<ParentState> {
   const missingMessage = "Cannot upsert active logged set without its logged exercise parent.";
-  const loggedExercise = await findLoggedExerciseByClientId(
+  const loggedExercise = await findSyncedRecord(
     ctx,
+    "loggedExercises",
     ownerTokenIdentifier,
     record.loggedExerciseClientId,
   );
@@ -1088,7 +1055,7 @@ async function loggedSetParentState(
     return loggedExerciseState;
   }
   return parentStateFromRow(
-    await findWorkoutSessionByClientId(ctx, ownerTokenIdentifier, loggedExercise.sessionClientId),
+    await findSyncedRecord(ctx, "workoutSessions", ownerTokenIdentifier, loggedExercise.sessionClientId),
     missingMessage,
   );
 }
@@ -1097,6 +1064,7 @@ async function upsertLoggedExerciseByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: LoggedExercisePayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "loggedExercises",
@@ -1105,25 +1073,24 @@ async function upsertLoggedExerciseByClientId(
     updateFields: (upload, existing) =>
       normalizeLoggedExerciseUpdatePayload(upload, existing as Doc<"loggedExercises">),
     parentState: () => loggedExerciseParentState(ctx, ownerTokenIdentifier, record),
-  });
+  }, nextVersion);
 }
 
 async function upsertLoggedSetByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: LoggedSetPayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "loggedSets",
     record,
-    insertFields: (upload) => ({ ...upload }),
-    updateFields: (upload) => ({ ...upload }),
     parentState: () => loggedSetParentState(ctx, ownerTokenIdentifier, record),
-  });
+  }, nextVersion);
 }
 
 async function fetchUserSettingsChanges(
-  ctx: SyncReadCtx,
+  ctx: QueryCtx,
   ownerTokenIdentifier: string,
   cursor: number,
   limit: number,
@@ -1141,7 +1108,7 @@ async function fetchUserSettingsChanges(
 }
 
 async function fetchExerciseChanges(
-  ctx: SyncReadCtx,
+  ctx: QueryCtx,
   ownerTokenIdentifier: string,
   cursor: number,
   limit: number,
@@ -1159,7 +1126,7 @@ async function fetchExerciseChanges(
 }
 
 async function fetchWorkoutSessionChanges(
-  ctx: SyncReadCtx,
+  ctx: QueryCtx,
   ownerTokenIdentifier: string,
   cursor: number,
   limit: number,
@@ -1177,7 +1144,7 @@ async function fetchWorkoutSessionChanges(
 }
 
 async function fetchLoggedExerciseChanges(
-  ctx: SyncReadCtx,
+  ctx: QueryCtx,
   ownerTokenIdentifier: string,
   cursor: number,
   limit: number,
@@ -1195,7 +1162,7 @@ async function fetchLoggedExerciseChanges(
 }
 
 async function fetchLoggedSetChanges(
-  ctx: SyncReadCtx,
+  ctx: QueryCtx,
   ownerTokenIdentifier: string,
   cursor: number,
   limit: number,
@@ -1213,7 +1180,7 @@ async function fetchLoggedSetChanges(
 }
 
 async function fetchWorkoutTemplateChanges(
-  ctx: SyncReadCtx,
+  ctx: QueryCtx,
   ownerTokenIdentifier: string,
   cursor: number,
   limit: number,
@@ -1436,6 +1403,138 @@ export const tombstone = mutation({
   },
 });
 
+// Uploads many outbox entries in one round trip.
+//
+// Entries apply in order, each seeing the ones before it, and `results[i]` is
+// what `entries[i]` would have got from its own mutation:
+// - That mutation's reply.
+// - { status: "rejected", code, message } where it would have thrown one of
+//   uploadRejectionCodes. A rejected entry writes nothing and the rest still
+//   apply. Children of a rejected parent the server does not hold are rejected
+//   as "missingParent": they are fine once the parent is accepted.
+//
+// Results can be shorter than entries, because the batch stops at
+// maxUploadBatchEntries or uploadBatchBudget. The entries without a result
+// were not applied: send them in another call. At least one entry is always
+// handled.
+//
+// Any other error fails the call and applies nothing: "unauthenticated",
+// "accountDeletionInProgress", a malformed entry, or a failure in one record
+// the server has no code for. After an uncoded failure, send the entries one
+// at a time through their own mutations to find the record at fault.
+//
+// After a lost reply, send the same entries again. Entries that were applied
+// change nothing the second time.
+const maxUploadBatchEntries = 250;
+
+// Convex fails a mutation after 1 second of its own code, 4,096 queries, or
+// 16 MiB read or written. The entry count bounds none of these: one workout's
+// tombstone deletes everything under it, and one record can hold long notes.
+// The document budget covers time and queries. A full batch of finished or
+// deleted workouts stays within it.
+const uploadBatchBudget = {
+  documents: 2000,
+  bytes: 8 * 1024 * 1024,
+};
+
+// Verdicts on one record. Every other code is about the account.
+const uploadRejectionCodes: readonly SyncErrorCode[] = [
+  "missingParent",
+  "missingExerciseReference",
+  "invalidPayload",
+];
+
+const uploadEntryValidator = v.union(
+  v.object({ kind: v.literal("userSettings"), record: userSettingsPayloadValidator }),
+  v.object({ kind: v.literal("exercises"), record: exercisePayloadValidator }),
+  v.object({ kind: v.literal("workoutSessions"), record: workoutSessionPayloadValidator }),
+  v.object({ kind: v.literal("loggedExercises"), record: loggedExercisePayloadValidator }),
+  v.object({ kind: v.literal("loggedSets"), record: loggedSetPayloadValidator }),
+  v.object({ kind: v.literal("workoutTemplates"), record: workoutTemplatePayloadValidator }),
+  v.object({
+    kind: v.literal("tombstone"),
+    entityKind: entityKindValidator,
+    clientId: v.string(),
+    deletedAt: v.number(),
+  }),
+);
+
+type UploadEntry = Infer<typeof uploadEntryValidator>;
+type UploadRejection = { status: "rejected"; code: SyncErrorCode; message: string };
+type UploadEntryResult = UpsertResult | TombstoneResult | UploadRejection;
+
+async function applyUploadEntry(
+  ctx: MutationCtx,
+  ownerTokenIdentifier: string,
+  entry: UploadEntry,
+  nextVersion: () => Promise<number>,
+): Promise<UpsertResult | TombstoneResult> {
+  if (entry.kind === "tombstone") {
+    assertFiniteNumber(entry.deletedAt, "deletedAt");
+    return await tombstoneSyncedRecord(
+      ctx,
+      ownerTokenIdentifier,
+      entry.entityKind,
+      entry.clientId,
+      entry.deletedAt,
+      nextVersion,
+    );
+  }
+
+  assertFinitePayloadNumbers(entry.record);
+  switch (entry.kind) {
+    case "userSettings":
+      return await upsertUserSettingsByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "exercises":
+      return await upsertExerciseByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "workoutSessions":
+      return await upsertWorkoutSessionByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "loggedExercises":
+      return await upsertLoggedExerciseByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "loggedSets":
+      return await upsertLoggedSetByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "workoutTemplates":
+      return await upsertWorkoutTemplateByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+  }
+}
+
+function uploadRejection(error: unknown): UploadRejection | null {
+  if (!(error instanceof ConvexError)) return null;
+  const { code, message } = error.data as { code: SyncErrorCode; message: string };
+  return uploadRejectionCodes.includes(code) ? { status: "rejected", code, message } : null;
+}
+
+async function uploadBatchBudgetSpent(ctx: MutationCtx): Promise<boolean> {
+  const used = await ctx.meta.getTransactionMetrics();
+  return (
+    used.documentsRead.used + used.documentsWritten.used >= uploadBatchBudget.documents ||
+    used.bytesRead.used >= uploadBatchBudget.bytes ||
+    used.bytesWritten.used >= uploadBatchBudget.bytes
+  );
+}
+
+export const uploadBatch = mutation({
+  args: { entries: v.array(uploadEntryValidator) },
+  handler: async (ctx, args): Promise<{ results: UploadEntryResult[] }> => {
+    const ownerTokenIdentifier = await requireOwnerTokenIdentifier(ctx);
+    await assertAccountDeletionNotStarted(ctx, ownerTokenIdentifier);
+
+    const nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier);
+    const results: UploadEntryResult[] = [];
+    for (const entry of args.entries.slice(0, maxUploadBatchEntries)) {
+      if (results.length > 0 && (await uploadBatchBudgetSpent(ctx))) break;
+      try {
+        results.push(await applyUploadEntry(ctx, ownerTokenIdentifier, entry, nextVersion));
+      } catch (error) {
+        const rejection = uploadRejection(error);
+        if (rejection === null) throw error;
+        results.push(rejection);
+      }
+    }
+    return { results };
+  },
+});
+
 export const startAccountDeletion = internalMutation({
   args: {
     ownerTokenIdentifier: v.string(),
@@ -1562,12 +1661,7 @@ export const clearExpiredAccountDeletionMarkers = internalMutation({
     )) {
       const purgeEligibleAt = marker.cloudDataDeletedAt ?? marker.createdAt;
       if (purgeEligibleAt >= purgeBefore) {
-        if (
-          marker.cloudDataDeletedAt !== undefined &&
-          marker.createdAt !== marker.cloudDataDeletedAt
-        ) {
-          await ctx.db.patch(marker._id, { createdAt: marker.cloudDataDeletedAt });
-        }
+        await ctx.db.patch(marker._id, { createdAt: purgeEligibleAt });
         continue;
       }
       await ctx.db.delete(marker._id);
@@ -1632,7 +1726,7 @@ export const markAccountDeletionDataDeleted = internalMutation({
 export const deleteAccountDataBatch = internalMutation({
   args: {
     ownerTokenIdentifier: v.string(),
-    tableName: accountDeletionTableValidator,
+    tableName: entityKindValidator,
   },
   handler: async (ctx, args): Promise<AccountDataDeletionTableBatchResult> => {
     const marker = await accountDeletionMarkerForOwner(ctx, args.ownerTokenIdentifier);
@@ -1756,7 +1850,7 @@ export async function deleteAccountDataForOwner(
   return await deleteAccountDataWithBatches(runBatch);
 }
 
-async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
+async function fetchChangesForOwner(ctx: QueryCtx, args: FetchChangesArgs) {
   assertFiniteCursors(args.cursors);
   const ownerTokenIdentifier = await requireOwnerTokenIdentifier(ctx);
   const limit = normalizeFetchLimit(args.limit);
@@ -1800,11 +1894,11 @@ async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
   const loggedSets = loggedSetPage.records;
 
   const changes = {
-    userSettings,
-    exercises,
-    workoutSessions,
-    loggedExercises,
-    loggedSets,
+    userSettings: userSettings.map(pulledRecord),
+    exercises: exercises.map(pulledRecord),
+    workoutSessions: workoutSessions.map(pulledRecord),
+    loggedExercises: loggedExercises.map(pulledRecord),
+    loggedSets: loggedSets.map(pulledRecord),
     cursors: {
       userSettings: nextCursorFromRecords(
         userSettings,
@@ -1843,7 +1937,7 @@ async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
   const workoutTemplates = workoutTemplatePage.records;
   return {
     ...changes,
-    workoutTemplates,
+    workoutTemplates: workoutTemplates.map(pulledRecord),
     cursors: {
       ...changes.cursors,
       workoutTemplates: nextCursorFromRecords(workoutTemplates, templateCursor),

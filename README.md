@@ -11,6 +11,7 @@ Native SwiftUI workout tracker for iPhone with a SwiftData-backed offline workou
 
 - Open `Baros.xcodeproj`. It is the committed source of truth: folders sync into their targets, so new files need no project edit, and build settings live in `Config/*.xcconfig`.
 - Check what the branch changed before pushing: `scripts/check-changed.sh` (runs the matching CI checks, builds the app and test targets, and checks test hygiene)
+- Queue a build behind other worktrees' builds: `scripts/build-slot.py <command>` (`--status` shows who is building)
 - Run logic tests (macOS, no simulator): `swift test --package-path BarosCore`
 - Build simulator app: `xcodebuild build -project Baros.xcodeproj -scheme Baros -destination generic/platform=iOS\ Simulator -derivedDataPath /private/tmp/codex-ios-app-derived-data`
 - Run hosted unit and UI tests (pair with the logic tests above for full coverage): `xcodebuild test -project Baros.xcodeproj -scheme Baros -destination platform=iOS\ Simulator,name=iPhone\ 17,OS=26.0 -derivedDataPath /private/tmp/codex-ios-app-derived-data`
@@ -36,22 +37,44 @@ declares a protocol or closure and the app supplies the adapter.
 
 ## CI
 
-Pull requests classify changed paths before selecting the relevant GitHub
-Actions checks. Pushes to `main` use the same path boundaries. The checks are:
+Pull requests classify changed paths before selecting the app checks; the
+other checks run on every pull request. Pushes to `main` use path boundaries for
+every workflow. A push also skips the app checks when its merged pull request
+passed them on exactly the same files, which is the case whenever the branch was
+up to date. If another change landed first, or the lookup fails, the push runs
+them. The checks are:
 
 - `baros-core-tests`: runs `swift test --package-path BarosCore` on macOS, with no simulator. It does not retry failed tests: without a simulator, a failure is almost always real.
-- `ios-unit-tests`: builds the `BarosUnitTests` scheme and runs the hosted `BarosTests`.
-- `ios-ui-smoke`: runs four deterministic UI tests covering completed workout logging, workout/tab navigation, a settings-triggered sync request, and signed-out local-data reset.
+- `ios-tests`: builds the app and both test targets once, then runs the hosted `BarosTests` and the four UI smoke tests on the same simulator. `ci_scripts/slim_simulator.sh` first turns off simulator services Baros doesn't use. If a new test needs one, add it to `keep` in `ci_scripts/simulator-services.json`. Two required checks report its parts:
+  - `ios-unit-tests`: the hosted `BarosTests`.
+  - `ios-ui-smoke`: four deterministic UI tests covering completed workout logging, workout/tab navigation, a settings-triggered sync request, and signed-out local-data reset.
 - `convex-checks`: runs Convex Vitest coverage and Convex typecheck.
 - `support-site-checks`: builds, checks, and tests the Astro support site, including any tracked release-asset contracts.
 - `test-hygiene`: runs on every PR and fails when an added line in a Swift test target sleeps without an `allow-sleep:` reason, or skips a test without naming an issue or an `allow-skip:` reason. Rules live in `scripts/pr-checks.mjs`.
 
-The three app jobs report as skipped on support-site-only or unrelated pull
+The app jobs report as skipped on support-site-only or unrelated pull
 requests, which preserves their required-check results without reserving a
 macOS runner. Changes to `convex/auth.config.ts` are app-relevant because the
 Swift unit suite validates that file's Clerk audience and OIDC contract.
+`convex-checks` and `support-site-checks` take about a minute, so they run on
+every pull request, which lets `main` require them; their pushes to `main` keep
+the path filters.
 
-The UI smoke job intentionally selects only the four tests below instead of making the full `BarosUITests` target part of the required PR gate. Each selected test uses the UI suite's deterministic reset and in-memory launch helper. If an app job fails, first inspect the GitHub Actions log. A failed iOS job also uploads its `.xcresult` bundle and test log for local Xcode inspection; a failed `baros-core-tests` job uploads its `swift test` log.
+Dependabot opens one grouped PR per ecosystem for minor and patch updates, and
+waits 7 days after a release before proposing it: weekly on Monday morning for
+root npm and Swift packages, monthly for the support site and GitHub Actions.
+Major updates arrive as separate PRs. `.github/workflows/dependabot-auto-merge.yml`
+turns on auto-merge for the root npm dev-tools group (except root TypeScript) and the
+support-site group when Dependabot opens the PR, but only while the repository
+variable `DEPENDABOT_AUTO_MERGE` is `true`. Set it only while `main` requires
+`convex-checks` and `support-site-checks`. Clearing it stops new PRs from being
+armed; turn auto-merge off by hand on any PR already armed. GitHub Actions,
+root TypeScript, Swift packages, root npm runtime dependencies such as `convex`, and
+every major update wait for review.
+
+The iOS job uses two caches. `main` pushes save the Swift packages and Xcode's compile cache, and pull requests restore them, so a pull request recompiles only what it changed. `main` never restores compiled code, so it still builds everything from scratch. If a pull request build looks wrong in a way a clean build doesn't, delete the `xcode-compile-v1-` caches under Actions → Caches and rerun it.
+
+The smoke step intentionally selects only the four tests below instead of making the full `BarosUITests` target part of the required PR gate. Each selected test uses the UI suite's deterministic reset and in-memory launch helper. If an app job fails, first inspect the GitHub Actions log. A failed iOS job also uploads its `.xcresult` bundle and test log for local Xcode inspection; a failed `baros-core-tests` job uploads its `swift test` log.
 
 Run the exact UI smoke shard locally with:
 
@@ -77,22 +100,24 @@ Before adding a UI test, read the UI-test policy in `AGENTS.md` → "UI tests"; 
 
 ### Nightly full UI suite
 
-`.github/workflows/ios-ui-nightly.yml` runs the whole `BarosUITests` target (`-only-testing:BarosUITests`) every night at 12:23 AM Central (`timezone: "America/Chicago"`, so it follows daylight saving) on `main`, unless the suite has already run on `main`'s current commit (see below). It has no `pull_request` or `push` trigger, so it is never a PR check. Its `ios-ui-full` job uses the smoke job's Xcode 26.5 / iOS 26.5 simulator setup and runs on one simulator with parallel testing disabled. It retries a test that fails an assertion once, like the smoke gate.
+`.github/workflows/ios-ui-nightly.yml` runs the whole `BarosUITests` target (`-only-testing:BarosUITests`) every night at 12:23 AM Central (`timezone: "America/Chicago"`, so it follows daylight saving) on `main`, unless the suite has already run on `main`'s current commit (see below). It has no `pull_request` or `push` trigger, so it is never a PR check. Three `ios-ui-shard` jobs each build the app and run a third of the tests, using the smoke job's Xcode 26.5 / iOS 26.5 simulator setup on one simulator with parallel testing disabled. `ci_scripts/ui_test_shard.py` picks each shard's tests from the source; the last shard runs whatever the others don't, so a new test always runs. `ios-ui-full` then reports the shards as one result. A shard retries a test that fails an assertion once, like the smoke gate.
 
 - **Per-test limit:** each test attempt gets at most 30 minutes. A test that exceeds it fails without a retry, and the suite continues, so one stuck test can't use up the run. The limit guards against hangs, not slowness: the slowest healthy test, `testLinkModeKeepsScrolledCardsInPlaceInBothLists`, takes about 8 minutes locally and is projected to take 19–28 minutes on the hosted runner.
-- **Step and job limits:** the test step has 240 minutes and the job 255. The hosted runner ran the first nightly's tests about 2.5 times slower than a local Mac, so the whole target projects to roughly 130 minutes there, plus a 9-minute build. Sharding by test class is the next step if it outgrows that.
+- **Step and job limits:** each shard's test step has 180 minutes and its job 195. The whole target takes about 112 minutes of testing on hosted runners, so a healthy shard runs about 40, plus the build.
 
-The run log and step summary list:
+Each shard's log and step summary list:
 
 - the executed, passed, failed, and skipped test counts from the `.xcresult`
 - tests that passed only on retry, from `ci_scripts/report_retried_tests.py`
 - tests that still failed, from `ci_scripts/report_failed_tests.py`. If the run was cut off before the `.xcresult` was finished, the script reads the names from the log instead. From the log it also reports tests that exceeded their time limit, crashed the test runner, or were still running when the log ended.
 
-A failed run uploads its `.xcresult` and log as the `BarosUIFull-xcresult` artifact.
+A failed run uploads each failed shard's `.xcresult` and log as `BarosUIFull-xcresult-<shard>`.
 
 GitHub starts scheduled runs on a best-effort basis and can delay them by hours when it is busy, so a "nightly" failure email may arrive in the afternoon.
 
-Before any macOS job, a cheap `nightly-change-detection` job on `ubuntu-latest` checks whether an `ios-ui-full` job has already run the suite on `main`'s HEAD commit, meaning its check run ended `success`, `failure`, or `timed_out`. If one has, the scheduled run skips `ios-ui-full` and never reserves a macOS runner, and the tracking issue is left as it is. A job that no macOS runner picked up ends `cancelled` (its run still reports `failure`), and a gated-off job ends `skipped` (its run reports `success`). Neither counts, so the next night retries the same commit. The check runs belong to the commit, not a branch, so a manual run of the suite on that exact commit, from any branch, also counts. A manual `workflow_dispatch` always runs the suite. A re-run of a scheduled run also always runs it. If the check runs can't be read, the gate runs the suite rather than skipping it.
+Before any macOS job, a cheap `nightly-change-detection` job on `ubuntu-latest` checks whether an `ios-ui-full` job has already run the suite on `main`'s HEAD commit, meaning its check run ended `success`, `failure`, or `timed_out`. If one has, the scheduled run skips the shards and never reserves a macOS runner, and the tracking issue is left as it is. A job that no macOS runner picked up ends `cancelled` (its run still reports `failure`), and a gated-off job ends `skipped` (its run reports `success`). Neither counts, so the next night retries the same commit. The check runs belong to the commit, not a branch, so a manual run of the suite on that exact commit, from any branch, also counts. A manual `workflow_dispatch` always runs the suite. A re-run of a scheduled run also always runs it. If the check runs can't be read, the gate runs the suite rather than skipping it.
+
+The gate also skips a scheduled run when the suite passed on the last commit it ran on and no app file has changed since, so a night of only docs, site or Convex commits costs no macOS time. If that last run failed, the suite runs again.
 
 Runs on `main` keep one tracking issue, **Nightly full UI suite is failing**, in sync. A failed run opens the issue, or comments on it if it is already open, with the run link and the failed test names. The next passing run closes it. Runs on other branches leave the issue alone.
 
@@ -104,7 +129,7 @@ gh workflow run ios-ui-nightly.yml --ref main
 
 Use `--ref <branch>` to test a branch. GitHub only dispatches workflows whose file already exists on `main`.
 
-Repeated green nightly runs are the evidence issue #63 needs before a 15–20 test tier is promoted into the PR gate. If the suite outgrows the timeout, shard it across 2–3 jobs by test class. Most tests are currently in the `BarosUITests` class, so that class would have to be split first for the shards to be balanced.
+Repeated green nightly runs are the evidence issue #63 needs before a 15–20 test tier is promoted into the PR gate. To change the number of shards, edit the matrix and the `failed-<shard>` outputs in the workflow. Each shard holds one of the account's five macOS runners.
 
 Local equivalents:
 
@@ -131,6 +156,15 @@ pnpm exec convex dev --once
 ```
 
 Do not rely on a backend fallback for this value. Staging and production deployments should set their own Clerk issuer domain before deploying Convex functions.
+
+### Connected Assistants (MCP)
+
+`convex/http.ts` serves the MCP server that Connected Assistants use (ADR `0005-connect-assistants-through-one-baros-owned-mcp-endpoint.md`). It answers 503 until the deployment has these variables as well as `CLERK_JWT_ISSUER_DOMAIN`:
+
+- `CLERK_SECRET_KEY`: the secret key of the same Clerk instance, used to check each access token.
+- `MCP_RESOURCE_URL`: the address people connect to, such as `https://<deployment>.convex.site/mcp` on a development deployment. Clerk issues tokens for this exact address, so changing it disconnects everyone.
+
+Clerk needs three settings under **OAuth applications → Settings**: **Publish CIMD support** on, **Access token format** set to opaque, and **Include Audience** on. The server refuses JWT access tokens, because they keep working after someone disconnects.
 
 ### Production Convex reference
 
@@ -170,7 +204,7 @@ pnpm exec convex function-spec --prod
 
 `.github/workflows/convex-backup.yml` exports all production data at 2:41 AM Central every night, checks the ZIP, and stores it in the private R2 bucket `baros-convex-backups` as `nightly/<UTC time>.zip`. R2 deletes each one after 30 days. Until then a bucket lock stops the workflow's key from changing or deleting it.
 
-A run that makes no backup opens the issue **Nightly Convex backup is failing**, assigned to the repo's owner, and the next good run closes it. A schedule that stops firing opens nothing, and GitHub turns schedules off after 60 days without repo activity, so look at the workflow's last run now and then. To back up before a risky merge, run it by hand:
+A run that makes no backup opens the issue **Nightly Convex backup is failing**, assigned to the repo's owner, and the next good run closes it. `.github/workflows/convex-backup-check.yml` opens the same issue at 8:11 PM Central if there was no good backup in the last day, in case GitHub never started one. Both stop if GitHub turns schedules off, which it does after 60 days without repo activity. To back up before a risky merge, run it by hand:
 
 ```sh
 gh workflow run convex-backup.yml --ref main
@@ -221,21 +255,34 @@ Use this for a lost note, set, or workout. A deleted workout needs no backup, so
 
 ##### Restore everything
 
-Only for production data that is lost or broken beyond repair. **This has no tested procedure yet.** Importing a backup fixes the server, but phones that synced the damage keep it. Start with these two steps, which stop more damage and save what is there, then plan the rest:
+For damage across many accounts, such as a bad migration. `scripts/restore-convex-backup.mjs` starts from the current data and undoes only the damage, so workouts logged since the backup stay. Work in the repo, on the commit production runs, and keep every file in a new folder outside it.
 
-1. Pause production in the Convex dashboard (Settings → Pause Deployment). Phones can't sync, and functions and hourly jobs don't run, until you resume it.
-2. Save the current data, even if it is broken, to a folder outside the repo. Don't use the workflow for this: it refuses an export with an empty workout table.
+1. Pause production in the Convex dashboard (Settings → Pause Deployment). Phones can't sync, and functions and hourly jobs don't run, until you resume it. If a deploy caused the damage, merge its fix now; deploys work while production is paused.
+2. Download the last good backup from R2, and save the current data even if it is broken. Don't use the workflow for this: it refuses an export with an empty workout table.
 
    ```sh
-   pnpm exec convex export --deployment sensible-reindeer-16 --include-file-storage --path <folder>/before-restore.zip
+   pnpm exec convex export --deployment sensible-reindeer-16 --include-file-storage --path <folder>/current.zip
    ```
 
-The plan has to cover all of these, and be rehearsed locally first:
+3. Repair it on your Mac. The command needs Node 24 or later and contacts nothing:
 
-- `convex import --replace-all` replaces every table, so anything synced since the backup is gone from the server.
-- Every restored row needs new times, and records whose deletion reached a phone need new ids, as in step 4 above. Deploy the mutation that does it before you resume; deploys work while production is paused. It can run only after you resume, so plan for phones syncing first.
-- `accountDeletionMarkers` goes back in time too. Compare it with `before-restore.zip` and Clerk before you resume. Accounts deleted since the backup come back, and an old marker can delete an account whose owner cancelled the deletion.
-- Delete both copies of the data from your Mac afterward.
+   ```sh
+   node scripts/restore-convex-backup.mjs --backup <folder>/<backup>.zip --current <folder>/current.zip --out <folder>/restored.zip
+   ```
+
+   It counts three kinds of difference. Rows that **vanished** always come back. Add `--undo-changes` only if the damage **changed** values, and `--undo-deletions` only if it **deleted** records: each applies to every account, so it also undoes what people did themselves since the backup. Records come back as they last were, including workouts and sets added since the backup.
+4. If it lists accounts with nothing left, look for each one in Clerk. Put the ids of any that are gone in a file, and run step 3 again with `--skip-owners <file>` and a new `--out`.
+5. Check `restored.zip` in a local Convex server, with steps 2 and 3 of "Recover some records".
+6. Import it, read the plan it prints before you confirm, and resume production:
+
+   ```sh
+   pnpm exec convex import --deployment sensible-reindeer-16 --replace-all <folder>/restored.zip
+   ```
+
+7. Open the app and check that it syncs. To go back, pause again and import `current.zip`.
+8. Delete the folder. It holds users' workouts.
+
+A row that vanished goes back as it was in the backup. A phone with a newer copy keeps it, and the next edit there updates the server.
 
 #### Production smoke
 

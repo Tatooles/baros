@@ -30,6 +30,9 @@ case "${tool} $*" in *"${failing}"*) exit 3 ;; esac
     }
     copyFileSync(script, join(repo, "scripts/check-changed.sh"));
     chmodSync(join(repo, "scripts/check-changed.sh"), 0o755);
+    // The real one waits for other builds on this Mac.
+    writeFileSync(join(repo, "scripts/build-slot.py"), '#!/bin/sh\nexec "$@"\n');
+    chmodSync(join(repo, "scripts/build-slot.py"), 0o755);
 
     const git = (...gitArgs) =>
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...gitArgs], { cwd: repo });
