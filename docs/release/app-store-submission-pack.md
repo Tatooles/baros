@@ -174,9 +174,9 @@ Production services:
 - [x] App target includes PrivacyInfo.xcprivacy with required-reason API declarations, including UserDefaults usage, and archive/upload validation passes before App Store submission.
 - App Store Connect discloses linked Crash Data, Performance Data, and Other Diagnostic Data for App Functionality before the Sentry-enabled build ships.
 - The deployed privacy policy includes the Sentry crash and sync diagnostics disclosure.
-- The Sentry project prevents IP-address storage, keeps server-side data scrubbing enabled, and includes the Baros-specific sensitive-field list.
+- The Sentry project prevents IP-address storage, keeps server-side data scrubbing enabled, and includes the Baros-specific sensitive-field list: `ownerTokenIdentifier`, `owner_subject`, `authorization`, `session_token`, `email`, `workout_notes`, `set_notes`, `record_id`, `client_id`, `request_body`, and `response_body`.
 - Sentry Spike Protection is enabled to protect the project quota from unexpected event spikes.
-- A Sentry alert routes Durable Sync Failures to the maintainer.
+- The Sentry alert `Baros persistent sync failure` emails the maintainer on every trigger, for every event with `component=sync` and `outcome=failure`.
 - The exact archive dSYM appears under the Sentry project's Debug Files before TestFlight testing begins.
 - Final app icon ticket is complete before submission.
 - App Store screenshots are final.
