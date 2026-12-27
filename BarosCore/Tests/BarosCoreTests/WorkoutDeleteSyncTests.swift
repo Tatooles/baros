@@ -133,7 +133,157 @@ final class WorkoutDeleteSyncTests: XCTestCase {
         XCTAssertTrue(theirRemoved.sets.allSatisfy(\.isDeleted))
     }
 
+    // MARK: - Uploads that failed
+
+    func testDeletingAWorkoutDeletesASetWhoseEditFailed() async throws {
+        let workout = try await syncedWorkout()
+        let set = try firstSet(of: workout)
+        try changeWeight(of: set, in: workout, to: 150, on: phone)
+        try await rejectUploads(of: set.id, until: .failed)
+        try await assertDeletingSendsDelete(of: set.id, in: workout)
+    }
+
+    func testDeletingAWorkoutDeletesASetWhoseEditIsBlocked() async throws {
+        let workout = try await syncedWorkout()
+        let set = try firstSet(of: workout)
+        try changeWeight(of: set, in: workout, to: 150, on: phone)
+        try await rejectUploads(of: set.id, until: .blocked)
+        try await assertDeletingSendsDelete(of: set.id, in: workout)
+    }
+
+    func testDeletingAWorkoutDeletesASetTheServerNeverAccepted() async throws {
+        let workout = try insertWorkout(on: phone, entryOwner: simOwner)
+        let set = try firstSet(of: workout)
+        try await rejectUploads(of: set.id, until: .blocked)
+        XCTAssertNil(server.row(.loggedSet, id(set.id)))
+        try await assertDeletingSendsDelete(of: set.id, in: workout)
+    }
+
+    func testDeletingAWorkoutTheServerNeverAcceptedLeavesNothingToUpload() async throws {
+        let workout = try insertWorkout(on: phone, entryOwner: simOwner)
+        try await rejectUploads(of: workout.id, until: .blocked)
+
+        try delete(workout, on: phone)
+        XCTAssertEqual(entries(on: phone), [workout.id: .delete], "Its exercises and sets were never sent.")
+        try await sync(phone)
+        try await sync(otherPhone)
+        XCTAssertEqual(server.allRows.map(\.clientId), [id(workout.id)])
+        try assertWorkoutDeletedEverywhere()
+    }
+
+    func testDeletingAWorkoutDeletesASetWhoseUploadReplyWasLost() async throws {
+        let workout = try insertWorkout(on: phone, entryOwner: simOwner)
+        await phone.startRun()
+        while phone.isRunning, !server.allRows.contains(where: { $0.kind == .loggedSet }) {
+            await phone.stepRun()
+        }
+        phone.dropResponseRate = 1
+        try await phone.finishRun()
+        phone.dropResponseRate = 0
+        let uploaded = try XCTUnwrap(server.allRows.first { $0.kind == .loggedSet })
+        let waiting = try XCTUnwrap(phone.activeEntries().first { id($0.entityID) == uploaded.clientId })
+        XCTAssertEqual(waiting.operation, .create, "The phone does not know the server has this set.")
+
+        try delete(workout, on: phone)
+        XCTAssertEqual(entries(on: phone), [workout.id: .delete, waiting.entityID: .delete])
+        try await sync(phone)
+        try await sync(otherPhone)
+        try assertWorkoutDeletedEverywhere()
+    }
+
+    func testASetUploadThatReachesTheServerAfterTheDeleteStaysDeleted() async throws {
+        let workout = try await syncedWorkout()
+        let theirs = try workouts(on: otherPhone)[0]
+        let theirSet = try firstSet(of: theirs)
+        try changeWeight(of: theirSet, in: theirs, to: 150, on: otherPhone)
+        await otherPhone.startRun()
+        while otherPhone.isRunning, !otherPhone.activeEntries().contains(where: { $0.entityKind == .loggedSet && $0.status == .inFlight }) {
+            await otherPhone.stepRun()
+        }
+        XCTAssertTrue(otherPhone.isRunning)
+
+        time += 60
+        try delete(workout, on: phone)
+        try await sync(phone)
+        try await otherPhone.finishRun()
+
+        try await sync(otherPhone)
+        try await sync(phone)
+        try assertWorkoutDeletedEverywhere(recordCount: 7)
+    }
+
+    // MARK: - Signed out
+
+    func testDeletingAnUnqueuedWorkoutWhileSignedOutSendsOneTombstoneAfterSignIn() async throws {
+        let workout = try insertWorkout(on: phone, entryOwner: nil, isQueued: false)
+
+        try delete(workout, on: phone, owner: nil)
+        XCTAssertEqual(entries(on: phone), [workout.id: .delete])
+
+        try await sync(phone)
+        try await sync(otherPhone)
+        XCTAssertEqual(server.tombstoneRequests, [id(workout.id)])
+        XCTAssertEqual(server.allRows.map(\.clientId), [id(workout.id)])
+        try assertWorkoutDeletedEverywhere()
+    }
+
+    func testRemovingAnExerciseWhileSignedOutNeverUploadsItAfterSignIn() async throws {
+        let workout = try insertWorkout(on: phone, entryOwner: nil)
+        try await assertRemovingFirstExerciseKeepsTheRest(of: workout, owner: nil, waitingAfterwards: 4)
+    }
+
+    func testRemovingAnExerciseFromAnUnqueuedWorkoutWhileSignedOutQueuesNothing() async throws {
+        let workout = try insertWorkout(on: phone, entryOwner: nil, isQueued: false)
+        try await assertRemovingFirstExerciseKeepsTheRest(of: workout, owner: nil, waitingAfterwards: 0)
+    }
+
+    func testRemovingAnExerciseFromAWorkoutFinishedBeforeSigningInDeletesItsSets() async throws {
+        let workout = try insertWorkout(on: phone, entryOwner: nil)
+        // The uploads queued while signed out wait beside the ones this edit queues.
+        try await assertRemovingFirstExerciseKeepsTheRest(of: workout, owner: simOwner, waitingAfterwards: 7)
+    }
+
     // MARK: - Helpers
+
+    /// Runs sync with the record's uploads rejected until its entry gets there.
+    private func rejectUploads(of recordID: UUID, until status: SyncOutboxStatus) async throws {
+        server.poisonIDs = [id(recordID)]
+        for _ in 0 ..< 20 where phone.activeEntries().first(where: { $0.entityID == recordID })?.status != status {
+            time += SyncRejectionPolicy.maxBackoff
+            await phone.startRun()
+            try await phone.finishRun()
+        }
+        XCTAssertEqual(phone.activeEntries().first { $0.entityID == recordID }?.status, status)
+    }
+
+    private func assertDeletingSendsDelete(of setID: UUID, in workout: WorkoutSession) async throws {
+        try delete(workout, on: phone)
+        XCTAssertEqual(entries(on: phone), [workout.id: .delete, setID: .delete])
+        try await sync(phone)
+        try await sync(otherPhone)
+        try assertWorkoutDeletedEverywhere(recordCount: 7)
+    }
+
+    private func assertRemovingFirstExerciseKeepsTheRest(
+        of workout: WorkoutSession, owner: String?, waitingAfterwards: Int
+    ) async throws {
+        let removed = workout.sortedLoggedExercises[0]
+        let kept = workout.sortedLoggedExercises[1]
+        let keptIDs = [workout.id, kept.id] + kept.sets.map(\.id)
+        time += 60
+        var draft = CompletedWorkoutEditDraft(session: workout)
+        draft.removeExercises([removed.id])
+        try save(draft, for: workout, on: phone, owner: owner)
+        XCTAssertEqual(entries(on: phone).count, waitingAfterwards, "\(phone.outboxSummary())")
+
+        try await sync(phone)
+        try await sync(otherPhone)
+        XCTAssertEqual(Set(server.allRows.filter { $0.deletedAt == nil }.map(\.clientId)), Set(keptIDs.map(id)))
+        for device in [phone!, otherPhone!] {
+            let live = device.allRecords().filter { $0.stamped.deletedAt == nil }.map(\.id)
+            XCTAssertEqual(Set(live), Set(keptIDs.map(id)), device.name)
+        }
+    }
 
     /// Two exercises of two sets each: 7 records, on both phones and the server.
     private func syncedWorkout() async throws -> WorkoutSession {
@@ -146,7 +296,7 @@ final class WorkoutDeleteSyncTests: XCTestCase {
         return workout
     }
 
-    private func insertWorkout(on phone: SimDevice, entryOwner: String?) throws -> WorkoutSession {
+    private func insertWorkout(on phone: SimDevice, entryOwner: String?, isQueued: Bool = true) throws -> WorkoutSession {
         let date = phone.nowDate
         let context = phone.context
         let workout = WorkoutSession(
@@ -173,13 +323,15 @@ final class WorkoutDeleteSyncTests: XCTestCase {
                 records.append(.init(entityKind: .loggedSet, entityID: set.id))
             }
         }
-        try SyncOutboxRecorder().recordCreates(records, ownerTokenIdentifier: entryOwner, context: context, now: date)
+        if isQueued {
+            try SyncOutboxRecorder().recordCreates(records, ownerTokenIdentifier: entryOwner, context: context, now: date)
+        }
         try context.save()
         return workout
     }
 
-    private func delete(_ workout: WorkoutSession, on phone: SimDevice) throws {
-        try history.deleteWorkoutHistory(workout, ownerTokenIdentifier: simOwner, context: phone.context, now: phone.nowDate)
+    private func delete(_ workout: WorkoutSession, on phone: SimDevice, owner: String? = simOwner) throws {
+        try history.deleteWorkoutHistory(workout, ownerTokenIdentifier: owner, context: phone.context, now: phone.nowDate)
     }
 
     private func changeWeight(of set: LoggedSet, in workout: WorkoutSession, to weight: Double, on phone: SimDevice) throws {
@@ -189,9 +341,11 @@ final class WorkoutDeleteSyncTests: XCTestCase {
         try save(draft, for: workout, on: phone)
     }
 
-    private func save(_ draft: CompletedWorkoutEditDraft, for workout: WorkoutSession, on phone: SimDevice) throws {
+    private func save(
+        _ draft: CompletedWorkoutEditDraft, for workout: WorkoutSession, on phone: SimDevice, owner: String? = simOwner
+    ) throws {
         try history.saveCompletedWorkoutEdit(
-            draft, for: workout, ownerTokenIdentifier: simOwner, context: phone.context, now: phone.nowDate
+            draft, for: workout, ownerTokenIdentifier: owner, context: phone.context, now: phone.nowDate
         )
     }
 
