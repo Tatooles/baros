@@ -1,10 +1,9 @@
 import SwiftData
 import XCTest
-@testable import Baros
 @testable import BarosCore
 
 @MainActor
-final class PreviousSetPerformanceTests: XCTestCase {
+final class PreviousSetsCacheLoaderCacheTests: XCTestCase {
     func testCacheSaveChangesExtractsSwiftDataIdentifiers() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
