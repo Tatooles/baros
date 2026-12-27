@@ -45,15 +45,28 @@ public struct ExerciseHistoryPerformances {
         if let exerciseID = route.exerciseID {
             let linked = try linkedLoggedExercises(to: exerciseID, in: context)
             if try !hasUnlinkedHistory(resemblingExercise: exerciseID, linked: linked, in: context) {
-                return linkedHistory(
-                    of: exerciseID,
+                var summary = linkedSummary(of: exerciseID)
+                let groups = ExerciseHistorySessionGroup.makeGroups(
                     from: linked,
+                    matching: summary,
                     ownerTokenIdentifier: ownerTokenIdentifier
                 )
+                guard let latest = groups.first else { return nil }
+                let newest = groups.prefix { $0.startedAt == latest.startedAt }.compactMap(SnapshotMetadata.init)
+                if Set(newest).count == 1 {
+                    summary.name = newest[0].name
+                    summary.equipmentRaw = newest[0].equipmentRaw
+                    summary.primaryMuscleGroupRaw = newest[0].primaryMuscleGroupRaw
+                    summary.lastPerformedAt = latest.startedAt
+                    summary.completedSetCount = groups.reduce(0) { $0 + $1.completedSetCount }
+                    summary.performanceSessionIDs = Set(groups.map(\.id))
+                    return (summary, ExerciseHistoryPerformances(groups: groups, equipmentRaw: summary.equipmentRaw))
+                }
             }
         }
 
-        // Which exercise owns an unlinked row depends on every workout, so ask the full index.
+        // Which exercise owns an unlinked row, and which of two workouts that started together names
+        // the exercise, depend on every workout, so ask the full index.
         let summary = ExerciseHistorySummary.makeResolvedHistory(
             from: try context.fetch(FetchDescriptor<WorkoutSession>(
                 sortBy: [SortDescriptor(\.startedAt, order: .reverse)]
@@ -85,12 +98,22 @@ public struct ExerciseHistoryPerformances {
         }
     }
 
-    private static func linkedHistory(
-        of exerciseID: UUID,
-        from linked: [LoggedExercise],
-        ownerTokenIdentifier: String?
-    ) -> (summary: ExerciseHistorySummary, performances: ExerciseHistoryPerformances)? {
-        var summary = ExerciseHistorySummary(
+    /// What the newest workout calls the exercise. The index takes a summary's metadata from it.
+    private struct SnapshotMetadata: Hashable {
+        let name: String
+        let equipmentRaw: String?
+        let primaryMuscleGroupRaw: String?
+
+        init?(group: ExerciseHistorySessionGroup) {
+            guard let loggedExercise = group.setEntries.first?.loggedExercise else { return nil }
+            name = loggedExercise.exerciseSnapshotName
+            equipmentRaw = loggedExercise.resolvedSnapshotEquipmentRaw
+            primaryMuscleGroupRaw = loggedExercise.resolvedSnapshotPrimaryMuscleGroupRaw
+        }
+    }
+
+    private static func linkedSummary(of exerciseID: UUID) -> ExerciseHistorySummary {
+        ExerciseHistorySummary(
             id: ExerciseHistoryRoute(exerciseID: exerciseID, name: "").id,
             exerciseID: exerciseID,
             name: "",
@@ -99,21 +122,6 @@ public struct ExerciseHistoryPerformances {
             performanceSessionIDs: [],
             snapshotFallbackIdentities: []
         )
-        let groups = ExerciseHistorySessionGroup.makeGroups(
-            from: linked,
-            matching: summary,
-            ownerTokenIdentifier: ownerTokenIdentifier
-        )
-        guard let latest = groups.first, let loggedExercise = latest.setEntries.first?.loggedExercise else {
-            return nil
-        }
-        summary.name = loggedExercise.exerciseSnapshotName
-        summary.equipmentRaw = loggedExercise.resolvedSnapshotEquipmentRaw
-        summary.primaryMuscleGroupRaw = loggedExercise.resolvedSnapshotPrimaryMuscleGroupRaw
-        summary.lastPerformedAt = latest.startedAt
-        summary.completedSetCount = groups.reduce(0) { $0 + $1.completedSetCount }
-        summary.performanceSessionIDs = Set(groups.map(\.id))
-        return (summary, ExerciseHistoryPerformances(groups: groups, equipmentRaw: summary.equipmentRaw))
     }
 
     private static func linkedLoggedExercises(

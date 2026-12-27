@@ -60,6 +60,25 @@ final class ExerciseHistoryPerformancesTests: XCTestCase {
         try assertMatchesFullWalk()
     }
 
+    /// Workouts that started together list by title, but the index names the exercise after the first
+    /// one it reads, whichever title that has.
+    func testMatchesTheFullWalkWhenTheNewestWorkoutsStartedTogether() throws {
+        for (day, titles) in [["A", "B"], ["B", "A"]].enumerated() {
+            let exercise = insertExercise("Press \(day)")
+            insertWorkout("Earlier", day: 1, [row(exercise, weight: 100)])
+            insertWorkout(titles[0], day: 2 + day, [row(exercise, named: "Barbell Press \(day)", weight: 185)])
+            // Saved one at a time, so the store reads both pairs in the same order and one of them
+            // disagrees with the titles.
+            try context.save()
+            insertWorkout(titles[1], day: 2 + day, [
+                row(exercise, named: "Machine Press \(day)", equipment: .machine, weight: 300),
+            ])
+            try context.save()
+        }
+
+        try assertMatchesFullWalk()
+    }
+
     /// Two exercises claim the name, so neither may take the unlinked row.
     func testAmbiguousUnlinkedRowStaysOutOfBothExercises() throws {
         let bench = insertExercise("Bench Press")
