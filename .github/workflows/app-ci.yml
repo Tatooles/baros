@@ -260,6 +260,8 @@ jobs:
             xcrun simctl list devices available --json |
               jq -er '.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"] | map(select(.name == "iPhone 17"))[0].udid'
           )"
+          # Must come before the boot, which starts every service that is still on.
+          ci_scripts/slim_simulator.sh "${udid}"
           xcrun simctl boot "${udid}"
 
       - name: Run Baros unit tests
