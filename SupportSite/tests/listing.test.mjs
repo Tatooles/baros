@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 const repo = new URL("../../", import.meta.url);
@@ -42,14 +43,27 @@ test("the approved Watch images are the two the App Store shows", () => {
 test("every baros.fit screenshot and recording has an approved hash", () => {
   const screenshots = listing.shots.flatMap((shot) => shot.site ?? []);
   for (const asset of [...screenshots, listing.siteVideo.file, listing.siteVideo.poster, listing.siteWatch]) {
-    assert.match(approvedAssets[`assets/${asset}`] ?? "", /^[0-9a-f]{64}$/, `${asset} has no approved hash`);
+    assert.match(approvedAssets[`src/assets/${asset}`] ?? "", /^[0-9a-f]{64}$/, `${asset} has no approved hash`);
   }
 });
 
-test("the built homepage uses the recording, poster and Watch screen from the release listing", async () => {
+test("the built homepage uses the screenshots, recording, poster and Watch screen from the release listing", async () => {
   const home = await read("SupportSite/dist/index.html");
-  assert.ok(home.includes(`src="/assets/${listing.siteWatch}"`));
+  // Vercel caches these paths for a year, so each name must carry a hash of the file.
+  const builtFile = async (html, attribute, source, extension) => {
+    const name = source.replace(/\.[^.]+$/, "");
+    const url = html.match(new RegExp(` ${attribute}="/(_astro/${name}\\.[\\w-]{8,}\\.${extension})"`))?.[1];
+    assert.ok(url, `the homepage has no hashed ${attribute} for ${source}`);
+    const file = new URL(`SupportSite/dist/${url}`, repo);
+    await access(file);
+    return file;
+  };
+  const screenshots = listing.shots.flatMap((shot) => shot.site ?? []);
+  for (const image of [...screenshots, listing.siteWatch]) await builtFile(home, "src", image, "webp");
+
   const video = home.match(/<video\b[^>]*>/)?.[0] ?? "";
-  assert.ok(video.includes(`src="/assets/${listing.siteVideo.file}"`));
-  assert.ok(video.includes(`poster="/assets/${listing.siteVideo.poster}"`));
+  await builtFile(video, "poster", listing.siteVideo.poster, "webp");
+  const recording = await builtFile(video, "src", listing.siteVideo.file, "mp4");
+  const sha256 = createHash("sha256").update(await readFile(recording)).digest("hex");
+  assert.equal(sha256, approvedAssets[`src/assets/${listing.siteVideo.file}`], "the build changed the recording");
 });
