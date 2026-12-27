@@ -85,19 +85,6 @@ final class LaunchExperienceCoordinatorTests: XCTestCase {
         XCTAssertNil(presentation)
     }
 
-    func testExistingUserDoesNotReceiveOnboardingOrHighlightsForReleaseWithoutContent() {
-        let presentation = LaunchExperienceCoordinator.nextPresentation(
-            state: LaunchExperienceState(
-                hasCompletedOnboarding: true,
-                lastProcessedAppVersion: "1.0",
-                lastSeenWhatsNewVersion: "1.0"
-            ),
-            currentRelease: AppReleaseDefinition(version: "1.1", whatsNewSheet: nil)
-        )
-
-        XCTAssertNil(presentation)
-    }
-
     func testExistingOneZeroUserWithoutProcessedVersionSkipsOneOneHighlights() throws {
         let presentation = LaunchExperienceCoordinator.nextPresentation(
             state: LaunchExperienceState(

@@ -5,46 +5,48 @@ import XCTest
 
 @MainActor
 final class SyncRecoveryCoordinatorTests: XCTestCase {
-    func testForegroundRecoveryAuthenticatesBeforeRequestingSync() async throws {
-        let ownerTokenIdentifier = "https://clerk.baros.fit|user_123"
-        let sink = RecordingSyncObservationSink()
-        let observability = SyncObservability(sink: sink)
-        let harness = try makeConfiguredScheduler(
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            observability: observability
-        )
-        let client = harness.client
-        let scheduler = harness.scheduler
-        let authenticationClient = StubSyncAuthenticationClient(
-            result: .success(makeJWT(issuer: "https://clerk.baros.fit", subject: "user_123")),
-            waitsForResume: true
-        )
-        let coordinator = makeCoordinator(
-            authenticationClient: authenticationClient,
-            syncScheduler: scheduler,
-            hasActiveSession: { true },
-            currentSessionIdentifier: { "session_a" }
-        )
+    func testForegroundAndManualRecoveryAuthenticateBeforeRequestingSync() async throws {
+        for trigger in [SyncRecoveryCoordinator.Trigger.appForeground, .manualRetry] {
+            let ownerTokenIdentifier = "https://clerk.baros.fit|user_123"
+            let sink = RecordingSyncObservationSink()
+            let observability = SyncObservability(sink: sink)
+            let harness = try makeConfiguredScheduler(
+                ownerTokenIdentifier: ownerTokenIdentifier,
+                observability: observability
+            )
+            let client = harness.client
+            let scheduler = harness.scheduler
+            let authenticationClient = StubSyncAuthenticationClient(
+                result: .success(makeJWT(issuer: "https://clerk.baros.fit", subject: "user_123")),
+                waitsForResume: true
+            )
+            let coordinator = makeCoordinator(
+                authenticationClient: authenticationClient,
+                syncScheduler: scheduler,
+                hasActiveSession: { true },
+                currentSessionIdentifier: { "session_a" }
+            )
 
-        let recovery = Task { @MainActor in
-            await coordinator.recoverAuthenticationAndRequestSync(for: .appForeground)
+            let recovery = Task { @MainActor in
+                await coordinator.recoverAuthenticationAndRequestSync(for: trigger)
+            }
+            try await waitUntil { authenticationClient.hasPendingLogin }
+            XCTAssertEqual(scheduler.requestCount, 0)
+            XCTAssertTrue(client.fetchRequests.isEmpty)
+            let shouldActivateEarlyState = await coordinator.shouldActivateAuthenticatedState(
+                ownerTokenIdentifier: ownerTokenIdentifier,
+                sessionIdentifier: "session_a"
+            )
+            XCTAssertFalse(shouldActivateEarlyState)
+            authenticationClient.resumeLogin()
+            await recovery.value
+            try await waitUntil { scheduler.lastSyncedAt != nil }
+
+            XCTAssertEqual(authenticationClient.loginFromCacheCallCount, 1)
+            XCTAssertEqual(scheduler.currentOwnerTokenIdentifier, ownerTokenIdentifier)
+            XCTAssertEqual(scheduler.requestCount, 1)
+            XCTAssertFalse(client.fetchRequests.isEmpty)
         }
-        try await waitUntil { authenticationClient.hasPendingLogin }
-        XCTAssertEqual(scheduler.requestCount, 0)
-        XCTAssertTrue(client.fetchRequests.isEmpty)
-        let shouldActivateEarlyState = await coordinator.shouldActivateAuthenticatedState(
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            sessionIdentifier: "session_a"
-        )
-        XCTAssertFalse(shouldActivateEarlyState)
-        authenticationClient.resumeLogin()
-        await recovery.value
-        try await waitUntil { scheduler.lastSyncedAt != nil }
-
-        XCTAssertEqual(authenticationClient.loginFromCacheCallCount, 1)
-        XCTAssertEqual(scheduler.currentOwnerTokenIdentifier, ownerTokenIdentifier)
-        XCTAssertEqual(scheduler.requestCount, 1)
-        XCTAssertFalse(client.fetchRequests.isEmpty)
     }
 
     func testRecoveryRejectsMismatchedAuthenticatedStateBeforeDeferral() async throws {
@@ -85,36 +87,6 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
 
         authenticationClient.resumeLogin()
         await recovery.value
-    }
-
-    func testManualRetryAuthenticatesBeforeRequestingSync() async throws {
-        let ownerTokenIdentifier = "https://clerk.baros.fit|user_123"
-        let harness = try makeConfiguredScheduler(ownerTokenIdentifier: ownerTokenIdentifier)
-        let client = harness.client
-        let scheduler = harness.scheduler
-        let authenticationClient = StubSyncAuthenticationClient(
-            result: .success(makeJWT(issuer: "https://clerk.baros.fit", subject: "user_123")),
-            waitsForResume: true
-        )
-        let coordinator = makeCoordinator(
-            authenticationClient: authenticationClient,
-            syncScheduler: scheduler,
-            hasActiveSession: { true }
-        )
-
-        let recovery = Task { @MainActor in
-            await coordinator.recoverAuthenticationAndRequestSync(for: .manualRetry)
-        }
-        try await waitUntil { authenticationClient.hasPendingLogin }
-        XCTAssertEqual(scheduler.requestCount, 0)
-        XCTAssertTrue(client.fetchRequests.isEmpty)
-        authenticationClient.resumeLogin()
-        await recovery.value
-        try await waitUntil { scheduler.lastSyncedAt != nil }
-
-        XCTAssertEqual(authenticationClient.loginFromCacheCallCount, 1)
-        XCTAssertEqual(scheduler.requestCount, 1)
-        XCTAssertFalse(client.fetchRequests.isEmpty)
     }
 
     func testAuthenticationFailurePreservesExistingFailureAndOutbox() async throws {

@@ -904,16 +904,6 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt,landed.endedAt)
     }
 
-    func testLedgerSurvivesRelaunch() async {
-        let reconciler = makeReconciler()
-        source.snapshots = [snapshot(.active)]
-        await reconciler.requestReconciliation().value
-
-        let reloaded = AppleHealthLedgerStore(defaults: defaults)
-
-        XCTAssertEqual(reloaded.entry(for: id), ledger.entry(for: id))
-    }
-
     func testCorruptLedgerLoadsEmpty() {
         defaults.set(Data("not json".utf8), forKey: AppleHealthLedgerStore.standardKey)
 

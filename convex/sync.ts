@@ -1,4 +1,4 @@
-import { v, type Infer } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import {
   action,
@@ -200,6 +200,20 @@ function pageFromOverfetch<TRecord extends { serverUpdatedAt: number }>(
     records: records.slice(0, limit),
     hasMore: records.length > limit,
   };
+}
+
+// Drops the stored fields no app build reads, so pulls don't pay to send them.
+function pulledRecord<
+  TRecord extends {
+    _id: unknown;
+    _creationTime: number;
+    ownerTokenIdentifier: string;
+    syncOrder?: number;
+    layoutSyncOrder?: number;
+  },
+>(record: TRecord) {
+  const { _id, _creationTime, ownerTokenIdentifier, syncOrder, layoutSyncOrder, ...fields } = record;
+  return fields;
 }
 
 export async function deleteAccountDataWithBatches(
@@ -636,6 +650,7 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   plan: UpsertPlan<TRecord>,
+  nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier),
 ): Promise<UpsertResult> {
   const { table, record } = plan;
   const existing = await findSyncedRecord(ctx, table, ownerTokenIdentifier, record.clientId);
@@ -650,11 +665,11 @@ async function upsertSyncedRecord<TRecord extends SyncPayload>(
     nowSeconds: Date.now() / 1000,
     parentDeletedAt: parent.kind === "deleted" ? parent.deletedAt : null,
   });
+  // uploadBatch carries on past this error, so it must come before any write.
   if (parent.kind === "missing" && keepsUploadLive(decision)) {
     throw syncError(parent.code, parent.message);
   }
 
-  const nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier);
   switch (decision.action) {
     case "ignore":
       if (existing!.deletedAt !== null) {
@@ -730,10 +745,10 @@ async function tombstoneSyncedRecord(
   table: SyncTableName,
   clientId: string,
   deletedAt: number,
+  nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier),
 ): Promise<TombstoneResult> {
   const existing = await findSyncedRecord(ctx, table, ownerTokenIdentifier, clientId);
   const decision = decideTombstone(existing, deletedAt, Date.now() / 1000);
-  const nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier);
   switch (decision.action) {
     case "insertPlaceholder": {
       const serverUpdatedAt = await nextVersion();
@@ -943,19 +958,21 @@ async function upsertUserSettingsByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: UserSettingsPayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "userSettings",
     record,
     insertFields: (upload) => ({ ...upload }),
     updateFields: (upload) => ({ ...upload }),
-  });
+  }, nextVersion);
 }
 
 async function upsertExerciseByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: ExercisePayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "exercises",
@@ -968,13 +985,14 @@ async function upsertExerciseByClientId(
         (existing as Doc<"exercises">).primaryMuscleGroupRaw ??
         defaultPrimaryMuscleGroupRaw,
     }),
-  });
+  }, nextVersion);
 }
 
 async function upsertWorkoutSessionByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: WorkoutSessionPayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "workoutSessions",
@@ -988,7 +1006,7 @@ async function upsertWorkoutSessionByClientId(
           ? (existing as Doc<"workoutSessions">).sourceTemplateID
           : upload.sourceTemplateID,
     }),
-  });
+  }, nextVersion);
 }
 
 export function mergeWorkoutTemplateEntries(
@@ -1003,6 +1021,7 @@ async function upsertWorkoutTemplateByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: WorkoutTemplatePayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "workoutTemplates",
@@ -1015,7 +1034,7 @@ async function upsertWorkoutTemplateByClientId(
         upload.entries,
       ),
     }),
-  });
+  }, nextVersion);
 }
 
 async function findWorkoutSessionByClientId(
@@ -1097,6 +1116,7 @@ async function upsertLoggedExerciseByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: LoggedExercisePayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "loggedExercises",
@@ -1105,13 +1125,14 @@ async function upsertLoggedExerciseByClientId(
     updateFields: (upload, existing) =>
       normalizeLoggedExerciseUpdatePayload(upload, existing as Doc<"loggedExercises">),
     parentState: () => loggedExerciseParentState(ctx, ownerTokenIdentifier, record),
-  });
+  }, nextVersion);
 }
 
 async function upsertLoggedSetByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: LoggedSetPayload,
+  nextVersion?: () => Promise<number>,
 ): Promise<UpsertResult> {
   return await upsertSyncedRecord(ctx, ownerTokenIdentifier, {
     table: "loggedSets",
@@ -1119,7 +1140,7 @@ async function upsertLoggedSetByClientId(
     insertFields: (upload) => ({ ...upload }),
     updateFields: (upload) => ({ ...upload }),
     parentState: () => loggedSetParentState(ctx, ownerTokenIdentifier, record),
-  });
+  }, nextVersion);
 }
 
 async function fetchUserSettingsChanges(
@@ -1433,6 +1454,138 @@ export const tombstone = mutation({
       args.clientId,
       args.deletedAt,
     );
+  },
+});
+
+// Uploads many outbox entries in one round trip.
+//
+// Entries apply in order, each seeing the ones before it, and `results[i]` is
+// what `entries[i]` would have got from its own mutation:
+// - That mutation's reply.
+// - { status: "rejected", code, message } where it would have thrown one of
+//   uploadRejectionCodes. A rejected entry writes nothing and the rest still
+//   apply. Children of a rejected parent the server does not hold are rejected
+//   as "missingParent": they are fine once the parent is accepted.
+//
+// Results can be shorter than entries, because the batch stops at
+// maxUploadBatchEntries or uploadBatchBudget. The entries without a result
+// were not applied: send them in another call. At least one entry is always
+// handled.
+//
+// Any other error fails the call and applies nothing: "unauthenticated",
+// "accountDeletionInProgress", a malformed entry, or a failure in one record
+// the server has no code for. After an uncoded failure, send the entries one
+// at a time through their own mutations to find the record at fault.
+//
+// After a lost reply, send the same entries again. Entries that were applied
+// change nothing the second time.
+const maxUploadBatchEntries = 250;
+
+// Convex fails a mutation after 1 second of its own code, 4,096 queries, or
+// 16 MiB read or written. The entry count bounds none of these: one workout's
+// tombstone deletes everything under it, and one record can hold long notes.
+// The document budget covers time and queries. A full batch of finished or
+// deleted workouts stays within it.
+const uploadBatchBudget = {
+  documents: 2000,
+  bytes: 8 * 1024 * 1024,
+};
+
+// Verdicts on one record. Every other code is about the account.
+const uploadRejectionCodes: readonly SyncErrorCode[] = [
+  "missingParent",
+  "missingExerciseReference",
+  "invalidPayload",
+];
+
+const uploadEntryValidator = v.union(
+  v.object({ kind: v.literal("userSettings"), record: userSettingsPayloadValidator }),
+  v.object({ kind: v.literal("exercises"), record: exercisePayloadValidator }),
+  v.object({ kind: v.literal("workoutSessions"), record: workoutSessionPayloadValidator }),
+  v.object({ kind: v.literal("loggedExercises"), record: loggedExercisePayloadValidator }),
+  v.object({ kind: v.literal("loggedSets"), record: loggedSetPayloadValidator }),
+  v.object({ kind: v.literal("workoutTemplates"), record: workoutTemplatePayloadValidator }),
+  v.object({
+    kind: v.literal("tombstone"),
+    entityKind: entityKindValidator,
+    clientId: v.string(),
+    deletedAt: v.number(),
+  }),
+);
+
+type UploadEntry = Infer<typeof uploadEntryValidator>;
+type UploadRejection = { status: "rejected"; code: SyncErrorCode; message: string };
+type UploadEntryResult = UpsertResult | TombstoneResult | UploadRejection;
+
+async function applyUploadEntry(
+  ctx: MutationCtx,
+  ownerTokenIdentifier: string,
+  entry: UploadEntry,
+  nextVersion: () => Promise<number>,
+): Promise<UpsertResult | TombstoneResult> {
+  if (entry.kind === "tombstone") {
+    assertFiniteNumber(entry.deletedAt, "deletedAt");
+    return await tombstoneSyncedRecord(
+      ctx,
+      ownerTokenIdentifier,
+      entry.entityKind,
+      entry.clientId,
+      entry.deletedAt,
+      nextVersion,
+    );
+  }
+
+  assertFinitePayloadNumbers(entry.record);
+  switch (entry.kind) {
+    case "userSettings":
+      return await upsertUserSettingsByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "exercises":
+      return await upsertExerciseByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "workoutSessions":
+      return await upsertWorkoutSessionByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "loggedExercises":
+      return await upsertLoggedExerciseByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "loggedSets":
+      return await upsertLoggedSetByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+    case "workoutTemplates":
+      return await upsertWorkoutTemplateByClientId(ctx, ownerTokenIdentifier, entry.record, nextVersion);
+  }
+}
+
+function uploadRejection(error: unknown): UploadRejection | null {
+  if (!(error instanceof ConvexError)) return null;
+  const { code, message } = error.data as { code: SyncErrorCode; message: string };
+  return uploadRejectionCodes.includes(code) ? { status: "rejected", code, message } : null;
+}
+
+async function uploadBatchBudgetSpent(ctx: MutationCtx): Promise<boolean> {
+  const used = await ctx.meta.getTransactionMetrics();
+  return (
+    used.documentsRead.used + used.documentsWritten.used >= uploadBatchBudget.documents ||
+    used.bytesRead.used >= uploadBatchBudget.bytes ||
+    used.bytesWritten.used >= uploadBatchBudget.bytes
+  );
+}
+
+export const uploadBatch = mutation({
+  args: { entries: v.array(uploadEntryValidator) },
+  handler: async (ctx, args): Promise<{ results: UploadEntryResult[] }> => {
+    const ownerTokenIdentifier = await requireOwnerTokenIdentifier(ctx);
+    await assertAccountDeletionNotStarted(ctx, ownerTokenIdentifier);
+
+    const nextVersion = serverVersionAllocator(ctx, ownerTokenIdentifier);
+    const results: UploadEntryResult[] = [];
+    for (const entry of args.entries.slice(0, maxUploadBatchEntries)) {
+      if (results.length > 0 && (await uploadBatchBudgetSpent(ctx))) break;
+      try {
+        results.push(await applyUploadEntry(ctx, ownerTokenIdentifier, entry, nextVersion));
+      } catch (error) {
+        const rejection = uploadRejection(error);
+        if (rejection === null) throw error;
+        results.push(rejection);
+      }
+    }
+    return { results };
   },
 });
 
@@ -1800,11 +1953,11 @@ async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
   const loggedSets = loggedSetPage.records;
 
   const changes = {
-    userSettings,
-    exercises,
-    workoutSessions,
-    loggedExercises,
-    loggedSets,
+    userSettings: userSettings.map(pulledRecord),
+    exercises: exercises.map(pulledRecord),
+    workoutSessions: workoutSessions.map(pulledRecord),
+    loggedExercises: loggedExercises.map(pulledRecord),
+    loggedSets: loggedSets.map(pulledRecord),
     cursors: {
       userSettings: nextCursorFromRecords(
         userSettings,
@@ -1843,7 +1996,7 @@ async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
   const workoutTemplates = workoutTemplatePage.records;
   return {
     ...changes,
-    workoutTemplates,
+    workoutTemplates: workoutTemplates.map(pulledRecord),
     cursors: {
       ...changes.cursors,
       workoutTemplates: nextCursorFromRecords(workoutTemplates, templateCursor),

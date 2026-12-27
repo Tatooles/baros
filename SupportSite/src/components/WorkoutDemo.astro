@@ -1,5 +1,11 @@
 ---
+import { getImage, Image } from "astro:assets";
+import historyScreen from "../assets/baros-workout-history.jpg";
+import posterSource from "../assets/baros-set.jpg";
+import recording from "../assets/baros-set.mp4?url";
 import "./WorkoutDemo.css";
+
+const poster = await getImage({ src: posterSource });
 ---
 
 <section id="log" aria-labelledby="log-title">
@@ -20,18 +26,19 @@ import "./WorkoutDemo.css";
       </div>
     </div>
     <div class="workout">
-      <img
+      <Image
         id="history"
         hidden
-        src="/assets/baros-workout-history.jpg"
-        width="1206"
-        height="2622"
+        loading="lazy"
+        src={historyScreen}
+        widths={[603, 804, 1206]}
+        sizes="(max-width: 689px) min(92vw, 480px), 532px"
         alt="Last Push Day. Bench Press: four sets of 205 pounds for 5 reps, the last at RPE 8. Note: Paused the first rep of every bench set."
       />
       <video
         id="today"
-        src="/assets/baros-set.mp4"
-        poster="/assets/baros-set.jpg"
+        src={recording}
+        poster={poster.src}
         width="804"
         height="1748"
         preload="none"
@@ -84,6 +91,8 @@ import "./WorkoutDemo.css";
   new IntersectionObserver(
     (entries) => {
       const onScreen = entries[entries.length - 1].intersectionRatio >= 0.5;
+      // Fetch the hidden image now, so the first tap on Last time doesn't show an empty frame.
+      if (onScreen) history.loading = "eager";
       if (!onScreen) video.pause();
       else if (wantsPlayback) play();
     },
