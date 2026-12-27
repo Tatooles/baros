@@ -341,7 +341,8 @@ final class BootstrapStore {
             source: .blank, deletedAt: isDeleted ? tombstone : nil, syncOwnerTokenIdentifier: owner
         )
         context.insert(session)
-        for (index, letter) in (deletedChildren ? ["a", "x"] : ["a"]).enumerated() {
+        let letters = deletedChildren ? ["a", "x"] : ["a"]
+        for (index, letter) in letters.enumerated() {
             let exercise = LoggedExercise(
                 id: id("\(name).\(letter)"), orderIndex: index, exerciseSnapshotName: letter,
                 deletedAt: letter == "x" ? tombstone : nil
