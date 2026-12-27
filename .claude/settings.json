@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$|^mcp__t3.code__(device_|tool_call$)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook=\"$HOME/.claude/hooks/simulator-storage-guard.py\"; [ ! -f \"$hook\" ] || /usr/bin/python3 \"$hook\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook=\"$HOME/.claude/hooks/simulator-storage-guard.py\"; [ ! -f \"$hook\" ] || /usr/bin/python3 \"$hook\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

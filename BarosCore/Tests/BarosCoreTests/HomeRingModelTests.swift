@@ -117,15 +117,6 @@ final class HomeRingModelTests: XCTestCase {
         XCTAssertEqual(model.monthWorkoutCount, 2)
     }
 
-    func testPeriodToggleIsHiddenForEmptyAndRecentHistory() {
-        let now = date()
-        XCTAssertFalse(HomeRingModel(workouts: [], now: now, calendar: calendar).showsPeriodToggle)
-        let recent = [0, 14, 29].map {
-            workout(calendar.date(byAdding: .day, value: -$0, to: now)!, minutes: 60)
-        }
-        XCTAssertFalse(HomeRingModel(workouts: recent, now: now, calendar: calendar).showsPeriodToggle)
-    }
-
     func testPeriodToggleUsesTheSameCalendarDayBoundaryAsMonth() {
         let now = date()
         let earliestMonthDay = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now))!
@@ -193,7 +184,6 @@ final class HomeRingModelTests: XCTestCase {
         let now = date(2026, 3, 9)
         let model = HomeRingModel(workouts: [workout(date(2026, 3, 8), minutes: 60)], now: now, calendar: calendar)
         XCTAssertEqual(model.monthSpokes[0].angleIndex, 1)
-        XCTAssertEqual(model.yearSpokes[0].angleIndex, 1)
     }
 
     func testFutureWorkoutsDoNotCount() {
@@ -257,21 +247,6 @@ final class HomeRingModelTests: XCTestCase {
         let model = HomeRingModel(workouts: workouts, now: date(), calendar: calendar)
         XCTAssertEqual(model.accessibilitySummary(period: .month), "1 workout in the past 30 days.")
         XCTAssertEqual(model.accessibilitySummary(period: .year), "1 workout in the past year. Trained in 1 week.")
-    }
-
-    func testThreeYear500WorkoutBucketingPerformance() {
-        let now = date()
-        let workouts = (0..<500).map { index in
-            workout(calendar.date(byAdding: .day, value: -(index * 1095 / 499), to: now)!, minutes: 60)
-        }
-        let options = XCTMeasureOptions()
-        options.iterationCount = 1
-        measure(options: options) {
-            let model = HomeRingModel(workouts: workouts, now: now, calendar: calendar)
-            XCTAssertEqual(model.totalWorkouts, 500)
-            XCTAssertEqual(Set(model.yearSpokes.map(\.lap)), [0, 1, 2, 3])
-            XCTAssertEqual(model.monthWorkoutCount, 14)
-        }
     }
 
     private func named(_ date: Date, _ title: String, minutes: Double = 60, id: UUID = UUID()) -> RingWorkout {

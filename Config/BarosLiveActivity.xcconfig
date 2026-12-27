@@ -1,0 +1,11 @@
+// The Live Activity widget extension, embedded in the iPhone app.
+
+PRODUCT_NAME = BarosLiveActivity
+SDKROOT = iphoneos
+TARGETED_DEVICE_FAMILY = 1
+INFOPLIST_FILE = BarosLiveActivity/Info.plist
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM = RJGJJ38RV9
+SKIP_INSTALL = YES
+APPLICATION_EXTENSION_API_ONLY = YES
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks

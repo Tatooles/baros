@@ -21,6 +21,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
         /// `abandonLaunch` also checks; the claim replaces it with the iPhone workout's start.
         var startDate: Date
         var heartRate: Int?
+        var rest: WatchRestSnapshot?
+        var restUpdatedAt = Date.distantPast
     }
 
     public enum Phase: Equatable, Sendable {
@@ -32,10 +34,12 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case recording(Session, WatchClaim)
         /// Saving after a finish. Nothing else may end the session until the outcome is known.
         case ending(Session, WatchClaim)
+        /// No session: the iPhone gave up waiting for this Watch and records the workout itself (#553).
+        case iPhoneRecording
 
         public var session: Session? {
             switch self {
-            case .idle: nil
+            case .idle, .iPhoneRecording: nil
             case let .waitingForClaim(session), let .settingUp(session, _), let .recording(session, _),
                  let .ending(session, _): session
             }
@@ -43,7 +47,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
 
         var claim: WatchClaim? {
             switch self {
-            case .idle, .waitingForClaim: nil
+            case .idle, .waitingForClaim, .iPhoneRecording: nil
             case let .settingUp(_, claim), let .recording(_, claim), let .ending(_, claim): claim
             }
         }
@@ -51,6 +55,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         func replacing(_ session: Session) -> Phase {
             switch self {
             case .idle: .idle
+            case .iPhoneRecording: .iPhoneRecording
             case .waitingForClaim: .waitingForClaim(session)
             case let .settingUp(_, claim): .settingUp(session, claim)
             case let .recording(_, claim): .recording(session, claim)
@@ -72,9 +77,11 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case waitingForClaim
         case recording
         case ending
+        /// The iPhone records this workout instead of the Watch.
+        case recordingOnIPhone
     }
 
-    /// Without a claim by then, the session ends and discards (the iPhone has given up on the Watch).
+    /// Without a claim by then, end the session and tell a still-waiting phone to take over.
     static let claimDeadline: TimeInterval = 45
     static let maximumSessionAge: TimeInterval = 6 * 60 * 60
     /// After End, how long to wait for the iPhone's answer before discarding.
@@ -87,6 +94,9 @@ public struct WatchWorkoutState: Equatable, Sendable {
     static let heartRateInterval: TimeInterval = 5
     /// Allows for clock differences between iPhone and Watch.
     static let clockTolerance: TimeInterval = 5
+    /// How long the Watch says the iPhone is recording before showing its idle screen again. The Watch
+    /// isn't told when the workout ends, so this outlasts a typical workout; OK clears it sooner.
+    static let iPhoneRecordingNotice: TimeInterval = 3 * 60 * 60
     static let sessionTimers: Set<WatchWorkoutTimer> = [.readiness, .claimDeadline, .ageLimit, .endReply]
 
     public internal(set) var phase: Phase = .idle
@@ -112,6 +122,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case .waitingForClaim: .waitingForClaim
         case .settingUp, .recording: .recording
         case .ending: .ending
+        case .iPhoneRecording: .recordingOnIPhone
         }
     }
 
@@ -122,11 +133,16 @@ public struct WatchWorkoutState: Equatable, Sendable {
     public var startDate: Date? { phase.session?.startDate }
     public var heartRate: Int? { phase.session?.heartRate }
 
+    public var rest: WatchRestSnapshot? {
+        guard case let .recording(session, claim) = phase, session.rest?.workoutID == claim.workoutID else { return nil }
+        return session.rest
+    }
+
     /// A new launch waits a few seconds for these to finish before deciding whether there's room.
     public var isSavingOrSettingUp: Bool {
         switch phase {
         case .settingUp, .ending: true
-        case .idle, .waitingForClaim, .recording: false
+        case .idle, .waitingForClaim, .recording, .iPhoneRecording: false
         }
     }
 
@@ -137,6 +153,9 @@ public struct WatchWorkoutState: Equatable, Sendable {
             switch phase {
             case .idle:
                 break
+            case .iPhoneRecording:
+                phase = .idle
+                effects.append(.cancelTimers([.iPhoneRecordingNotice]))
             case .waitingForClaim:
                 // It can never be saved, so the new launch replaces it.
                 discard(acknowledging: nil, &effects)
@@ -169,28 +188,33 @@ public struct WatchWorkoutState: Equatable, Sendable {
             }
         case let .received(message):
             receive(message, &effects)
-        case let .setUpFinished(sessionID, succeeded):
+        case let .setUpFinished(sessionID, failure):
             guard case let .settingUp(session, claim) = phase, session.id == sessionID else { break }
-            if succeeded {
+            if let failure {
+                heldCommands = []
+                discard(acknowledging: .failed, failure: failure, &effects)
+            } else {
                 phase = .recording(session, claim)
                 flushHeldCommands(&effects)
-            } else {
-                heldCommands = []
-                discard(acknowledging: .failed, &effects)
             }
-        case let .sessionFinished(claim, outcome):
+        case let .sessionFinished(claim, result):
             if case let .ending(_, current) = phase, current == claim { clear(&effects) }
-            acknowledge(outcome, for: claim, &effects)
-        case let .sessionFailed(failedAt):
+            switch result {
+            case let .success(outcome):
+                acknowledge(outcome, for: claim, &effects)
+            case let .failure(failure):
+                acknowledge(.failed, for: claim, failure: failure, &effects)
+            }
+        case let .sessionFailed(failedAt, failure):
             // For example, another workout app took over the Watch: nothing from this session is saved.
             switch phase {
-            case .idle, .ending:
+            case .idle, .ending, .iPhoneRecording:
                 break
             case .waitingForClaim:
                 discard(acknowledging: nil, &effects)
                 effects.append(.sendNow(.launchFailed(attemptedAt: failedAt)))
             case .settingUp, .recording:
-                discard(acknowledging: .failed, &effects)
+                discard(acknowledging: .failed, failure: failure, &effects)
             }
         case let .endTapped(tappedAt):
             // The iPhone decides finish or discard; without an answer, nothing is saved.
@@ -206,9 +230,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 // Ended before the iPhone claimed it: the iPhone records the workout itself.
                 discard(acknowledging: nil, &effects)
                 effects.append(.sendNow(.launchFailed(attemptedAt: tappedAt)))
-            case .idle:
+            case .idle, .iPhoneRecording:
                 discard(acknowledging: nil, &effects)
             }
+        case .noticeDismissed:
+            guard case .iPhoneRecording = phase else { break }
+            phase = .idle
+            effects.append(.cancelTimers([.iPhoneRecordingNotice]))
         case let .heartRateCollected(beatsPerMinute, measuredAt, collectedAt):
             guard var session = phase.session else { break }
             session.heartRate = beatsPerMinute
@@ -255,7 +283,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
             let claim = WatchClaim(workoutID: workoutID, token: token)
             // A claim for a workout this Watch already answered (a command that arrived first, over another
             // channel) is never bound: nothing would ever end that recording.
-            guard case var .waitingForClaim(session) = phase, session.id == sessionID, outcomes.outcome(for: claim) == nil
+            guard case var .waitingForClaim(session) = phase, session.id == sessionID, outcomes.entry(for: claim) == nil
             else {
                 let isSessionMatch = phase.session?.id == sessionID
                 effects.append(.log("claim ignored: phase \(screenPhase), claimed \(phase.claim != nil), session match \(isSessionMatch)"))
@@ -273,12 +301,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case let .command(command):
             effects.append(.log("\(command.isFinish ? "finish" : "discard") received"))
             handle(command, &effects)
-        case let .declineClaim(sessionID):
+        case let .declineClaim(sessionID, isIPhoneRecording):
             // The iPhone isn't waiting for this session (for example, its launch timed out).
             guard case let .waitingForClaim(session) = phase, session.id == sessionID else { return }
-            effects.append(.log("declined by iPhone: ending"))
+            effects.append(.log("declined by iPhone: ending\(isIPhoneRecording == true ? ", iPhone records" : "")"))
             discard(acknowledging: nil, &effects)
-        case let .abandonLaunch(requestedAt, abandonedAt):
+            if isIPhoneRecording == true { showIPhoneRecording(&effects) }
+        case let .abandonLaunch(requestedAt, abandonedAt, isIPhoneRecording):
             // The iPhone gave up on this launch before hearing from this session, and records it itself.
             guard
                 case let .waitingForClaim(session) = phase,
@@ -288,8 +317,17 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 effects.append(.log("abandonLaunch ignored: phase \(screenPhase), claimed \(phase.claim != nil)"))
                 return
             }
-            effects.append(.log("abandonLaunch: ending"))
+            effects.append(.log("abandonLaunch: ending\(isIPhoneRecording == true ? ", iPhone records" : "")"))
             discard(acknowledging: nil, &effects)
+            if isIPhoneRecording == true { showIPhoneRecording(&effects) }
+        case let .rest(snapshot, updatedAt):
+            // A mirror can deliver the current rest before its claim. Keep it on this session only,
+            // and never show it until the recording's workout ID matches.
+            guard var session = phase.session, updatedAt > session.restUpdatedAt,
+                  phase.claim == nil || phase.claim?.workoutID == snapshot.workoutID else { return }
+            session.rest = snapshot
+            session.restUpdatedAt = updatedAt
+            phase = phase.replacing(session)
         case let .continueRecording(workoutID):
             guard phase.claim?.workoutID == workoutID else { return }
             effects.append(.cancelTimers([.endReply]))
@@ -327,8 +365,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
         default:
             // Not this session's claim: repeat an earlier answer, or report there's nothing to save. It's
             // remembered, so a claim for this workout that arrives later is refused.
-            let outcome = outcomes.outcome(for: command.claim) ?? (command.isFinish ? .failed : .discarded)
-            acknowledge(outcome, for: command.claim, &effects)
+            if let entry = outcomes.entry(for: command.claim) {
+                acknowledge(entry.outcome, for: command.claim, failure: entry.failure, &effects)
+            } else if command.isFinish {
+                acknowledge(.failed, for: command.claim, failure: .missingSession, &effects)
+            } else {
+                acknowledge(.discarded, for: command.claim, &effects)
+            }
         }
     }
 
@@ -337,12 +380,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case .readiness:
             announceReadiness(&effects)
         case .claimDeadline:
-            guard case .waitingForClaim = phase else { return }
+            guard case let .waitingForClaim(session) = phase else { return }
             effects.append(.log("claim deadline passed: ending"))
             discard(acknowledging: nil, &effects)
+            effects.append(.sendNow(.launchFailed(attemptedAt: session.startDate)))
         case .ageLimit:
             switch phase {
-            case .idle, .ending: break // Cancelled when the finish began.
+            case .idle, .ending, .iPhoneRecording: break // Cancelled when the finish began.
             case .waitingForClaim, .settingUp, .recording: discard(acknowledging: .discarded, &effects)
             }
         case .endReply:
@@ -355,7 +399,17 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 effects.append(.clearStoredClaim)
             }
             finishAwaitingRecovery(&effects)
+        case .iPhoneRecordingNotice:
+            guard case .iPhoneRecording = phase else { return }
+            phase = .idle
         }
+    }
+
+    /// After the session ended: say the iPhone records this workout, instead of the idle screen that asks
+    /// the person to start one there.
+    private mutating func showIPhoneRecording(_ effects: inout [WatchWorkoutEffect]) {
+        phase = .iPhoneRecording
+        effects.append(.armTimer(.iPhoneRecordingNotice, after: Self.iPhoneRecordingNotice))
     }
 
     private func announceReadiness(_ effects: inout [WatchWorkoutEffect]) {
@@ -365,11 +419,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
     }
 
     /// Ends the session, saving nothing. With an outcome, reports it for the claim, if there is one.
-    private mutating func discard(acknowledging outcome: AppleHealthWatchOutcome?, _ effects: inout [WatchWorkoutEffect]) {
+    private mutating func discard(
+        acknowledging outcome: AppleHealthWatchOutcome?, failure: AppleHealthWatchFailure? = nil, _ effects: inout [WatchWorkoutEffect]
+    ) {
         let claim = phase.claim
         effects.append(.discardSession)
         clear(&effects)
-        if let outcome, let claim { acknowledge(outcome, for: claim, &effects) }
+        if let outcome, let claim { acknowledge(outcome, for: claim, failure: failure, &effects) }
     }
 
     private mutating func clear(_ effects: inout [WatchWorkoutEffect]) {
@@ -382,12 +438,13 @@ public struct WatchWorkoutState: Equatable, Sendable {
     private mutating func acknowledge(
         _ outcome: AppleHealthWatchOutcome,
         for claim: WatchClaim,
+        failure: AppleHealthWatchFailure? = nil,
         _ effects: inout [WatchWorkoutEffect]
     ) {
-        outcomes.remember(outcome, for: claim)
+        outcomes.remember(outcome, for: claim, failure: failure)
         effects += [
             .rememberOutcome(outcome, for: claim),
-            .send(.acknowledged(workoutID: claim.workoutID, token: claim.token, outcome: outcome)),
+            .send(.acknowledged(workoutID: claim.workoutID, token: claim.token, outcome: outcome, failure: failure)),
         ]
     }
 
@@ -412,6 +469,8 @@ public enum WatchWorkoutTimer: Hashable, Sendable {
     case endReply
     case recoveryWait
     case ageLimit
+    /// Ends the "Recording on your iPhone" screen.
+    case iPhoneRecordingNotice
 }
 
 public enum WatchWorkoutEvent: Equatable, Sendable {
@@ -423,10 +482,12 @@ public enum WatchWorkoutEvent: Equatable, Sendable {
     case sessionStarted(sessionID: UUID, at: Date)
     case mirroringFinished(sessionID: UUID, succeeded: Bool, attemptedAt: Date)
     case received(WatchWorkoutMessage)
-    case setUpFinished(sessionID: UUID, succeeded: Bool)
-    case sessionFinished(WatchClaim, AppleHealthWatchOutcome)
-    case sessionFailed(at: Date)
+    case setUpFinished(sessionID: UUID, failure: AppleHealthWatchFailure?)
+    case sessionFinished(WatchClaim, Result<AppleHealthWatchOutcome, AppleHealthWatchFailure>)
+    case sessionFailed(at: Date, reason: AppleHealthWatchFailure = .session)
     case endTapped(at: Date)
+    /// OK on the "Recording on your iPhone" screen.
+    case noticeDismissed
     case heartRateCollected(beatsPerMinute: Int, measuredAt: Date?, at: Date)
     case timerFired(WatchWorkoutTimer)
     /// Crash recovery found no session to reattach.

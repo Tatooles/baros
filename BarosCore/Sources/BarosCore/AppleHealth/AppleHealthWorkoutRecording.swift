@@ -13,6 +13,31 @@ public enum AppleHealthSaveConfirmation: Equatable, Sendable {
     case savedWhileLocked
 }
 
+/// The ID that links a Baros workout to its Health copy, stored as the copy's `HKMetadataKeySyncIdentifier`.
+///
+/// The iPhone and the Watch both tag copies with it, and later edits and deletes find a copy by it, so
+/// every writer must build it here. Copies already in Health use this exact form: changing it would stop
+/// edits and deletes reaching them.
+public enum AppleHealthSyncIdentifier {
+    public static func make(for workoutID: UUID) -> String {
+        workoutID.uuidString.lowercased()
+    }
+
+    /// The workout a copy or a recovered session belongs to, or `nil` for one Baros didn't tag.
+    public static func workoutID(from identifier: String) -> UUID? {
+        UUID(uuidString: identifier)
+    }
+}
+
+/// What deleting a workout from Baros does to its Health copy, for the delete confirmation.
+public enum AppleHealthCopyDeletion: Equatable, Sendable {
+    /// No saved copy is known on this device.
+    case noCopy
+    case deletesCopy
+    /// A copy was saved, but without Health access Baros can't delete it.
+    case keepsCopyWithoutAccess
+}
+
 /// This device's Health copy of a workout, as found by sync identifier.
 public struct AppleHealthSavedCopy: Equatable, Sendable {
     public let syncVersion: Int64?

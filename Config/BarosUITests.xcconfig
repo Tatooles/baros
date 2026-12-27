@@ -1,0 +1,10 @@
+// UI tests. Used for both Debug and Release.
+
+PRODUCT_NAME = BarosUITests
+PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.BarosUITests
+SDKROOT = iphoneos
+TARGETED_DEVICE_FAMILY = 1,2
+GENERATE_INFOPLIST_FILE = YES
+TEST_TARGET_NAME = Baros
+BUNDLE_LOADER = $(TEST_HOST)
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @loader_path/Frameworks

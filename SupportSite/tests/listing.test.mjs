@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 const repo = new URL("../../", import.meta.url);
@@ -34,8 +35,35 @@ test("the approved App Store images match the shot list", () => {
   assert.deepEqual(Object.keys(approved.appStore), expected, "rerun listing-assets after changing shots");
 });
 
-test("every baros.fit shot has an approved hash", () => {
-  for (const shot of listing.shots.filter((s) => s.site)) {
-    assert.match(approvedAssets[`assets/${shot.site}`] ?? "", /^[0-9a-f]{64}$/, `${shot.site} has no approved hash`);
+test("the approved Watch images are the two the App Store shows", () => {
+  assert.deepEqual(Object.keys(approved.appStoreWatch), ["01-rest.png", "02-recording.png"]);
+  for (const md5 of Object.values(approved.appStoreWatch)) assert.match(md5, /^[0-9a-f]{32}$/);
+});
+
+test("every baros.fit screenshot and recording has an approved hash", () => {
+  const screenshots = listing.shots.flatMap((shot) => shot.site ?? []);
+  for (const asset of [...screenshots, listing.siteVideo.file, listing.siteVideo.poster, listing.siteWatch]) {
+    assert.match(approvedAssets[`src/assets/${asset}`] ?? "", /^[0-9a-f]{64}$/, `${asset} has no approved hash`);
   }
+});
+
+test("the built homepage uses the screenshots, recording, poster and Watch screen from the release listing", async () => {
+  const home = await read("SupportSite/dist/index.html");
+  // Vercel caches these paths for a year, so each name must carry a hash of the file.
+  const builtFile = async (html, attribute, source, extension) => {
+    const name = source.replace(/\.[^.]+$/, "");
+    const url = html.match(new RegExp(` ${attribute}="/(_astro/${name}\\.[\\w-]{8,}\\.${extension})"`))?.[1];
+    assert.ok(url, `the homepage has no hashed ${attribute} for ${source}`);
+    const file = new URL(`SupportSite/dist/${url}`, repo);
+    await access(file);
+    return file;
+  };
+  const screenshots = listing.shots.flatMap((shot) => shot.site ?? []);
+  for (const image of [...screenshots, listing.siteWatch]) await builtFile(home, "src", image, "webp");
+
+  const video = home.match(/<video\b[^>]*>/)?.[0] ?? "";
+  await builtFile(video, "poster", listing.siteVideo.poster, "webp");
+  const recording = await builtFile(video, "src", listing.siteVideo.file, "mp4");
+  const sha256 = createHash("sha256").update(await readFile(recording)).digest("hex");
+  assert.equal(sha256, approvedAssets[`src/assets/${listing.siteVideo.file}`], "the build changed the recording");
 });

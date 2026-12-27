@@ -1,0 +1,21 @@
+// The iPhone app. Baros.Debug and Baros.Release include this file and add the
+// per-environment values (bundle ID, display name, Clerk, Convex, Sentry).
+// In xcconfig files "//" starts a comment, so URLs write "://" as ":/$()/".
+
+PRODUCT_NAME = Baros
+SDKROOT = iphoneos
+TARGETED_DEVICE_FAMILY = 1
+SUPPORTS_MACCATALYST = NO
+INFOPLIST_FILE = Baros/Info.plist
+CODE_SIGN_ENTITLEMENTS = Baros/Baros.entitlements
+CODE_SIGN_IDENTITY = iPhone Developer
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM = RJGJJ38RV9
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+
+// The Write Build Source Metadata script reads .git and writes into the
+// app bundle, neither of which user script sandboxing permits.
+ENABLE_USER_SCRIPT_SANDBOXING = NO

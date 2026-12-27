@@ -1,0 +1,11 @@
+#include "Baros.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog.dev
+APP_DISPLAY_NAME = Baros Dev
+BAROS_ENVIRONMENT = Development
+
+SENTRY_ENABLED = NO
+SENTRY_DSN =
+CLERK_PUBLISHABLE_KEY = pk_test_Z2xhZC1rcmlsbC0yMi5jbGVyay5hY2NvdW50cy5kZXYk
+CLERK_ASSOCIATED_DOMAIN = webcredentials:glad-krill-22.clerk.accounts.dev
+CONVEX_DEPLOYMENT_URL = https:/$()/glad-cow-603.convex.cloud

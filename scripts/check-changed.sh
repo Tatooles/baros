@@ -83,9 +83,15 @@ workflow_contracts() {
     node --test SupportSite/tests/ci-workflows.test.mjs
 }
 
+# Only the compile takes a build slot. The tests run on about one core.
+core_tests() {
+  scripts/build-slot.py swift build --build-tests --package-path BarosCore &&
+    swift test --skip-build --package-path BarosCore
+}
+
 # arm64 only: ConvexMobile ships no x86_64 simulator slice (#384).
 app_build() {
-  xcodebuild build-for-testing \
+  scripts/build-slot.py xcodebuild build-for-testing \
     -project Baros.xcodeproj \
     -scheme Baros \
     -destination 'generic/platform=iOS Simulator' \
@@ -96,7 +102,7 @@ app_build() {
 }
 
 # Keep these in step with the path filters in .github/workflows; ci-workflows.test.mjs checks them.
-app_paths='^(Baros|BarosCore|BarosLiveActivity|BarosWatch|BarosTests|BarosUITests|Baros\.xcodeproj|LiftingLog\.xcodeproj|ci_scripts)/|^(project\.yml|convex/auth\.config\.ts|convex/syncSim/merge-vectors\.json|\.github/workflows/app-ci\.yml)$'
+app_paths='^(Baros|BarosCore|BarosLiveActivity|BarosWatch|BarosTests|BarosUITests|Baros\.xcodeproj|LiftingLog\.xcodeproj|ci_scripts|Config|scripts/xcode)/|^(convex/auth\.config\.ts|convex/syncSim/merge-vectors\.json|\.github/workflows/app-ci\.yml)$'
 convex_paths='^convex/|^(package\.json|pnpm-lock\.yaml|vitest\.config\.ts|\.github/workflows/convex-ci\.yml)$'
 support_paths='^SupportSite/|^docs/release/app-store/|^(docs/release/app-store-submission-pack\.md|docs/release/listing\.json|docs/release/listing-approved\.json|BarosUITests/MarketingScreenshotTests\.swift|\.github/workflows/support-site-ci\.yml)$'
 workflow_paths='^(\.github/workflows|ci_scripts)/|^scripts/check-changed\.sh$'
@@ -109,7 +115,7 @@ fi
 
 # CI runs the BarosCore tests for any app change, not only BarosCore/ ones.
 if touches "$app_paths"; then
-  run "BarosCore tests" swift test --package-path BarosCore
+  run "BarosCore tests" core_tests
   if [[ "$skip_build" == true ]]; then
     echo
     echo "==> App and test build skipped (--skip-build)"
@@ -131,9 +137,6 @@ if touches "$workflow_paths"; then
 fi
 
 notes=()
-if touches '^project\.yml$'; then
-  notes+=("project.yml changed: run xcodegen generate and commit Baros.xcodeproj with it.")
-fi
 if touches '^(Baros|BarosLiveActivity|BarosWatch|BarosTests|BarosUITests)/'; then
   notes+=("Hosted tests aren't run here: run the affected BarosTests and BarosUITests classes on a simulator (AGENTS.md → Testing).")
 fi

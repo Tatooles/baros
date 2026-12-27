@@ -1,7 +1,7 @@
 import Foundation
 
 /// The latest heart rate from the session recording an Active Workout: an iPhone session fed by
-/// AirPods Pro 3, Powerbeats Pro 2, or a Bluetooth strap, or (later) the Baros Watch app.
+/// AirPods Pro 3, Powerbeats Pro 2, or a Bluetooth strap, or the Baros Watch app's session.
 public struct LiveHeartRate: Equatable, Sendable {
     /// Readings older than this are hidden, so a disconnected sensor doesn't leave a stale number.
     public static let freshness: TimeInterval = 30

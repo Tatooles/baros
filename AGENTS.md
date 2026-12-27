@@ -1,7 +1,5 @@
 # AGENTS.md
 
-- If using XcodeBuildMCP, use the installed XcodeBuildMCP skill before calling XcodeBuildMCP tools.
-
 ## Pull requests
 
 - Before opening a PR, read `.github/pull_request_template.md` and follow its format (`gh pr create --body-file` and PR tools skip the template automatically).
@@ -19,9 +17,18 @@ Changes in these areas carry extra implementation and verification requirements:
 - **Sign-out, local-data reset, account deletion, or workout recovery:** run that flow's `BarosUITests` on a pool simulator with `-only-testing:BarosUITests/<Class>/<test>`. Don't run the whole suite for this; the nightly run covers it on `main`.
 - **Convex:** merging `convex/` changes to `main` deploys them to production. Before changing a public Convex function or the schema, read README → "Production deploys" to keep installed app builds working.
 
+## Xcode project
+
+- `Baros.xcodeproj` is the source of truth; nothing generates it. Each target's folder is synchronized, so adding, moving, or deleting a file needs no project edit. The exception is a file another target also builds, such as those in `Baros/Shared/LiveActivity` and `Baros/Shared/WatchLink`: the `Baros` folder's exception set for that target lists each one, so add a new shared file there (in Xcode, tick the target under Target Membership). Any other file in a synced folder, such as a README, is copied into the bundle unless the exception set excludes it, as it does `Info.plist` and the entitlements.
+- Build settings live in `Config/*.xcconfig`: `Base` for the project, one file per target, and `.Debug`/`.Release` files for per-configuration values. Keep the pbxproj's `buildSettings` empty.
+- Run Script phases call scripts in `scripts/xcode/`; edit the script, not the phase.
+- Structural changes (targets, packages, build phases) are rare. Prefer making them in Xcode. Keep any hand edit to the pbxproj minimal, and verify it by building every shared scheme.
+
 ## Testing
 
+- To build the app, run `.agents/skills/verify-baros/scripts/build.sh <derived-data-dir>`. It prints only the path of the built app, or the end of the log if the build fails.
 - Before you push, run `scripts/check-changed.sh`. It runs the CI checks for the paths the branch changed, builds the app and test targets, and checks test hygiene. Hosted `BarosTests` and `BarosUITests` need a simulator, so run the affected ones yourself; CI's `ios-unit-tests` runs all of `BarosTests`.
+- Start every local compile you run yourself with `scripts/build-slot.py`, as in `scripts/build-slot.py xcodebuild build-for-testing …` or `scripts/build-slot.py swift build …`. Each build uses all the cores, so the script lets only as many run at once as this Mac can handle and queues the rest. `check-changed.sh` and `verify-baros` already use it. A build that says it is waiting is fine: don't kill it, or start a second one.
 - Tests wait on events, not time. A new sleep in a test target needs `// allow-sleep: <why>` at the end of its line or as a comment on the line directly above. A new skip names its tracking issue (`#403`) or carries `// allow-skip: <why>` in the same places. CI's `test-hygiene` check enforces both on added lines; it catches the common calls, and the rule covers every way of waiting on time.
 - Logic lives in the `BarosCore` package. Test it on macOS with `swift test --package-path BarosCore`; that is the default loop for any change outside SwiftUI views and app wiring.
 - New logic and its tests go in `BarosCore` when they need only Foundation, SwiftData, or other cross-platform frameworks. Code that imports SwiftUI, UIKit, ActivityKit, StoreKit, Clerk, Sentry, or ConvexMobile stays in `Baros/`; when package code needs it, define a protocol in the package and keep the adapter in the app, as `CurrentOwnerAdapters` and `ConvexClientFactory` do. Mark only what the app uses `public`.
@@ -54,14 +61,11 @@ A full `BarosUITests` run takes about two hours in CI, so the suite covers only 
 - Flag each new `allow-sleep:` or `allow-skip:` whose reason doesn't hold up.
 - Flag a visible UI change without the evidence `.github/pull_request_evidence.md` asks for, and a no-visual-impact claim in `## Verification` that the diff contradicts.
 
-## Simulator storage
+## Simulators
 
-- Reuse existing simulators. Never create or clone a device per issue, session, or worktree, or download/install runtimes unless the user explicitly requests that provisioning work.
-- On Kevin's Mac, use the device UUIDs in `~/.claude/simulator-pool.json`: the two regular iOS devices are for normal QA; other listed versions are for explicit compatibility checks. At most two devices may run or be reserved at once, with one device per session. If both slots are busy, wait instead of creating another device.
-- Check existing ownership before installing, launching, testing, or changing a simulator. Where the machine-local Claude guard is installed, inspect reservations with `python3 ~/.claude/hooks/simulator-storage-guard.py status`; Claude's hook reserves automatically. Other agents must coordinate ownership and respect those reservations rather than assume a device is free.
+- Follow the `simulators` skill, which is installed per user. In short: use only the devices in `~/.agents/simulators/simulator-pool.json`, by UUID, one per session. Never create, clone or erase a simulator, and never install a runtime.
+- A hook reserves a device when you first use it, and blocks one that another session has. It is registered for Claude, Codex and Antigravity in `.claude/settings.json`, `.codex/hooks.json` and `.agents/hooks.json`. The script itself is installed per machine, and without it the hook does nothing.
 - In T3 Code, use `device_list` and `device_open` to select the device and expose it in the Device panel. Use the returned `agent-device` command for app launches, interaction, screenshots, and recordings, and `device_screenshot` to inspect the screen. Follow the device tools' ownership and error guidance. Do not bypass them with `simctl`, `idb`, or `adb` for those actions; build, install, log, and test-runner commands remain available.
-- Set XcodeBuildMCP session defaults with an explicit simulator UUID; device names repeat across runtimes. Keep project paths and build outputs scoped to the current worktree, and do not commit machine-specific session defaults. Run simulator tests with `-parallel-testing-enabled NO` and `-maximum-concurrent-test-simulator-destinations 1` to prevent test-worker clones.
-- When finished, release only resources owned by your session through the mechanism that reserved them. For a Claude guard reservation, `python3 ~/.claude/hooks/simulator-storage-guard.py release <session_id>` shuts down and releases the owned device; Claude's SessionEnd hook does the same. Do not shut down another session's device, erase devices, or delete their app data.
 
 <!-- convex-ai-start -->
 

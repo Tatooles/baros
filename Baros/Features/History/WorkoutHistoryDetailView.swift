@@ -1,20 +1,19 @@
 import BarosCore
-import HealthKit
 import SwiftData
 import SwiftUI
 
 struct WorkoutHistoryDestinationView: View {
     let sessionID: UUID
-    var linksExercises = false
+    let linksExercises: Bool
 
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
-    @Query(
-        filter: #Predicate<WorkoutSession> { session in
-            session.statusRaw == "completed"
-        },
-        sort: \WorkoutSession.startedAt,
-        order: .reverse
-    ) private var sessions: [WorkoutSession]
+    @Query private var sessions: [WorkoutSession]
+
+    init(sessionID: UUID, linksExercises: Bool = false) {
+        self.sessionID = sessionID
+        self.linksExercises = linksExercises
+        _sessions = Query(WorkoutSession.completed(id: sessionID))
+    }
 
     private var session: WorkoutSession? {
         WorkoutSession.visibleCompletedSessions(
@@ -41,6 +40,7 @@ struct WorkoutHistoryDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @Environment(SyncScheduler.self) private var syncScheduler
+    @Environment(AppleHealthController.self) private var appleHealth: AppleHealthController?
     let session: WorkoutSession
     var linksExercises = false
     @State private var deleteErrorMessage: String?
@@ -182,16 +182,13 @@ struct WorkoutHistoryDetailView: View {
 
     /// Says what happens to this workout's Apple Health copy, if it has one (ADR 0005).
     private var deleteConfirmationMessage: String {
-        switch AppleHealthLedgerStore().entry(for: session.id)?.phase {
-        case .saved:
-            // The same whichever device recorded it: Baros history is the source of truth. Without Health
-            // access the delete can't reach Health (ADR 0005), so don't promise it.
-            guard HKHealthStore().authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else {
-                return "This removes it from your history. Its copy in Apple Health stays, because Baros no longer has Health access. This can't be undone."
-            }
-            return "This removes it from your history and from Apple Health. This can't be undone."
-        default:
-            return "This removes it from your history. This can't be undone."
+        switch appleHealth?.copyDeletion(for: session.id) ?? .noCopy {
+        case .deletesCopy:
+            "This removes it from your history and from Apple Health. This can't be undone."
+        case .keepsCopyWithoutAccess:
+            "This removes it from your history. Its copy in Apple Health stays, because Baros no longer has Health access. This can't be undone."
+        case .noCopy:
+            "This removes it from your history. This can't be undone."
         }
     }
 

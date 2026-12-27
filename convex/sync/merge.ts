@@ -17,6 +17,9 @@
 //    ends up above the discarded one. Installed builds adopt a pulled record
 //    only when its `updatedAt` is greater than their own, so they then adopt
 //    the server's choice instead of keeping theirs forever.
+// 4. Logged exercises order layout and content separately (#480). An upload
+//    that edited both groups carries a time for each, and each is judged on
+//    its own. A whole-record edit must beat both clocks and advances both.
 
 // Smallest step that keeps a stored version strictly above the one it beat.
 export const versionStepSeconds = 0.001;
@@ -30,8 +33,13 @@ export type StoredVersion = {
   // Milliseconds, assigned by the server when the version was written.
   serverUpdatedAt: number;
   // Conflict-ordering time, kept apart from the updatedAt installed builds
-  // compare. Absent on rows written before it existed.
+  // compare. Absent on rows written before it existed. On a logged exercise
+  // it orders the content fields.
   syncOrder?: number;
+  // A logged exercise's ordering time for its layout fields. Absent until a
+  // scoped upload is accepted; until then it is `syncOrder`.
+  layoutSyncOrder?: number;
+  publishedVersions?: number[];
 };
 
 export type IncomingVersion = {
@@ -40,6 +48,11 @@ export type IncomingVersion = {
   // Sent by current builds only: the stored updatedAt of the version this
   // edit started from, or null for a record the device has never synced.
   baseUpdatedAt?: number | null;
+  // The group the edit at `updatedAt` changed.
+  fieldScope?: FieldScope;
+  // When the other group was last edited, if that edit is also unsent.
+  otherScopeUpdatedAt?: number;
+  pendingCreateUpdatedAt?: number;
 };
 
 export type UpsertDecision =
@@ -54,6 +67,7 @@ export type UpsertDecision =
       deletedAt: number | null;
       // Set when the upload's fields win.
       syncOrder?: number;
+      layoutSyncOrder?: number;
       // The upload took effect as sent: its fields and its deletion state.
       accepted: boolean;
     }
@@ -82,6 +96,127 @@ function isPlaceholder(stored: StoredVersion): boolean {
 // field existed fall back to their effective time.
 export function storedSyncOrder(stored: StoredVersion, nowSeconds: number): number {
   return stored.syncOrder ?? effectiveStoredTime(stored, nowSeconds);
+}
+
+type FieldScope = "layout" | "content";
+type Fields = Record<string, unknown>;
+
+function sameSyncedFields(stored: Fields, fields: Fields): boolean {
+  return Object.entries(fields).every(
+    ([key, value]) => key === "updatedAt" || syncedContentEquals(stored[key] ?? null, value ?? null),
+  );
+}
+
+// Only logged exercises have a scope. Keep sync metadata out of both groups.
+function loggedExerciseFields(fields: Fields): Record<FieldScope, Fields> {
+  const { clientId, createdAt, updatedAt, deletedAt, orderIndex, supersetGroupID, ...content } = fields;
+  return { layout: { orderIndex, supersetGroupID }, content };
+}
+
+// 1.5.1 could pull while a create was pending. It copied the published
+// updatedAt, which can advance independently of either conflict clock.
+const maxPublishedVersions = 64;
+
+export function publishedVersions(stored: StoredVersion, patch: { updatedAt: number; syncOrder?: number }) {
+  const content = patch.syncOrder ?? stored.syncOrder ?? effectiveStoredTime(stored);
+  if (patch.updatedAt <= content) return undefined;
+  // Record the new version now. A delete can replace it before the next upload.
+  const versions = new Set([...(stored.publishedVersions ?? []), stored.updatedAt, patch.updatedAt]);
+  return [...versions].filter(time => time > content).slice(-maxPublishedVersions);
+}
+
+// History in 1.5.1 could edit only notes. A reorder can carry an unsent
+// note at its original time, unless that timestamp could be from a pull.
+function pendingNoteTime(stored: StoredVersion, incoming: IncomingVersion, content: number) {
+  const time = incoming.pendingCreateUpdatedAt;
+  if (time === undefined || !(time > content + sameTimeToleranceSeconds && time < incoming.updatedAt)) return;
+  const versions = stored.publishedVersions ?? [];
+  if (versions.length === maxPublishedVersions && time <= versions[0]) return;
+  if (sameTime(stored.updatedAt, time) || versions.some(version => sameTime(version, time))) return;
+  return time;
+}
+
+// The unsent edit to the group the upload's scope leaves out, if it beats that
+// group's clock. `order` is the group's new ordering time.
+function winningOtherEdit(
+  stored: StoredVersion,
+  incoming: IncomingVersion,
+  other: FieldScope,
+  groups: Record<FieldScope, Fields>,
+  clocks: Record<FieldScope, number>,
+  nowSeconds: number,
+): { fields: Fields; order: number } | undefined {
+  if (incoming.otherScopeUpdatedAt !== undefined) {
+    const edit = { ...incoming, updatedAt: incoming.otherScopeUpdatedAt };
+    const group = { ...stored, syncOrder: clocks[other] };
+    if (!incomingFieldsWin(group, edit, nowSeconds)) return;
+    return { fields: groups[other], order: nextSyncOrder(group, edit, nowSeconds) };
+  }
+  const noteTime = other === "content" ? pendingNoteTime(stored, incoming, clocks.content) : undefined;
+  return noteTime === undefined ? undefined : { fields: { notes: groups.content.notes }, order: noteTime };
+}
+
+export function mergeUpload(
+  stored: (StoredVersion & Fields) | null,
+  incoming: IncomingVersion & Fields,
+  context: { nowSeconds: number; parentDeletedAt: number | null },
+): { fields: Fields; decision: UpsertDecision } {
+  // None of these four are stored. Inserts and placeholder tombstones need
+  // the full row. A null base still allows a scoped edit.
+  const { baseUpdatedAt, fieldScope, otherScopeUpdatedAt, pendingCreateUpdatedAt, ...fields } = incoming;
+  const scope = stored && !isPlaceholder(stored) && baseUpdatedAt !== undefined ? fieldScope : undefined;
+  if (!stored || (!scope && stored.layoutSyncOrder === undefined)) {
+    const sameContent = stored !== null && sameSyncedFields(stored, fields);
+    return { fields, decision: decideUpsert(stored, incoming, { ...context, sameContent }) };
+  }
+
+  const content = storedSyncOrder(stored, context.nowSeconds);
+  const clocks = { content, layout: stored.layoutSyncOrder ?? content };
+  if (!scope) {
+    const syncOrder = Math.max(clocks.content, clocks.layout);
+    const sameContent = sameSyncedFields(stored, fields);
+    const decision = decideUpsert({ ...stored, syncOrder }, incoming, { ...context, sameContent });
+    return {
+      fields,
+      decision: decision.action === "patch" ? { ...decision, layoutSyncOrder: decision.syncOrder } : decision,
+    };
+  }
+
+  const groups = loggedExerciseFields(fields);
+  // Even matching fields can advance one clock at the other group's timestamp.
+  const advancesScope = incoming.updatedAt > clocks[scope];
+  const decision = decideUpsert({ ...stored, syncOrder: clocks[scope] }, incoming, {
+    ...context,
+    sameContent: !advancesScope && sameSyncedFields(stored, groups[scope]),
+  });
+  const patch = decision.action === "patch" ? decision : undefined;
+  const won = patch?.syncOrder !== undefined;
+  const other = scope === "layout" ? "content" : "layout";
+  const otherEdit = winningOtherEdit(stored, incoming, other, groups, clocks, context.nowSeconds);
+  if (!won && otherEdit === undefined) return { fields: groups[scope], decision };
+
+  // Either edit can win without the other. If the device lacks any part of
+  // the result, make the merged row newer so it gets pulled.
+  const written = { ...(won ? groups[scope] : {}), ...otherEdit?.fields };
+  const merged = { ...stored, ...written };
+  const matches = won && sameSyncedFields(merged, { ...groups.layout, ...groups.content });
+  const order = {
+    ...clocks,
+    ...(won ? { [scope]: patch.syncOrder } : {}),
+    ...(otherEdit ? { [other]: otherEdit.order } : {}),
+  };
+  return {
+    fields: written,
+    decision: {
+      action: "patch",
+      takeIncomingFields: true,
+      accepted: matches && patch.accepted,
+      updatedAt: matches ? patch.updatedAt : Math.max(stored.updatedAt, incoming.updatedAt) + versionStepSeconds,
+      deletedAt: patch ? patch.deletedAt : stored.deletedAt,
+      syncOrder: order.content,
+      layoutSyncOrder: order.layout,
+    },
+  };
 }
 
 // The ordering time an accepted upload gives the row: its own, and never

@@ -11,7 +11,7 @@ Start with [features/README.md](features/README.md): it indexes the feature reci
 
 ## Rules that protect other sessions
 
-- Use only devices in `~/.claude/simulator-pool.json`, by UUID. Never create, clone, or erase a simulator, and never install a runtime. Use an iOS 27 slot. Use the iOS 26 device only for the checks in [Light mode, text size, and iOS 26](#light-mode-text-size-and-ios-26), or for normal QA when both iOS 27 slots are busy. Skip the watchOS device.
+- Use only devices in `~/.agents/simulators/simulator-pool.json`, by UUID. Never create, clone, or erase a simulator, and never install a runtime. Use an iOS 27 slot. Use the iOS 26 device only for the checks in [Light mode, text size, and iOS 26](#light-mode-text-size-and-ios-26), or for normal QA when both iOS 27 slots are busy. Skip the watchOS device.
 - One device per session. Check that a device is free before you open it (Launch step 2). If another session holds it, follow [Busy devices](#busy-devices).
 - Put build output at an absolute path in your scratchpad, or at `<worktree>/DerivedData/baros-verify`, which git ignores. Never put it anywhere else in the checkout.
 - Always launch with `--uitest-in-memory-store`, and never add `--uitest-reset-persistent-store`. Leaving out the in-memory flag puts the app on the simulator's saved store. The reset flag deletes that store's files even when the in-memory flag is also set. The in-memory store starts empty on every launch, so two runs can't corrupt each other or saved data. Two agents can't share one simulator, though: the device lease is the isolation boundary.
@@ -29,7 +29,7 @@ Start with [features/README.md](features/README.md): it indexes the feature reci
 
    Debug matters: the `--uitest-*` flags are compiled out of Release. Use the script, not the README's generic simulator build. That command builds x86_64 too and fails to link, because the ConvexMobile xcframework has no x86_64 simulator slice. The script builds only the host architecture.
 
-2. **Open a pool device** in T3 Code. First check that it's free with `.agents/skills/verify-baros/scripts/doctor.sh <pool-udid>`. With no app path, the doctor checks only who holds the device, and prints `doctor: ready` when it's free. Then call `device_list`, and `device_open` with `hostId: "local"` and the pool UUID. It boots the simulator, shows it in the user's Device panel, and returns `agentDevice.command` and `agentDevice.session`. Call that path `AD` below; it is pinned to the device and session, so it takes no `--udid` or `--session`. Pass the session to later doctor runs as `AD_SESSION`, so the doctor recognizes your own claim. In Claude Code and Codex, the storage hook reserves the device on your first simulator call.
+2. **Open a pool device** in T3 Code. First check that it's free with `.agents/skills/verify-baros/scripts/doctor.sh <pool-udid>`. With no app path, the doctor checks only who holds the device, and prints `doctor: ready` when it's free. Then call `device_list`, and `device_open` with `hostId: "local"` and the pool UUID. It boots the simulator, shows it in the user's Device panel, and returns `agentDevice.command` and `agentDevice.session`. Call that path `AD` below; it is pinned to the device and session, so it takes no `--udid` or `--session`. Pass the session to later doctor runs as `AD_SESSION`, so the doctor recognizes your own claim. The simulator hook reserves the device on your first simulator call.
 
 3. **Install** the build:
 
@@ -89,7 +89,7 @@ Never run `close`, `device release`, or `device_close` for a session you didn't 
 
 ## Drive
 
-Every UI action goes through `"$AD"`, so the user can watch in the Device panel. Don't use `simctl`, `idb`, or XcodeBuildMCP taps for UI work in T3 Code. Those tools remain fine for builds, installs, logs, and test runners.
+Every UI action goes through `"$AD"`, so the user can watch in the Device panel. Don't use `simctl` or `idb` for UI work in T3 Code. Those tools remain fine for builds, installs, logs, and test runners.
 
 - **Find targets by accessibility identifier.** Baros sets stable IDs on nearly every control, such as `id=StartWorkoutButton`, `id=SetWeightField-0-0`, and `id=WorkoutHistoryButton-0`. The feature files list them. Use `snapshot -i` to see the IDs and `@eN` refs on the current screen.
 - **Act, then wait for the next control:** `"$AD" press id=StartBlankWorkoutButton`, then `"$AD" wait id=WorkoutTitle 5000`. Use `--settle` (which prints a UI diff) only on screens without a clock. The active workout's elapsed timer and rest timer tick constantly, so `--settle` always reports `not settled after 10000ms` there.

@@ -229,9 +229,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testMissingRowNeverTouchesASavedCopy() {
-        let saved = entry(.saved(AppleHealthLedgerEntry.HealthCopy(
-            writer: .thisDevice, syncVersion: nil, startedAt: nil, endedAt: nil, isSaveConfirmed: false
-        )))
+        let saved = saved()
         let decision = decide(nil, entry: saved, environment())
 
         XCTAssertNil(decision.action)
@@ -246,11 +244,14 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testWriterNoneIsTerminal() {
-        let abandoned = entry(.abandoned(nil))
-        let decision = decide(snapshot(.completed, endedAfter: 50), entry: abandoned, environment(minutesAfterStart: 51))
+        let abandoned = entry(.abandoned)
+        let active = decide(snapshot(.active), entry: abandoned, environment(minutesAfterStart: 2))
+        XCTAssertNil(active.action)
+        XCTAssertEqual(active.entry, abandoned, "Kept while active, so no later pass records it")
 
-        XCTAssertNil(decision.action)
-        XCTAssertEqual(decision.entry, abandoned)
+        let finished = decide(snapshot(.completed, endedAfter: 50), entry: abandoned, environment(minutesAfterStart: 51))
+        XCTAssertNil(finished.action)
+        XCTAssertNil(finished.entry, "Dropped once it ended: a finished workout without an entry is never recorded")
     }
 
     // MARK: Recovery, edits, and deletes (#462)
@@ -275,11 +276,10 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
         XCTAssertEqual(decision.entry?.phase, .recording)
     }
 
-    func testRecoveredSessionFinishesNormally() {
-        let lost = entry(.sessionLost(session()))
-        let decision = decide(snapshot(.completed, endedAfter: 50), entry: lost, live: true, environment(minutesAfterStart: 51))
+    func testSessionRecoveredAfterTheFallbackSavedIsDiscarded() {
+        let edited = snapshot(.completed, endedAfter: 65, updatedAfter: 120)
 
-        XCTAssertEqual(decision.action, .finishSession(workoutID: id, endedAt: start.addingTimeInterval(50 * 60)))
+        XCTAssertEqual(decide(edited, entry: saved(), live: true, environment()).action, .discardSession(workoutID: id))
     }
 
     func testDurationEditReplacesTheSavedCopyWithAHigherVersion() {
@@ -304,10 +304,6 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
         XCTAssertEqual(decide(deleted, entry: saved(), environment()).action, .deleteSavedWorkout(workoutID: id))
     }
 
-    func testMissingRowNeverDeletesTheSavedCopy() {
-        XCTAssertNil(decide(nil, entry: saved(), environment()).action)
-    }
-
     func testRevertedDeleteSavesTheWorkoutAgain() {
         let deleted = entry(.deletedWithWorkout(savedCopy()))
         let decision = decide(snapshot(.completed, endedAfter: 50, updatedAfter: 200), entry: deleted, environment())
@@ -318,7 +314,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     }
 
     func testCopyDeletedInHealthIsNeverRestored() {
-        let removed = entry(.removedInHealth(.thisDevice))
+        let removed = entry(.removedInHealth)
 
         XCTAssertNil(decide(snapshot(.completed, endedAfter: 65, updatedAfter: 200), entry: removed, environment()).action)
     }

@@ -4,9 +4,10 @@ import "../styles/global.css";
 interface Props {
   title: string;
   description: string;
+  dark?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, dark = false } = Astro.props;
 const site = Astro.site!;
 const canonicalUrl = new URL(Astro.url.pathname, site);
 const vercelPreviewHost =
@@ -29,10 +30,10 @@ const socialImageAlt =
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content={dark ? "dark" : "light dark"} />
     <meta
       name="theme-color"
-      content="#f7f5f1"
+      content={dark ? "#080a0d" : "#f7f5f1"}
       media="(prefers-color-scheme: light)"
     />
     <meta

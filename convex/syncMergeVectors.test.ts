@@ -1,6 +1,6 @@
 // Shared vectors for the server's conflict rule. The Swift client's simulator
-// carries a port of `sync/merge.ts` (BarosCore/Tests/BarosCoreTests/SyncSim),
-// and checks it against the same file, so the two cannot drift apart.
+// carries a port of `sync/merge.ts` (BarosCore/Tests/BarosCoreTests/SyncSim)
+// and checks it against the same file.
 //
 // Regenerate after changing the rule:
 //   SYNC_VECTORS_WRITE=1 pnpm vitest run convex/syncMergeVectors.test.ts
@@ -11,6 +11,10 @@
 //            parentDeletedAt, expected], where base is "absent", null or a number,
 //            and expected is [action, updatedAt, deletedAt, syncOrder, accepted,
 //            takeIncomingFields], with null for a field the decision leaves out.
+//   merge: [layoutSyncOrder, publishedVersions, deletedAt, incoming, expected], a
+//            logged exercise upload against `mergeStored`. `incoming` holds what
+//            differs from `mergeStored`, and expected is [...upsert's expected,
+//            layoutSyncOrder, fields written, publishedVersions].
 //   tombstone: [storedCase, deletedAt, expected], expected [action, updatedAt, deletedAt].
 //   cascade: [childUpdatedAt, parentUpdatedAt, parentDeletedAt, updatedAt, deletedAt].
 //   nowSeconds is the same for every vector.
@@ -20,6 +24,8 @@ import {
   cascadedChildVersion,
   decideTombstone,
   decideUpsert,
+  mergeUpload,
+  publishedVersions,
   type IncomingVersion,
   type StoredVersion,
   type TombstoneDecision,
@@ -71,6 +77,64 @@ function tombstoneTuple(decision: TombstoneDecision): unknown[] {
     : [decision.action, decision.updatedAt, decision.deletedAt];
 }
 
+// A logged exercise whose note was last ordered at 1000.
+const mergeStored = {
+  clientId: "le", createdAt: 900, updatedAt: 1020, deletedAt: null, serverUpdatedAt: 1_020_000,
+  syncOrder: 1000, orderIndex: 0, supersetGroupID: null, notes: "stored", exerciseSnapshotName: "Bench",
+};
+
+function buildMergeVectors(): unknown[][] {
+  const vectors: unknown[][] = [];
+  const edits: Record<string, unknown>[] = [
+    {},
+    ...(["layout", "content"] as const).flatMap((fieldScope) => [
+      { fieldScope },
+      ...[990, 1010, 1030].map((otherScopeUpdatedAt) => ({ fieldScope, otherScopeUpdatedAt })),
+    ]),
+    ...[1000, 1010, 1015].map((pendingCreateUpdatedAt) => ({ fieldScope: "layout", pendingCreateUpdatedAt })),
+  ];
+  const changes = [{ orderIndex: 1, notes: "new" }, { notes: "new" }, {}];
+  // Published versions only matter to a pending create, and a deletion only to the result.
+  const rows = [
+    { layoutSyncOrder: null, versions: null, deletedAt: null },
+    { layoutSyncOrder: 1020, versions: null, deletedAt: null },
+    { layoutSyncOrder: 1020, versions: [1015, 1020], deletedAt: null },
+    { layoutSyncOrder: 1020, versions: null, deletedAt: 1005 },
+  ];
+  for (const { layoutSyncOrder, versions, deletedAt } of rows) {
+    for (const edit of edits) {
+      if (versions !== null && !("pendingCreateUpdatedAt" in edit)) continue;
+      for (const change of changes) {
+        for (const updatedAt of [1010, 1040]) {
+          for (const baseUpdatedAt of [null, 995, 1020]) {
+            const stored = {
+              ...mergeStored,
+              deletedAt,
+              ...(layoutSyncOrder === null ? {} : { layoutSyncOrder }),
+              ...(versions === null ? {} : { publishedVersions: versions }),
+            };
+            const incoming = { ...change, ...edit, updatedAt, baseUpdatedAt };
+            const { clientId, createdAt, orderIndex, supersetGroupID, notes, exerciseSnapshotName } = mergeStored;
+            const record = { clientId, createdAt, deletedAt: null, orderIndex, supersetGroupID, notes, exerciseSnapshotName };
+            const { fields, decision } = mergeUpload(stored, { ...record, ...incoming } as IncomingVersion & Record<string, unknown>, {
+              nowSeconds,
+              parentDeletedAt: null,
+            });
+            const patch = decision.action === "patch" ? decision : undefined;
+            vectors.push([layoutSyncOrder, versions, deletedAt, incoming, [
+              ...upsertTuple(decision),
+              patch?.layoutSyncOrder ?? null,
+              patch?.takeIncomingFields ? fields : null,
+              (patch && publishedVersions(stored, patch)) ?? null,
+            ]]);
+          }
+        }
+      }
+    }
+  }
+  return vectors;
+}
+
 function buildVectors() {
   const upsert: unknown[][] = [];
   for (const [name, stored] of Object.entries(storedCases)) {
@@ -105,7 +169,7 @@ function buildVectors() {
       cascade.push([childUpdatedAt, parent.updatedAt, parent.deletedAt, result.updatedAt, result.deletedAt]);
     }
   }
-  return { nowSeconds, storedCases, upsert, tombstone, cascade };
+  return { nowSeconds, storedCases, mergeStored, upsert, merge: buildMergeVectors(), tombstone, cascade };
 }
 
 function serialize(vectors: ReturnType<typeof buildVectors>): string {
@@ -114,7 +178,9 @@ function serialize(vectors: ReturnType<typeof buildVectors>): string {
   return [
     `{"nowSeconds": ${vectors.nowSeconds},`,
     `"storedCases": ${JSON.stringify(vectors.storedCases)},`,
+    `"mergeStored": ${JSON.stringify(vectors.mergeStored)},`,
     `"upsert": ${rows(vectors.upsert)},`,
+    `"merge": ${rows(vectors.merge)},`,
     `"tombstone": ${rows(vectors.tombstone)},`,
     `"cascade": ${rows(vectors.cascade)}}`,
     "",

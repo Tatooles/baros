@@ -1,8 +1,8 @@
 import Foundation
 
-/// A line-for-line port of the server's conflict rule, `convex/sync/merge.ts`,
-/// for the simulated server. `SimMergeVectorTests` checks it against vectors
-/// generated from the TypeScript, so the two cannot drift apart.
+/// A port of the server's conflict rule, `convex/sync/merge.ts`, for the
+/// simulated server. `SimMergeVectorTests` checks every entry point the
+/// server uses against vectors generated from the TypeScript.
 enum SimMergeRule {
     static let versionStepSeconds = 0.001
     static let sameTimeToleranceSeconds = 1e-6
@@ -15,7 +15,17 @@ enum SimMergeRule {
         /// Milliseconds.
         var serverUpdatedAt: Double
         var syncOrder: Double?
+        var layoutSyncOrder: Double?
+        var publishedVersions: [Double]?
     }
+
+    enum Scope: String {
+        case layout, content
+
+        var other: Scope { self == .layout ? .content : .layout }
+    }
+
+    typealias Fields = [String: NSObject]
 
     enum Base: Equatable {
         /// An installed build, which sends no base.
@@ -29,6 +39,16 @@ enum SimMergeRule {
         var updatedAt: Double
         var deletedAt: Double?
         var base: Base
+        var fieldScope: Scope?
+        var otherScopeUpdatedAt: Double?
+        var pendingCreateUpdatedAt: Double?
+    }
+
+    struct Merge: Equatable {
+        var fields: Fields
+        var decision: UpsertDecision
+        /// Set with a patch that orders the layout.
+        var layoutSyncOrder: Double?
     }
 
     enum UpsertDecision: Equatable {
@@ -182,6 +202,127 @@ enum SimMergeRule {
             deletedAt: nil,
             syncOrder: nil,
             accepted: false
+        )
+    }
+
+    // MARK: Logged exercise groups
+
+    static func sameSyncedFields(_ stored: Fields, _ fields: Fields) -> Bool {
+        fields.allSatisfy { key, value in key == "updatedAt" || (stored[key] ?? NSNull()) == value }
+    }
+
+    static func loggedExerciseFields(_ fields: Fields, _ scope: Scope) -> Fields {
+        let layout: Set = ["orderIndex", "supersetGroupID"]
+        let metadata: Set = ["clientId", "createdAt", "updatedAt", "deletedAt"]
+        return fields.filter { key, _ in
+            scope == .layout ? layout.contains(key) : !layout.contains(key) && !metadata.contains(key)
+        }
+    }
+
+    static let maxPublishedVersions = 64
+
+    static func publishedVersions(_ stored: StoredVersion, updatedAt: Double, syncOrder: Double?) -> [Double]? {
+        let content = syncOrder ?? stored.syncOrder ?? effectiveStoredTime(stored)
+        if updatedAt <= content { return nil }
+        var versions: [Double] = []
+        for version in (stored.publishedVersions ?? []) + [stored.updatedAt, updatedAt] where !versions.contains(version) {
+            versions.append(version)
+        }
+        return versions.filter { $0 > content }.suffix(maxPublishedVersions)
+    }
+
+    static func pendingNoteTime(_ stored: StoredVersion, _ incoming: IncomingVersion, content: Double) -> Double? {
+        guard let time = incoming.pendingCreateUpdatedAt,
+              time > content + sameTimeToleranceSeconds, time < incoming.updatedAt else { return nil }
+        let versions = stored.publishedVersions ?? []
+        if versions.count == maxPublishedVersions, time <= versions[0] { return nil }
+        if sameTime(stored.updatedAt, time) || versions.contains(where: { sameTime($0, time) }) { return nil }
+        return time
+    }
+
+    static func winningOtherEdit(
+        _ stored: StoredVersion,
+        _ incoming: IncomingVersion,
+        other: Scope,
+        fields: Fields,
+        clocks: [Scope: Double],
+        nowSeconds: Double
+    ) -> (fields: Fields, order: Double)? {
+        let group = loggedExerciseFields(fields, other)
+        if let time = incoming.otherScopeUpdatedAt {
+            var edit = incoming
+            edit.updatedAt = time
+            var version = stored
+            version.syncOrder = clocks[other]
+            guard incomingFieldsWin(version, edit, nowSeconds: nowSeconds) else { return nil }
+            return (group, nextSyncOrder(version, edit, nowSeconds: nowSeconds))
+        }
+        guard other == .content, let time = pendingNoteTime(stored, incoming, content: clocks[.content]!) else { return nil }
+        return (group.filter { $0.key == "notes" }, time)
+    }
+
+    static func mergeUpload(
+        _ stored: (version: StoredVersion, fields: Fields)?,
+        _ incoming: IncomingVersion,
+        fields: Fields,
+        nowSeconds: Double,
+        parentDeletedAt: Double?
+    ) -> Merge {
+        func decide(_ version: StoredVersion?, sameContent: Bool) -> UpsertDecision {
+            decideUpsert(version, incoming, nowSeconds: nowSeconds, sameContent: sameContent, parentDeletedAt: parentDeletedAt)
+        }
+        guard let (version, storedFields) = stored else {
+            return Merge(fields: fields, decision: decide(nil, sameContent: false))
+        }
+        let scope = !isPlaceholder(version) && incoming.base != .absent ? incoming.fieldScope : nil
+        if scope == nil && version.layoutSyncOrder == nil {
+            return Merge(fields: fields, decision: decide(version, sameContent: sameSyncedFields(storedFields, fields)))
+        }
+
+        let content = storedSyncOrder(version, nowSeconds: nowSeconds)
+        var clocks: [Scope: Double] = [.content: content, .layout: version.layoutSyncOrder ?? content]
+        var ordered = version
+        guard let scope else {
+            ordered.syncOrder = max(clocks[.content]!, clocks[.layout]!)
+            let decision = decide(ordered, sameContent: sameSyncedFields(storedFields, fields))
+            guard case let .patch(_, _, _, syncOrder, _) = decision else { return Merge(fields: fields, decision: decision) }
+            return Merge(fields: fields, decision: decision, layoutSyncOrder: syncOrder)
+        }
+
+        let group = loggedExerciseFields(fields, scope)
+        let advancesScope = incoming.updatedAt > clocks[scope]!
+        ordered.syncOrder = clocks[scope]
+        let decision = decide(ordered, sameContent: !advancesScope && sameSyncedFields(storedFields, group))
+        var deletedAt = version.deletedAt
+        var won: (updatedAt: Double, order: Double, accepted: Bool)?
+        if case let .patch(_, updatedAt, patchDeletedAt, syncOrder, accepted) = decision {
+            deletedAt = patchDeletedAt
+            won = syncOrder.map { (updatedAt, $0, accepted) }
+        }
+        let otherEdit = winningOtherEdit(version, incoming, other: scope.other, fields: fields, clocks: clocks, nowSeconds: nowSeconds)
+        if won == nil && otherEdit == nil { return Merge(fields: group, decision: decision) }
+
+        var written: Fields = [:]
+        if let won {
+            written = group
+            clocks[scope] = won.order
+        }
+        if let otherEdit {
+            written.merge(otherEdit.fields) { $1 }
+            clocks[scope.other] = otherEdit.order
+        }
+        let merged = storedFields.merging(written) { $1 }
+        let matches = won != nil && sameSyncedFields(merged, group.merging(loggedExerciseFields(fields, scope.other)) { $1 })
+        return Merge(
+            fields: written,
+            decision: .patch(
+                takeIncomingFields: true,
+                updatedAt: matches ? won!.updatedAt : max(version.updatedAt, incoming.updatedAt) + versionStepSeconds,
+                deletedAt: deletedAt,
+                syncOrder: clocks[.content],
+                accepted: matches && won!.accepted
+            ),
+            layoutSyncOrder: clocks[.layout]
         )
     }
 

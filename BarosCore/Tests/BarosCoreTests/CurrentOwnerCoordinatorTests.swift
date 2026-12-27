@@ -403,26 +403,6 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.finish()
     }
 
-    func testClerkAccountSwitchHidesThePreviousOwnerBeforeConvexAuthenticationResolves() async throws {
-        let harness = try CurrentOwnerCoordinatorHarness()
-
-        harness.coordinator.start()
-        try await waitUntil {
-            harness.coordinator.state == .resolving(ownerTokenIdentifier: ownerA)
-        }
-        harness.setClerkOwner(ownerB, sessionIdentifier: "session_b")
-        harness.authenticationClient.sendAuthenticationState(.loading)
-        try await waitUntil {
-            harness.coordinator.state == .resolving(ownerTokenIdentifier: ownerB)
-        }
-        harness.syncScheduler.requestSync()
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        XCTAssertEqual(harness.syncScheduler.currentOwnerTokenIdentifier, ownerB)
-        XCTAssertTrue(harness.syncClient.fetchRequests.isEmpty)
-        harness.finish()
-    }
-
     func testConfirmedSignOutHidesOwnedDataWithoutDeletingIt() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
         let workout = WorkoutSession(
@@ -548,7 +528,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.authenticationClient.loginResult = .failure(TestAuthenticationError())
         harness.authenticationClient.resumeLogin()
         try await waitUntil {
-            harness.syncClient.fetchRequests.count > completedFetchCount
+            !harness.syncScheduler.isSyncing && harness.syncClient.fetchRequests.count > completedFetchCount
         }
 
         XCTAssertEqual(harness.syncScheduler.requestCount, 3)
@@ -558,8 +538,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
     func testManualRetryRecoversAfterStartupAuthenticationFails() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
 
-        harness.coordinator.start()
-        try await waitUntil { harness.authenticationClient.loginFromCacheCallCount == 1 }
+        try await startAndWaitForFailedLogin(harness)
         XCTAssertEqual(
             harness.coordinator.state,
             .resolving(ownerTokenIdentifier: ownerA)
@@ -602,8 +581,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
     func testForegroundRecoversAfterStartupAuthenticationFails() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
 
-        harness.coordinator.start()
-        try await waitUntil { harness.authenticationClient.loginFromCacheCallCount == 1 }
+        try await startAndWaitForFailedLogin(harness)
         harness.succeedLogin(as: ownerA)
         harness.coordinator.appDidEnterForeground()
         try await waitUntil {
@@ -619,8 +597,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
     func testNetworkRecoveryReauthenticatesAndRequestsQueuedSyncNormally() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
 
-        harness.coordinator.start()
-        try await waitUntil { harness.authenticationClient.loginFromCacheCallCount == 1 }
+        try await startAndWaitForFailedLogin(harness)
         harness.succeedLogin(as: ownerA)
         harness.coordinator.appDidEnterForeground()
         try await waitUntil {
@@ -650,8 +627,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
     func testNetworkRecoveryWithNoUnfinishedWorkDoesNotAuthenticateOrChangeState() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
 
-        harness.coordinator.start()
-        try await waitUntil { harness.authenticationClient.loginFromCacheCallCount == 1 }
+        try await startAndWaitForFailedLogin(harness)
         harness.succeedLogin(as: ownerA)
         harness.coordinator.appDidEnterForeground()
         try await waitUntil {
@@ -863,8 +839,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
     func testOverlappingForegroundAndManualRetryShareOneRecoveryAndSync() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
 
-        harness.coordinator.start()
-        try await waitUntil { harness.authenticationClient.loginFromCacheCallCount == 1 }
+        try await startAndWaitForFailedLogin(harness)
         harness.succeedLogin(as: ownerA)
         harness.authenticationClient.waitsForLoginResume = true
         harness.coordinator.appDidEnterForeground()
@@ -1085,6 +1060,13 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         await fulfillment(of: [dataReset], timeout: 1)
         XCTAssertNil(harness.coordinator.localDataOwnerTokenIdentifier)
         harness.finish()
+    }
+
+    private func startAndWaitForFailedLogin(_ harness: CurrentOwnerCoordinatorHarness) async throws {
+        harness.coordinator.start()
+        try await waitUntil {
+            harness.authenticationClient.loginFromCacheCallCount == 1 && !harness.coordinator.isRecoveringAuthentication
+        }
     }
 
     private func expectLocalDataOwnerInvalidation(

@@ -1,6 +1,8 @@
 # One device owns each Active Workout
 
-Status: Proposed for the 2.0 Watch app (#464). Waiting for Kevin to accept it.
+Status: Accepted by Kevin on 2026-12-21 for the 2.0 Watch app (#464), with two
+additions: the iPhone owns every Active Workout in 2.0, and the Watch keeps sets
+it logs while the iPhone is out of reach.
 
 ## Decision
 
@@ -31,6 +33,24 @@ device is a device, not the Current Owner account.
   finished. Active Workouts still never sync (ADR 0004). The finished workout
   syncs like any other workout.
 
+### In 2.0 the iPhone owns every Active Workout
+
+The 2.0 Watch app logs sets by sending requests to the iPhone. It never owns an
+Active Workout, so 2.0 needs no handoff. Moving ownership to the Watch waits for
+the later release that runs a workout from the Watch alone. That release must
+include the takeover described under "Consequences".
+
+### Sets logged out of reach wait on the Watch
+
+A set logged on the Watch while the iPhone is out of reach is not lost. The Watch
+saves the request durably before it shows the set as logged, keeps it across a
+restart, and sends it when the iPhone is back in reach. It keeps the request until
+the iPhone confirms it. The iPhone applies each request at most once, so a resend
+can't log a set twice.
+
+The waiting request is not a second copy of the Active Workout. The iPhone is
+still the only device that saves the workout.
+
 ### The 1.6 handshake is a narrow case
 
 ADR 0005's "One writer per workout" fits this rule. In 1.6 the iPhone owns every
@@ -56,8 +76,9 @@ that changes the workout, as ADR 0005 already requires.
   that didn't start it. The rule then reads "owned here".
 - An owning device that is lost for good, such as a Watch that breaks
   mid-workout, strands its Active Workout: the other device can't finish or
-  edit it. Recovering it needs a deliberate takeover the user confirms, which
-  this ADR leaves open.
+  edit it. Recovering it needs a deliberate takeover the user confirms. This ADR
+  leaves its design open, but a release can't let the Watch own a workout
+  without it.
 
 ## Constraints
 
@@ -74,6 +95,9 @@ decisions.
 
 ## Open questions
 
+- **A waiting request that no longer fits.** What happens to a set logged out of
+  reach when the iPhone has since finished or discarded the workout, or deleted
+  the exercise. 2.0 has to settle this before the Watch logs sets.
 - **Sync route for a standalone Watch.** Convex's HTTP API behind the existing
   `SyncClient` protocol, or relaying finished workouts through the iPhone.
 - **Watch sign-in.** How the Watch gets a Clerk session.

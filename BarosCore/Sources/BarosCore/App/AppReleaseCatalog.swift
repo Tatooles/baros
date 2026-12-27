@@ -42,6 +42,7 @@ public enum AppReleaseCatalog {
         AppReleaseDefinition(version: "1.4", whatsNewSheet: .version1_4),
         AppReleaseDefinition(version: "1.5", whatsNewSheet: .version1_5),
         AppReleaseDefinition(version: "1.6", whatsNewSheet: .version1_6),
+        AppReleaseDefinition(version: "1.7", whatsNewSheet: nil),
     ]
 
     static func release(for version: String) -> AppReleaseDefinition? {

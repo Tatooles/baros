@@ -36,8 +36,6 @@ struct SettingsView: View {
                 .accessibilityIdentifier("SettingsTemplatesLink")
             }
 
-            AppleHealthSettingsSection(controller: appleHealthController)
-
             Section("Logging") {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Weight Unit")
@@ -74,6 +72,8 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("SettingsRPEToggle")
             }
+
+            AppleHealthSettingsSection(controller: appleHealthController)
 
             Section {
                 HStack(spacing: 12) {
