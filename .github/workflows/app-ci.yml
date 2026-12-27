@@ -207,6 +207,16 @@ jobs:
             COMPILATION_CACHE_CAS_PATH="${RUNNER_TEMP}/XcodeCompileCache" \
             2>&1 | tee "${RUNNER_TEMP}/BarosBuild.log"
 
+      # Xcode shuts down a simulator it started itself, so the smoke tests would wait for a second
+      # start. It leaves one that was already running alone.
+      - name: Start the simulator both test steps share
+        run: |
+          udid="$(
+            xcrun simctl list devices available --json |
+              jq -er '.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"] | map(select(.name == "iPhone 17"))[0].udid'
+          )"
+          xcrun simctl boot "${udid}"
+
       - name: Run Baros unit tests
         id: unit
         timeout-minutes: 15
