@@ -34,8 +34,12 @@ jobs:
   app-changes:
     name: app-change-detection
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
-      changed: ${{ steps.detect.outputs.changed }}
+      changed: ${{ steps.tested.outputs.already == 'true' && 'false' || steps.detect.outputs.changed }}
 
     steps:
       - name: Check out repository history
@@ -92,6 +96,47 @@ jobs:
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
 
+      # A PR that was up to date when it merged leaves main with exactly the files its checks
+      # tested. Anything unexpected leaves "already" unset, so the tests run.
+      - name: Skip a push whose files already passed on its pull request
+        id: tested
+        if: github.event_name == 'push' && steps.detect.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          pull="$(
+            gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/pulls" \
+              --jq '[.[] | select(.merge_commit_sha == env.HEAD_SHA)][0] // empty | "\(.number) \(.head.sha)"'
+          )" || pull=""
+          read -r number pull_sha <<< "${pull}" || true
+          if [[ -z "${pull_sha}" ]] || ! git fetch --quiet origin "refs/pull/${number}/head"; then
+            echo "No merged pull request found for ${HEAD_SHA}, so running the tests."
+            exit 0
+          fi
+
+          pull_tree="$(git rev-parse --verify --quiet "${pull_sha}^{tree}")" || pull_tree="unknown"
+          if [[ "${pull_tree}" != "$(git rev-parse "${HEAD_SHA}^{tree}")" ]]; then
+            echo "main differs from what #${number} tested, so running the tests."
+            exit 0
+          fi
+
+          passed="$(
+            gh api "repos/${GH_REPO}/commits/${pull_sha}/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name]
+                | map(select(IN("baros-core-tests", "ios-unit-tests", "ios-ui-smoke"))) | unique | length'
+          )" || passed=0
+          if [[ "${passed}" != "3" ]]; then
+            echo "#${number} has ${passed} of 3 required checks passing, so running the tests."
+            exit 0
+          fi
+
+          message="Skipped: #${number} already passed the app checks on these exact files."
+          echo "${message}"
+          echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "already=true" >> "${GITHUB_OUTPUT}"
+
   baros-core-tests:
     name: baros-core-tests
     needs: app-changes
@@ -127,12 +172,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  ios-unit-tests:
-    name: ios-unit-tests
+  # Builds the app once and runs both iOS test targets on one booted simulator. The two required
+  # checks below, ios-unit-tests and ios-ui-smoke, each report their own part of this job.
+  ios-tests:
+    name: ios-tests
     needs: app-changes
     if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
     runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26' || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
+    outputs:
+      unit-tests: ${{ steps.unit.outputs.result }}
+      ui-smoke: ${{ steps.smoke-count.outputs.result }}
     env:
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=26.5
 
@@ -152,72 +202,22 @@ jobs:
           xcodebuild -version
           xcrun simctl list devices available | grep -E "iPhone 17" || true
 
-      - name: Resolve Swift packages
-        run: |
-          for attempt in 1 2 3; do
-            if xcodebuild -resolvePackageDependencies \
-              -project Baros.xcodeproj \
-              -scheme BarosUnitTests \
-              -disableAutomaticPackageResolution \
-              -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData"; then
-              exit 0
-            fi
-            echo "Package resolution attempt ${attempt} failed."
-            sleep 20
-          done
-          exit 1
-
-      - name: Run Baros unit tests
-        run: |
-          set -o pipefail
-          xcodebuild test \
-            -project Baros.xcodeproj \
-            -scheme BarosUnitTests \
-            -destination "${IOS_TEST_DESTINATION}" \
-            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
-            -retry-tests-on-failure \
-            -test-iterations 2 \
-            -resultBundlePath "${RUNNER_TEMP}/BarosTests.xcresult" \
-            2>&1 | tee "${RUNNER_TEMP}/BarosTests.log"
-
-      - name: Report unit tests that only passed on retry
-        run: python3 ci_scripts/report_retried_tests.py "${RUNNER_TEMP}/BarosTests.xcresult"
-
-      - name: Upload iOS failure diagnostics
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Restore Swift packages
+        id: packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: BarosTests-xcresult
-          path: |
-            ${{ runner.temp }}/BarosTests.xcresult
-            ${{ runner.temp }}/BarosTests.log
-          if-no-files-found: warn
-          retention-days: 14
+          path: ${{ runner.temp }}/SourcePackages
+          key: xcode-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
-  ios-ui-smoke:
-    name: ios-ui-smoke
-    needs: app-changes
-    if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
-    runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26' || 'ubuntu-latest' }}
-    timeout-minutes: 35
-    env:
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=26.5
-
-    steps:
-      - name: Require successful app change classification
-        if: needs.app-changes.result != 'success'
-        run: exit 1
-
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Select Xcode 26.5
-        run: sudo xcode-select -s /Applications/Xcode_26.5.app
-
-      - name: Show Xcode and simulator environment
-        run: |
-          xcodebuild -version
-          xcrun simctl list devices available | grep -E "iPhone 17" || true
+      # Xcode's compile cache: a file recompiles only when it or something it depends on changed.
+      # Only pull requests restore it. main compiles everything, so a bad entry can't hide there.
+      - name: Restore compiled code from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/XcodeCompileCache
+          key: xcode-compile-v1-${{ runner.os }}-${{ runner.arch }}-xcode26.5-${{ github.sha }}
+          restore-keys: xcode-compile-v1-${{ runner.os }}-${{ runner.arch }}-xcode26.5-
 
       - name: Resolve Swift packages
         run: |
@@ -226,7 +226,8 @@ jobs:
               -project Baros.xcodeproj \
               -scheme Baros \
               -disableAutomaticPackageResolution \
-              -derivedDataPath "${RUNNER_TEMP}/BarosUISmokeDerivedData"; then
+              -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
+              -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData"; then
               exit 0
             fi
             echo "Package resolution attempt ${attempt} failed."
@@ -234,11 +235,64 @@ jobs:
           done
           exit 1
 
+      - name: Build the app and both test targets
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Baros.xcodeproj \
+            -scheme Baros \
+            -destination "${IOS_TEST_DESTINATION}" \
+            -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
+            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
+            ARCHS=arm64 \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="${RUNNER_TEMP}/XcodeCompileCache" \
+            2>&1 | tee "${RUNNER_TEMP}/BarosBuild.log"
+
+      # Xcode shuts down a simulator it started itself, so the smoke tests would wait for a second
+      # start. It leaves one that was already running alone.
+      - name: Start the simulator both test steps share
+        run: |
+          udid="$(
+            xcrun simctl list devices available --json |
+              jq -er '.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"] | map(select(.name == "iPhone 17"))[0].udid'
+          )"
+          # Must come before the boot, which starts every service that is still on.
+          ci_scripts/slim_simulator.sh "${udid}"
+          xcrun simctl boot "${udid}"
+
+      - name: Run Baros unit tests
+        id: unit
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Baros.xcodeproj \
+            -scheme Baros \
+            -destination "${IOS_TEST_DESTINATION}" \
+            -only-testing:BarosTests \
+            -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
+            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
+            -resultBundlePath "${RUNNER_TEMP}/BarosTests.xcresult" \
+            2>&1 | tee "${RUNNER_TEMP}/BarosTests.log"
+          echo "result=passed" >> "${GITHUB_OUTPUT}"
+
+      - name: Report unit tests that only passed on retry
+        run: python3 ci_scripts/report_retried_tests.py "${RUNNER_TEMP}/BarosTests.xcresult"
+
+      # Runs after a unit test failure too, so one run reports both checks.
       - name: Run Baros UI smoke tests
+        id: smoke
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 25
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project Baros.xcodeproj \
             -scheme Baros \
             -destination "${IOS_TEST_DESTINATION}" \
@@ -246,16 +300,20 @@ jobs:
             -only-testing:BarosUITests/BarosUITests/testTabNavigationAndFinishSheetSmoke \
             -only-testing:BarosUITests/BarosUITests/testSettingsEditRequestsSyncInUITestMode \
             -only-testing:BarosUITests/BarosUITests/testDeleteLocalDataReturnsToSettingsAfterReset \
-            -derivedDataPath "${RUNNER_TEMP}/BarosUISmokeDerivedData" \
+            -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
+            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
             -retry-tests-on-failure \
             -test-iterations 2 \
             -resultBundlePath "${RUNNER_TEMP}/BarosUISmoke.xcresult" \
             2>&1 | tee "${RUNNER_TEMP}/BarosUISmoke.log"
 
       - name: Report UI smoke tests that only passed on retry
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
         run: python3 ci_scripts/report_retried_tests.py "${RUNNER_TEMP}/BarosUISmoke.xcresult"
 
       - name: Verify UI smoke test count
+        id: smoke-count
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
         env:
           EXPECTED_UI_SMOKE_TEST_COUNT: 4
         run: |
@@ -271,14 +329,64 @@ jobs:
             echo "Expected ${EXPECTED_UI_SMOKE_TEST_COUNT} UI smoke tests, but executed ${executed_test_count}."
             exit 1
           fi
+          echo "result=passed" >> "${GITHUB_OUTPUT}"
 
-      - name: Upload UI smoke failure diagnostics
+      - name: Upload iOS failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: BarosUISmoke-xcresult
+          name: BarosIOS-xcresult
           path: |
+            ${{ runner.temp }}/BarosBuild.log
+            ${{ runner.temp }}/BarosTests.xcresult
+            ${{ runner.temp }}/BarosTests.log
             ${{ runner.temp }}/BarosUISmoke.xcresult
             ${{ runner.temp }}/BarosUISmoke.log
           if-no-files-found: warn
           retention-days: 14
+
+      # Only main saves, because GitHub lets a pull request read caches from main but not from other
+      # pull requests.
+      - name: Save Swift packages for pull requests
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.build.outcome == 'success' && steps.packages.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+
+      - name: Save compiled code for pull requests
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.build.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/XcodeCompileCache
+          key: xcode-compile-v1-${{ runner.os }}-${{ runner.arch }}-xcode26.5-${{ github.sha }}
+
+  ios-unit-tests:
+    name: ios-unit-tests
+    needs: [app-changes, ios-tests]
+    if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require passing unit tests
+        env:
+          RESULT: ${{ needs.ios-tests.outputs.unit-tests }}
+        run: |
+          echo "ios-tests reported: ${RESULT:-no passing result}"
+          [[ "${RESULT}" == "passed" ]]
+
+  ios-ui-smoke:
+    name: ios-ui-smoke
+    needs: [app-changes, ios-tests]
+    if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require passing UI smoke tests
+        env:
+          RESULT: ${{ needs.ios-tests.outputs.ui-smoke }}
+        run: |
+          echo "ios-tests reported: ${RESULT:-no passing result}"
+          [[ "${RESULT}" == "passed" ]]

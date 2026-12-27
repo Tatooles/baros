@@ -1,6 +1,5 @@
 // Hosted unit tests. Used for both Debug and Release.
 
-PRODUCT_NAME = BarosTests
 PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.BarosTests
 SDKROOT = iphoneos
 TARGETED_DEVICE_FAMILY = 1,2

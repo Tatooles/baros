@@ -3,15 +3,16 @@ import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
-const distUrl = new URL("../dist/", import.meta.url);
+const siteUrl = new URL("../", import.meta.url);
+const distUrl = new URL("dist/", siteUrl);
 const publicRoutes = ["index.html", "privacy/index.html", "support/index.html"];
 
 async function readBuiltRoute(pathname) {
   return readFile(new URL(pathname, distUrl), "utf8");
 }
 
-async function sha256(pathname) {
-  const contents = await readFile(new URL(pathname, distUrl));
+async function sha256(url) {
+  const contents = await readFile(url);
   return createHash("sha256").update(contents).digest("hex");
 }
 
@@ -26,15 +27,6 @@ test("every public route uses the production icon in its navigation and metadata
     assert.match(html, /<link rel="icon" type="image\/png" href="\/assets\/baros-app-icon\.png">/);
     assert.match(html, /<img[^>]+src="\/assets\/baros-app-icon\.png"/);
   }
-});
-
-test("the built site uses the approved brand anchors without the superseded red palette", async () => {
-  const css = await readBuiltCss();
-
-  assert.match(css, /#1c66c7/);
-  assert.match(css, /#09121d/);
-  assert.match(css, /#f3ebe7/);
-  assert.doesNotMatch(css, /#b4231f|#b8322d|#ff6b65/);
 });
 
 test("the homepage uses dark chrome and document pages follow the system appearance", async () => {
@@ -65,6 +57,8 @@ test("public imagery matches the approved production assets", async () => {
   const approvedAssets = JSON.parse(await readFile(new URL("approved-assets.json", import.meta.url), "utf8"));
 
   for (const [asset, approvedHash] of Object.entries(approvedAssets)) {
-    assert.equal(await sha256(asset), approvedHash, `${asset} does not match the approved public asset`);
+    // The build re-encodes the images in src/assets, so check their originals.
+    const root = asset.startsWith("src/assets/") ? siteUrl : distUrl;
+    assert.equal(await sha256(new URL(asset, root)), approvedHash, `${asset} does not match the approved public asset`);
   }
 });

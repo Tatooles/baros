@@ -126,20 +126,9 @@ final class OnboardingWorkoutPreferencesTests: XCTestCase {
         XCTAssertEqual(client.upsertedSettings.map(\.defaultRestTimerSeconds), [150])
     }
 
-    func testUntouchedRPEStillTurnsOnWhenRatedSetsArrive() throws {
-        let (context, settings) = try makeSignedOutSettings()
-        try apply(OnboardingWorkoutPreferences(), settings: settings, context: context)
-
-        RPEPreference.enableIfUndecided(defaults: defaults)
-
-        XCTAssertEqual(storedRPEChoice, true)
-    }
-
-    func testRPEAnsweredOffStaysOffWhenRatedSetsArrive() throws {
+    func testAnsweringRPEOffIsSaved() throws {
         let (context, settings) = try makeSignedOutSettings()
         try apply(OnboardingWorkoutPreferences(rpeEnabled: false), settings: settings, context: context)
-
-        RPEPreference.enableIfUndecided(defaults: defaults)
 
         XCTAssertEqual(storedRPEChoice, false)
     }
