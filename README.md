@@ -135,6 +135,15 @@ pnpm exec convex dev --once
 
 Do not rely on a backend fallback for this value. Staging and production deployments should set their own Clerk issuer domain before deploying Convex functions.
 
+### Connected Assistants (MCP)
+
+`convex/http.ts` serves the MCP server that Connected Assistants use (ADR `0005-connect-assistants-through-one-baros-owned-mcp-endpoint.md`). It answers 503 until the deployment has these variables as well as `CLERK_JWT_ISSUER_DOMAIN`:
+
+- `CLERK_SECRET_KEY`: the secret key of the same Clerk instance, used to check each access token.
+- `MCP_RESOURCE_URL`: the address people connect to, such as `https://<deployment>.convex.site/mcp` on a development deployment. Clerk issues tokens for this exact address, so changing it disconnects everyone.
+
+Clerk needs three settings under **OAuth applications → Settings**: **Publish CIMD support** on, **Access token format** set to opaque, and **Include Audience** on. The server refuses JWT access tokens, because they keep working after someone disconnects.
+
 ### Production Convex reference
 
 Release builds point at the production Convex deployment:
