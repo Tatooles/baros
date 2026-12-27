@@ -8,6 +8,7 @@ Settings holds the account row, training preferences (weight unit, RPE entry, re
 - `settings-rpe` turns RPE entry on and off in the active workout, and the choice persists across relaunch.
 - `settings-appearance` chooses System, Light, or Dark with `AppAppearancePicker`.
 - `settings-rest-timer` turns the rest timer on and off and sets its length.
+- `settings-export` writes the workout history to a CSV file and opens the share sheet.
 - `settings-env-badge` shows the build environment badge (`SettingsEnvironmentBadge`) in Debug builds.
 
 ## How to get to it (user POV)
@@ -28,6 +29,7 @@ Preconditions:
 - **RPE on.** Relaunch with the same arguments, which clears the in-memory workout. Open Settings and scroll until `id=SettingsRPEToggle` is visible with `"$AD" scroll down --settle`. `get attrs` shows value `0`. Press the toggle, and `get attrs` shows `1`. Start a blank workout with Bench Press and press `id=SetRepsField-0-0`, and `"$AD" wait id=RPEToolbarButton 3000` passes.
 - **RPE persists.** Relaunch with the baseline minus **both** `--uitest-enable-rpe` and `--uitest-reset-rpe`. Either flag overwrites the stored choice at launch. Settings → `id=SettingsRPEToggle` still shows value `1`.
 - **Appearance.** Change `AppAppearancePicker` to Dark, then screenshot Home. The background and text invert compared with Light.
+- **Export.** Launch with a completed-workout seed, open Settings, scroll to `id=ExportWorkoutHistoryButton` and press it. The share sheet opens with `baros-workout-history-<date>.csv`. Without a completed workout, an alert says `No Workout History`. The row is disabled and reads `Exporting Workout History…` while the file is written, which is too quick to see with the seeds. Leaving Settings or changing account cancels the export.
 - **Proof.** Capture Settings before and after the change, plus the second screen that reflects it, whether that's History labels, the RPE toolbar, or Home's appearance.
 
 ## Gotchas
