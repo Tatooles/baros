@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/clerk/clerk-ios",
       "state" : {
-        "revision" : "5cf3120d114ba33383a3c98cb56c62da8f109520",
-        "version" : "1.8.0"
+        "revision" : "a8f0b9ff10995fa2ae985914bdf1a9d1cbf93ff6",
+        "version" : "1.8.2"
       }
     },
     {
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/get-convex/convex-swift",
       "state" : {
-        "revision" : "1c69cdd9723ffb5857f48aa360d079ed09d614fd",
-        "version" : "0.8.2"
+        "revision" : "84c43590635c1b50a4465e2be1c0bb43f0fd7481",
+        "version" : "0.9.0"
       }
     },
     {
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PhoneNumberKit/PhoneNumberKit",
       "state" : {
-        "revision" : "77bee85ba05da94379b8863e78720a2e61472307",
-        "version" : "5.0.16"
+        "revision" : "e0eaae6fff43e215888d3ff39aec5c76b9353813",
+        "version" : "5.1.0"
       }
     },
     {
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/getsentry/sentry-cocoa.git",
       "state" : {
-        "revision" : "344d969872e431ccb9c5b4fc1d02fe6933436e9f",
-        "version" : "9.36.1"
+        "revision" : "a7327a15685df1013bca6ed516bdb9ee44dcb186",
+        "version" : "9.37.1"
       }
     }
   ],
