@@ -3,6 +3,39 @@ import XCTest
 @testable import BarosCore
 
 final class SyncStatusDisplayStateTests: XCTestCase {
+    /// The shell doesn't load waiting entries, so it always passes a waiting
+    /// count of 0. Nothing the banner shows may depend on that count.
+    func testBannerDoesNotDependOnPendingCount() {
+        for owner in ["issuer|owner_a", nil] {
+            for isSyncing in [false, true] {
+                for network in [NetworkAvailability.unknown, .available, .unavailable, .requiresConnection] {
+                    for transient in [SyncStableErrorCode?.none, .networkUnavailable, .requestTimedOut] {
+                        for failure in [(String?.none, SyncScheduler.FailureReason?.none), ("Failed", .failedOutboxPush), ("Failed", .incompleteRemotePull)] {
+                            for (failed, blocked) in [(0, []), (2, []), (0, [SyncEntityKind.loggedSet]), (1, [.workoutSession])] {
+                                func banner(pendingCount: Int) -> [String?] {
+                                    let state = SyncStatusDisplayState.make(
+                                        ownerTokenIdentifier: owner,
+                                        isSyncing: isSyncing,
+                                        networkAvailability: network,
+                                        transientCondition: transient,
+                                        lastSyncedAt: nil,
+                                        lastFailureMessage: failure.0,
+                                        lastFailureReason: failure.1,
+                                        pendingCount: pendingCount,
+                                        failedCount: failed,
+                                        blockedEntityKinds: blocked
+                                    )
+                                    return ["\(state.showsGlobalFailureNotice)", state.failureNoticeTitle, state.failureNoticeMessage]
+                                }
+                                XCTAssertEqual(banner(pendingCount: 0), banner(pendingCount: 5_000))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testSignedOutMapsToLocalOnly() {
         let state = SyncStatusDisplayState.make(
             ownerTokenIdentifier: nil,
