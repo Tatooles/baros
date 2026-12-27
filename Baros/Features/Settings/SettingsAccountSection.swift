@@ -3,53 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct SettingsAccountSection: View {
-    @Environment(SyncScheduler.self) private var syncScheduler
-    @Environment(\.syncRecoveryAction) private var syncRecoveryAction
-    @Query(sort: \SyncOutboxEntry.updatedAt, order: .reverse) private var outboxEntries: [SyncOutboxEntry]
     @Binding var accountSheet: SettingsAccountSheet?
-    @State private var syncStatusRedrawDate = Date.distantPast
-
-    private func displayState(now: Date) -> SyncStatusDisplayState {
-        let entries = relevantOutboxEntries
-        return SyncStatusDisplayState.make(
-            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
-            isSyncing: syncScheduler.isSyncing,
-            syncStartedAt: syncScheduler.syncStartedAt,
-            networkAvailability: syncScheduler.networkAvailability,
-            transientCondition: syncScheduler.lastTransientCondition?.errorCode,
-            hasQueuedSyncRequest: syncScheduler.hasQueuedSyncRequest,
-            lastSyncedAt: syncScheduler.lastSyncedAt,
-            lastFailureMessage: syncScheduler.lastFailure?.message,
-            lastFailureReason: syncScheduler.lastFailure?.reason,
-            pendingCount: entries.filter { $0.status == .pending || $0.status == .inFlight }.count,
-            failedCount: entries.filter { $0.status == .failed }.count,
-            blockedEntityKinds: entries.filter { $0.status == .blocked }.compactMap(\.entityKind),
-            now: now
-        )
-    }
-
-    /// Redraws the row once a running sync crosses the long-running
-    /// threshold, so its waiting count appears without another state change.
-    private func redrawWhenSyncRunsLong() async {
-        guard let syncStartedAt = syncScheduler.syncStartedAt else { return }
-        let deadline = syncStartedAt.addingTimeInterval(SyncStatusDisplayState.longRunningSyncThreshold)
-        try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
-        guard !Task.isCancelled else { return }
-        // The deadline, not .now: the sleep runs on a monotonic clock, so this
-        // still crosses the threshold if the wall clock moved back meanwhile.
-        syncStatusRedrawDate = deadline
-    }
-
-    private var relevantOutboxEntries: [SyncOutboxEntry] {
-        outboxEntries.filter { entry in
-            guard entry.isActive else { return false }
-            guard entry.entityKind?.isV1Synced == true else { return false }
-            if let owner = syncScheduler.currentOwnerTokenIdentifier {
-                return entry.ownerTokenIdentifier == owner || entry.ownerTokenIdentifier == nil
-            }
-            return entry.ownerTokenIdentifier == nil
-        }
-    }
 
     var body: some View {
         Section {
@@ -57,7 +11,7 @@ struct SettingsAccountSection: View {
 
             WorkoutRecoveryNotice()
 
-            syncStatusRow
+            SettingsSyncStatusRow()
 
             #if DEBUG
             if !MarketingScreenshotSeeder.isCapturing {
@@ -83,11 +37,62 @@ struct SettingsAccountSection: View {
                 .accessibilityIdentifier("Account")
         }
     }
+}
 
-    private var syncStatusRow: some View {
-        // Reading syncStatusRedrawDate here is what makes the bump redraw the row.
+private struct SettingsSyncStatusRow: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(SyncScheduler.self) private var syncScheduler
+    @Environment(\.syncRecoveryAction) private var syncRecoveryAction
+    @State private var syncStatusRedrawDate = Date.distantPast
+    @State private var recountID = 0
+
+    private func displayState(now: Date) -> SyncStatusDisplayState {
+        // Not a @Query: that loads every waiting entry again for each upload,
+        // even after leaving Settings.
+        let counts = SyncOutboxCounts.fetch(
+            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
+            context: modelContext
+        )
+        return SyncStatusDisplayState.make(
+            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
+            isSyncing: syncScheduler.isSyncing,
+            syncStartedAt: syncScheduler.syncStartedAt,
+            networkAvailability: syncScheduler.networkAvailability,
+            transientCondition: syncScheduler.lastTransientCondition?.errorCode,
+            hasQueuedSyncRequest: syncScheduler.hasQueuedSyncRequest,
+            lastSyncedAt: syncScheduler.lastSyncedAt,
+            lastFailureMessage: syncScheduler.lastFailure?.message,
+            lastFailureReason: syncScheduler.lastFailure?.reason,
+            pendingCount: counts.waiting,
+            failedCount: counts.failed,
+            blockedEntityKinds: counts.blockedEntityKinds,
+            now: now
+        )
+    }
+
+    /// Redraws the row once a running sync crosses the long-running
+    /// threshold, so its waiting count appears without another state change.
+    private func redrawWhenSyncRunsLong() async {
+        guard let syncStartedAt = syncScheduler.syncStartedAt else { return }
+        let deadline = syncStartedAt.addingTimeInterval(SyncStatusDisplayState.longRunningSyncThreshold)
+        try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+        guard !Task.isCancelled else { return }
+        // The deadline, not .now: the sleep runs on a monotonic clock, so this
+        // still crosses the threshold if the wall clock moved back meanwhile.
+        syncStatusRedrawDate = deadline
+    }
+
+    var body: some View {
+        // Reading syncStatusRedrawDate and recountID here is what makes a bump redraw the row.
+        let _ = recountID
         syncStatusRow(displayState: displayState(now: max(.now, syncStatusRedrawDate)))
             .task(id: syncScheduler.syncStartedAt) { await redrawWhenSyncRunsLong() }
+            .task(id: syncScheduler.isSyncing) {
+                await SyncOutboxRecount.run(
+                    container: modelContext.container,
+                    isSyncing: syncScheduler.isSyncing
+                ) { recountID += 1 }
+            }
     }
 
     private func syncStatusRow(displayState: SyncStatusDisplayState) -> some View {

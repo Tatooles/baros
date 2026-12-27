@@ -3,15 +3,16 @@ import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
-const distUrl = new URL("../dist/", import.meta.url);
+const siteUrl = new URL("../", import.meta.url);
+const distUrl = new URL("dist/", siteUrl);
 const publicRoutes = ["index.html", "privacy/index.html", "support/index.html"];
 
 async function readBuiltRoute(pathname) {
   return readFile(new URL(pathname, distUrl), "utf8");
 }
 
-async function sha256(pathname) {
-  const contents = await readFile(new URL(pathname, distUrl));
+async function sha256(url) {
+  const contents = await readFile(url);
   return createHash("sha256").update(contents).digest("hex");
 }
 
@@ -65,6 +66,8 @@ test("public imagery matches the approved production assets", async () => {
   const approvedAssets = JSON.parse(await readFile(new URL("approved-assets.json", import.meta.url), "utf8"));
 
   for (const [asset, approvedHash] of Object.entries(approvedAssets)) {
-    assert.equal(await sha256(asset), approvedHash, `${asset} does not match the approved public asset`);
+    // The build re-encodes the images in src/assets, so check their originals.
+    const root = asset.startsWith("src/assets/") ? siteUrl : distUrl;
+    assert.equal(await sha256(new URL(asset, root)), approvedHash, `${asset} does not match the approved public asset`);
   }
 });

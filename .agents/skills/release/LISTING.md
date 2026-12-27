@@ -7,7 +7,7 @@ The pipeline:
 - `MarketingScreenshotTests` (a UI test that runs only through the capture script) drives the app to each shot's screen on data from `MarketingScreenshotSeeder` (`--uitest-seed-marketing`): a year of push, pull, legs, and full-body training counted back from today, with templates and supersets.
 - `scripts/capture-screens.sh` runs those tests with a 9:41 status bar and writes `<shot>.png` per shot. It then runs `capture-set.sh` against the same Debug build with fresh in-memory marketing data. It records the third bench set in Push Day and exports a silent H.264 loop and its first frame for baros.fit.
 - `scripts/capture-watch.sh` builds the Watch companion and captures its workout screen with sample data. The generated `watch.png` goes to baros.fit.
-- `pnpm -C SupportSite listing-assets` frames the captures into the App Store set (1320×2868, for the 6.9" slot) and records each image's MD5 in `docs/release/listing-approved.json`. It copies the Watch captures in `raw/watch/` to `app-store/watch/` unframed and records them there too; without any, the approved Watch set stands. It also writes the baros.fit screenshots, video, poster and their hashes in `SupportSite/tests/approved-assets.json`. It needs SF Pro Display installed and stops without it.
+- `pnpm -C SupportSite listing-assets` frames the captures into the App Store set (1320×2868, for the 6.9" slot) and records each image's MD5 in `docs/release/listing-approved.json`. It copies the Watch captures in `raw/watch/` to `app-store/watch/` unframed and records them there too; without any, the approved Watch set stands. It also writes the baros.fit screenshots, video and poster to `SupportSite/src/assets`, and their hashes to `SupportSite/tests/approved-assets.json`. It needs SF Pro Display installed and stops without it. The site build then re-encodes the images as WebP and gives every file a hashed name.
 - `node scripts/asc.mjs listing <version>` compares App Store Connect with `listing.json`. With `--screenshots <dir> --apply` it uploads only the approved images, in order: `<dir>/*.png` to the iPhone slot and `<dir>/watch/*.png` to the Apple Watch slot.
 - `SupportSite/tests/listing.test.mjs` checks on every PR that the text fits Apple's limits, every shot has a capture test, and the approved MD5s cover the shot list.
 
@@ -76,7 +76,7 @@ Show Kevin every framed image inline in order, both Watch images, the baros.fit 
 Open both with the `file-pr` skill. Keep the App Store images out of the repo; they go to App Store Connect.
 
 - **Listing PR**: `listing.json`, `listing-approved.json`, and any test or seed changes. Upload the approved Watch images to its description so a later release can reuse them. Merge it once checks are green. Step 6 uploads from `main`.
-- **Site PR**: the baros.fit JPEGs, MP4, Watch PNG and `SupportSite/tests/approved-assets.json`, with before/after images per `AGENTS.md`. Update an existing site PR for this version if one is open. Its description says to merge when `<version>` is live. Step 9 merges it with the release, so baros.fit changes when the App Store does.
+- **Site PR**: the baros.fit JPEGs, MP4 and Watch PNG in `SupportSite/src/assets`, and `SupportSite/tests/approved-assets.json`, with before/after images per `AGENTS.md`. Update an existing site PR for this version if one is open. Its description says to merge when `<version>` is live. Step 9 merges it with the release, so baros.fit changes when the App Store does.
 
 **Done when** the listing PR is merged and the site PR is open with green checks.
 
