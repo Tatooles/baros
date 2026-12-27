@@ -8,7 +8,6 @@ struct HomeView: View {
     @Bindable var navigationState: AppNavigationState
     @Bindable var activeWorkoutEngine: ActiveWorkoutEngine
     let activeSession: WorkoutSession?
-    let presentWorkout: () -> Void
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @State private var startSheetPresentation: HomeStartSheetPresentation?
     @State private var quickStartSelection: HomeQuickStartSelection?
@@ -231,7 +230,7 @@ struct HomeView: View {
 
     private func primaryWorkoutAction() {
         if activeSession != nil {
-            presentWorkout()
+            navigationState.presentActiveWorkout()
         } else {
             startSheetPresentation = HomeStartSheetPresentation()
         }
@@ -246,7 +245,19 @@ struct HomeView: View {
         guard presentsWorkoutAfterStart else { return }
         presentsWorkoutAfterStart = false
         navigationState.selectedTab = .home
-        presentWorkout()
+        navigationState.presentActiveWorkout()
+    }
+}
+
+/// Without this, every redraw of the shell redraws Home, which reads every workout. It compares all
+/// that the shell passes in, so compare any property added to that. The rest is Home's own state,
+/// query and environment, whose changes still redraw it, as do changes inside these three objects.
+/// A workout that ends, or changes account, is no longer the shell's `activeSession`.
+extension HomeView: @MainActor Equatable {
+    static func == (lhs: HomeView, rhs: HomeView) -> Bool {
+        lhs.navigationState === rhs.navigationState
+            && lhs.activeWorkoutEngine === rhs.activeWorkoutEngine
+            && lhs.activeSession === rhs.activeSession
     }
 }
 
