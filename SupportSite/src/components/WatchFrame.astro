@@ -1,13 +1,16 @@
+---
+import { Image } from "astro:assets";
+import watch from "../assets/baros-watch.png";
+---
+
 <div class="watch">
   <span class="band" aria-hidden="true"></span>
   <span class="crown" aria-hidden="true"></span>
   <span class="button" aria-hidden="true"></span>
   <div class="case">
     <div class="glass">
-      <img
-        src="/assets/baros-watch.png"
-        width="416"
-        height="496"
+      <Image
+        src={watch}
         loading="lazy"
         alt="Baros on Apple Watch showing a rest countdown around a heart rate of 132 beats per minute, with elapsed workout time above"
       />
@@ -122,9 +125,7 @@
   }
 
   .glass img {
-    display: block;
     width: 77cqw;
-    height: auto;
     border-radius: 14.5cqw;
   }
 

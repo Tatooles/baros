@@ -9,10 +9,6 @@
   --color-accent: #1c66c7;
   --color-accent-foreground: #1c66c7;
   --color-focus: #1c66c7;
-  --color-focus-on-dark: #1c66c7;
-  --color-brand-silver: #f3ebe7;
-  --color-dark-muted: #b7bbc1;
-  --color-dark: #09121d;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI",
     system-ui, sans-serif;
 }
@@ -24,18 +20,9 @@
   }
 
   body {
-    margin: 0;
-    font-family: var(--font-sans);
-    font-size: 1rem;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-  }
-
-  img {
-    display: block;
-    max-width: 100%;
-    height: auto;
   }
 
   a {
@@ -63,9 +50,6 @@
     --color-accent: #1768e5;
     --color-accent-foreground: #f7f7f5;
     --color-focus: #1768e5;
-    --color-focus-on-dark: #1768e5;
-    --color-brand-silver: #f7f7f5;
-    --color-dark: #050608;
   }
 
   .document-content a {

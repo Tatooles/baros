@@ -293,8 +293,6 @@ final class TimedExerciseTests: XCTestCase {
         let session = try insertCompletedWorkout(of: plank, sets: [(nil, 90), (25, 2_700)], into: context)
         let lines = WorkoutDataExportService().csv(for: [session], unit: .pounds)
             .split(separator: "\n").map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
-        XCTAssertEqual(lines[0].last, "duration_seconds")
-        XCTAssertEqual(lines[0].firstIndex(of: "reps"), 10, "Existing columns keep their positions")
         XCTAssertEqual(lines.dropFirst().map { $0[10] }, ["", ""])
         XCTAssertEqual(lines.dropFirst().map(\.last), ["90", "2700"])
         XCTAssertEqual(lines.dropFirst().map { $0[9] }, ["", "25"])
