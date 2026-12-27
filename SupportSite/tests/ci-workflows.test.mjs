@@ -243,7 +243,10 @@ test("app classification is always reported and preserves its decision polarity"
 
   assert.equal(workflow.on.pull_request, null);
   assert.deepEqual(workflow.on.push.branches, ["main"]);
-  assert.equal(appChanges.outputs.changed, "${{ steps.detect.outputs.changed }}");
+  assert.equal(
+    appChanges.outputs.changed,
+    "${{ steps.tested.outputs.already == 'true' && 'false' || steps.detect.outputs.changed }}",
+  );
   const { uses: checkoutUses, ...checkoutRest } = checkout;
   assertPinnedAction(checkoutUses, "actions/checkout");
   assert.deepEqual(checkoutRest, {
@@ -259,6 +262,90 @@ test("app classification is always reported and preserves its decision polarity"
     classifier.run,
     /; then\n\s+echo "changed=false" >> "\$\{GITHUB_OUTPUT\}"\n\s*else\n\s+echo "changed=true" >> "\$\{GITHUB_OUTPUT\}"\n\s*fi\n?$/,
   );
+});
+
+test("a push to main skips the app jobs only when its pull request passed on the same files", async () => {
+  const workflow = await readWorkflow("app-ci.yml");
+  const step = workflow.jobs["app-changes"].steps.find(({ id }) => id === "tested");
+  const required = ["baros-core-tests", "ios-unit-tests", "ios-ui-smoke"];
+  const directory = await mkdtemp(join(tmpdir(), "tested-tree-"));
+  const git = (...args) => {
+    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+
+  assert.equal(step.if, "github.event_name == 'push' && steps.detect.outputs.changed == 'true'");
+
+  try {
+    git("init", "--quiet");
+    git("remote", "add", "origin", directory);
+    const commit = async (contents) => {
+      await writeFile(join(directory, "file"), contents);
+      git("add", "file");
+      git("commit", "--quiet", "--allow-empty", "-m", contents);
+      return git("rev-parse", "HEAD");
+    };
+    const pullSha = await commit("tested");
+    git("update-ref", "refs/pull/7/head", pullSha);
+    const sameFiles = await commit("tested");
+    const otherFiles = await commit("something else landed first");
+
+    // The fake gh runs the step's own --jq filters over canned JSON, so the filters are tested too.
+    const bin = await mkdtemp(join(tmpdir(), "tested-tree-bin-"));
+    await writeFile(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        '[[ "$FAKE_GH_EXIT" == 0 ]] || exit "$FAKE_GH_EXIT"',
+        '[[ "$2" == */pulls ]] && json="$FAKE_PULLS" || json="$FAKE_CHECKS"',
+        `printf '%s' "$json" | jq -r "$4"`,
+        "",
+      ].join("\n"),
+    );
+    await chmod(join(bin, "gh"), 0o755);
+
+    const run = async ({ sha = sameFiles, mergeSha = sha, passing = required, app = "github-actions", ghExit = 0 }) => {
+      const output = join(bin, "output");
+      await writeFile(output, "");
+      const result = spawnSync("bash", ["-e", "-c", step.run], {
+        cwd: directory,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          GH_REPO: "owner/repo",
+          HEAD_SHA: sha,
+          FAKE_GH_EXIT: String(ghExit),
+          FAKE_PULLS: JSON.stringify([{ number: 7, merge_commit_sha: mergeSha, head: { sha: pullSha } }]),
+          FAKE_CHECKS: JSON.stringify({
+            check_runs: required.map((name) => ({
+              name,
+              app: { slug: app },
+              conclusion: passing.includes(name) ? "success" : "skipped",
+            })),
+          }),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(bin, "summary"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFile(output, "utf8");
+    };
+
+    assert.equal(await run({}), "already=true\n");
+    assert.equal(await run({ sha: otherFiles }), "", "main has files the pull request didn't test");
+    assert.equal(await run({ passing: required.slice(1) }), "", "a required check didn't pass");
+    assert.equal(await run({ app: "someone-else" }), "", "only GitHub Actions checks count");
+    assert.equal(await run({ mergeSha: "abc" }), "", "a direct push has no merged pull request");
+    assert.equal(await run({ ghExit: 1 }), "", "an API failure runs the tests");
+    await rm(bin, { recursive: true, force: true });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("push triggers and pull-request classification cover the same app paths", async () => {
@@ -307,17 +394,20 @@ test("the lightweight classifier always runs the workflow contract tests", async
   });
 });
 
-test("Support Site CI watches the complete release surface on pull requests and pushes", async () => {
+// Required checks must report on every PR, so the pull_request trigger has no path filter.
+test("Support Site CI runs on every pull request and on pushes to its release surface", async () => {
   const workflow = await readWorkflow("support-site-ci.yml");
 
-  assert.deepEqual(workflow.on.pull_request.paths, supportSitePaths);
+  assert.ok("pull_request" in workflow.on);
+  assert.equal(workflow.on.pull_request?.paths, undefined);
   assert.deepEqual(workflow.on.push.paths, supportSitePaths);
 });
 
-test("Convex CI watches the complete backend surface on pull requests and pushes", async () => {
+test("Convex CI runs on every pull request and on pushes to its backend surface", async () => {
   const workflow = await readWorkflow("convex-ci.yml");
 
-  assert.deepEqual(workflow.on.pull_request.paths, convexPaths);
+  assert.ok("pull_request" in workflow.on);
+  assert.equal(workflow.on.pull_request?.paths, undefined);
   assert.deepEqual(workflow.on.push.paths, convexPaths);
 });
 
@@ -433,7 +523,7 @@ test("the nightly gate runs on ubuntu before the macOS job and fails open", asyn
   const suite = workflow.jobs["ios-ui-full"];
 
   assert.equal(gate["runs-on"], "ubuntu-latest");
-  assert.deepEqual(gate.permissions, { checks: "read" });
+  assert.deepEqual(gate.permissions, { actions: "read", checks: "read", contents: "read" });
   assert.equal(gate.outputs.run, "${{ steps.decide.outputs.run }}");
   assert.equal(gate.env.EVENT_NAME, "${{ github.event_name }}");
   assert.equal(gate.env.HEAD_SHA, "${{ github.sha }}");
@@ -546,6 +636,98 @@ test("a scheduled run skips only when an ios-ui-full job already ran the suite o
     ghExitCode: 1,
   });
   assert.equal(apiFailure.output, "run=true\n");
+});
+
+test("a scheduled run skips commits that leave the app unchanged since the suite last passed", async () => {
+  const workflow = await readWorkflow("ios-ui-nightly.yml");
+  const script = workflow.jobs["main-changes"].steps.find((step) => step.id === "decide").run;
+
+  // Every app path the PR checks watch, apart from files the UI suite doesn't build or read.
+  const gatePaths = script.match(/app_paths=\(([\s\S]*?)\)/)[1].trim().split(/\s+/);
+  const notInSuite = ["LiftingLog.xcodeproj", "convex/auth.config.ts", "convex/syncSim/merge-vectors.json"];
+  assert.deepEqual(
+    [...gatePaths].sort(),
+    appPaths
+      .map((path) => path.replace("/**", "").replace("app-ci.yml", "ios-ui-nightly.yml"))
+      .filter((path) => !notInSuite.includes(path))
+      .sort(),
+  );
+
+  const directory = await mkdtemp(join(tmpdir(), "nightly-unchanged-"));
+  const bin = await mkdtemp(join(tmpdir(), "nightly-unchanged-bin-"));
+  const git = (...args) => {
+    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  try {
+    git("init", "--quiet");
+    const commit = async (file) => {
+      await writeFile(join(directory, file), String(Math.random()));
+      git("add", file);
+      git("commit", "--quiet", "-m", file);
+      return git("rev-parse", "HEAD");
+    };
+    const older = await commit("Config");
+    const tested = await commit("Config");
+    const docsOnly = await commit("README.md");
+    const appChange = await commit("Config");
+
+    await writeFile(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'case "$2" in',
+        '  */workflows/*) key=runs ;;',
+        '  *) key="${2#repos/owner/repo/commits/}"; key="${key%%/*}" ;;',
+        "esac",
+        `jq --arg key "$key" '.[$key] // {check_runs: []}' <<< "$FAKE_GH" | jq -r "$4"`,
+        "",
+      ].join("\n"),
+    );
+    await chmod(join(bin, "gh"), 0o755);
+
+    const gate = async (headSha, results) => {
+      const output = join(bin, "output");
+      await writeFile(output, "");
+      const fake = { runs: { workflow_runs: results.map(([sha]) => ({ head_sha: sha })) } };
+      for (const [sha, ...conclusions] of results) {
+        fake[sha] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
+      }
+      const result = spawnSync("bash", ["-e", "-c", script], {
+        cwd: directory,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          EVENT_NAME: "schedule",
+          RUN_ATTEMPT: "1",
+          HEAD_SHA: headSha,
+          GH_REPO: "owner/repo",
+          FAKE_GH: JSON.stringify(fake),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(bin, "summary"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFile(output, "utf8");
+    };
+
+    assert.equal(await gate(docsOnly, [[tested, "success"]]), "run=false\n");
+    assert.equal(await gate(docsOnly, [[docsOnly, "skipped"], [tested, "success"]]), "run=false\n");
+    assert.equal(await gate(appChange, [[tested, "success"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, [[tested, "failure"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, [[tested, "success", "failure"]]), "run=true\n");
+    // A newer failure must not be hidden by an older pass.
+    assert.equal(await gate(docsOnly, [[tested, "failure"], [older, "success"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, []), "run=true\n");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
 });
 
 test("the Convex backup never publishes the export and only follows production", async () => {

@@ -455,6 +455,18 @@ async function accountDeletionMarkerForOwner(
   return markers[0] ?? null;
 }
 
+/** Whether a Connected Assistant must be refused because the account is being deleted. */
+export async function accountDeletionBlocksOwner(
+  ctx: QueryCtx,
+  ownerTokenIdentifier: string,
+): Promise<boolean> {
+  const marker = await accountDeletionMarkerForOwner(ctx, ownerTokenIdentifier);
+  // An expired "started" marker is an abandoned deletion, as below.
+  return (
+    marker !== null && !(marker.phaseRaw === "started" && accountDeletionMarkerExpired(marker))
+  );
+}
+
 async function assertAccountDeletionNotStarted(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
