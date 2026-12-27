@@ -2560,9 +2560,9 @@ private extension SyncFetchChangesResponse {
         let sessions = cut(workoutSessions, \.serverUpdatedAt, after: cursors.workoutSessions, end: self.cursors.workoutSessions, serverHasMore: hasMore.workoutSessions)
         let loggedExercises = cut(loggedExercises, \.serverUpdatedAt, after: cursors.loggedExercises, end: self.cursors.loggedExercises, serverHasMore: hasMore.loggedExercises)
         let sets = cut(loggedSets, \.serverUpdatedAt, after: cursors.loggedSets, end: self.cursors.loggedSets, serverHasMore: hasMore.loggedSets)
-        let templates = workoutTemplates.map {
-            cut($0, \.serverUpdatedAt, after: cursors.workoutTemplates ?? 0, end: self.cursors.workoutTemplates ?? 0, serverHasMore: hasMore.workoutTemplates == true)
-        }
+        let templates = cut(workoutTemplates ?? [], \.serverUpdatedAt, after: cursors.workoutTemplates ?? 0, end: self.cursors.workoutTemplates ?? 0, serverHasMore: hasMore.workoutTemplates == true)
+        // A server without templates sends neither, and the page mustn't make them up.
+        let sendsTemplates = workoutTemplates != nil || self.cursors.workoutTemplates != nil
         guard !ranOut else { return nil }
         return SyncFetchChangesResponse(
             userSettings: settings.records,
@@ -2570,14 +2570,14 @@ private extension SyncFetchChangesResponse {
             workoutSessions: sessions.records,
             loggedExercises: loggedExercises.records,
             loggedSets: sets.records,
-            workoutTemplates: templates?.records,
+            workoutTemplates: workoutTemplates == nil ? nil : templates.records,
             cursors: SyncChangeCursors(
                 userSettings: settings.cursor,
                 exercises: exercises.cursor,
                 workoutSessions: sessions.cursor,
                 loggedExercises: loggedExercises.cursor,
                 loggedSets: sets.cursor,
-                workoutTemplates: templates?.cursor
+                workoutTemplates: sendsTemplates ? templates.cursor : nil
             ),
             hasMore: SyncHasMore(
                 userSettings: settings.hasMore,
@@ -2585,7 +2585,7 @@ private extension SyncFetchChangesResponse {
                 workoutSessions: sessions.hasMore,
                 loggedExercises: loggedExercises.hasMore,
                 loggedSets: sets.hasMore,
-                workoutTemplates: hasMore.workoutTemplates == nil ? nil : templates?.hasMore
+                workoutTemplates: hasMore.workoutTemplates == nil ? nil : templates.hasMore
             )
         )
     }
