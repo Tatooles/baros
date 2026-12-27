@@ -1078,8 +1078,7 @@ final class BarosUITests: XCTestCase {
 
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         XCTAssertTrue(choice.waitToDisappear(timeout: 3))
-        let cleared = expectation(for: NSPredicate(format: "value == ''"), evaluatedWith: ring)
-        wait(for: [cleared], timeout: 3)
+        XCTAssertTrue(waitUntil(timeout: readyTimeout) { ring.value as? String == "" })
     }
 
     @MainActor
@@ -1096,7 +1095,7 @@ final class BarosUITests: XCTestCase {
             center.press(forDuration: 0.05, thenDragTo: outerSpoke)
         }
         XCTAssertTrue(previewing.evaluate(with: ring))
-        wait(for: [expectation(for: NSPredicate(format: "value == ''"), evaluatedWith: ring)], timeout: 5)
+        XCTAssertTrue(waitUntil(timeout: readyTimeout) { ring.value as? String == "" })
 
         ring.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         Thread.sleep(forTimeInterval: 1)
