@@ -83,9 +83,15 @@ workflow_contracts() {
     node --test SupportSite/tests/ci-workflows.test.mjs
 }
 
+# Only the compile takes a build slot. The tests run on about one core.
+core_tests() {
+  scripts/build-slot.py swift build --build-tests --package-path BarosCore &&
+    swift test --skip-build --package-path BarosCore
+}
+
 # arm64 only: ConvexMobile ships no x86_64 simulator slice (#384).
 app_build() {
-  xcodebuild build-for-testing \
+  scripts/build-slot.py xcodebuild build-for-testing \
     -project Baros.xcodeproj \
     -scheme Baros \
     -destination 'generic/platform=iOS Simulator' \
@@ -109,7 +115,7 @@ fi
 
 # CI runs the BarosCore tests for any app change, not only BarosCore/ ones.
 if touches "$app_paths"; then
-  run "BarosCore tests" swift test --package-path BarosCore
+  run "BarosCore tests" core_tests
   if [[ "$skip_build" == true ]]; then
     echo
     echo "==> App and test build skipped (--skip-build)"

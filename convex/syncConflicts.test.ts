@@ -233,6 +233,55 @@ describe("#97 delete versus edit", () => {
     }
   });
 
+  // Current builds send only the workout's delete, so nothing else deletes these.
+  test("one workout delete also deletes sets changed after it and leaves other workouts alone", async () => {
+    const client = convexTest(schema, modules).withIdentity(owner);
+    await seedWorkout(client);
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 600, { clientId: "logged-exercise-2", orderIndex: 1 }),
+    });
+    await client.mutation(api.sync.upsertLoggedSet, {
+      record: set(now - 600, { clientId: "logged-set-2", loggedExerciseClientId: "logged-exercise-2" }),
+    });
+    // Another device changes one set and removes another after the delete, but syncs first.
+    await client.mutation(api.sync.upsertLoggedSet, { record: set(now - 60, { weight: 155 }) });
+    await client.mutation(api.sync.upsertLoggedSet, { record: set(now - 600, { clientId: "logged-set-3" }) });
+    await client.mutation(api.sync.tombstone, { entityKind: "loggedSets", clientId: "logged-set-3", deletedAt: now - 60 });
+    const kept = { session: "session-2", exercise: "logged-exercise-3", set: "logged-set-4" };
+    await client.mutation(api.sync.upsertWorkoutSession, { record: session(now - 600, { clientId: kept.session }) });
+    await client.mutation(api.sync.upsertLoggedExercise, {
+      record: loggedExercise(now - 600, { clientId: kept.exercise, sessionClientId: kept.session }),
+    });
+    await client.mutation(api.sync.upsertLoggedSet, {
+      record: set(now - 600, { clientId: kept.set, loggedExerciseClientId: kept.exercise }),
+    });
+
+    await client.mutation(api.sync.tombstone, {
+      entityKind: "workoutSessions",
+      clientId: "session-1",
+      deletedAt: now - 300,
+    });
+
+    const changes = await client.mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors });
+    const deletedAt = (rows: { clientId: string; deletedAt: number | null }[]) =>
+      Object.fromEntries(rows.map((row) => [row.clientId, row.deletedAt]));
+    expect(deletedAt(changes.workoutSessions)).toEqual({ "session-1": now - 300, [kept.session]: null });
+    expect(deletedAt(changes.loggedExercises)).toEqual({
+      "logged-exercise-1": now - 300,
+      "logged-exercise-2": now - 300,
+      [kept.exercise]: null,
+    });
+    expect(deletedAt(changes.loggedSets)).toEqual({
+      "logged-set-1": now - 300,
+      "logged-set-2": now - 300,
+      "logged-set-3": now - 60,
+      [kept.set]: null,
+    });
+    // Above the other device's version, so installed builds take the delete too.
+    const changed = changes.loggedSets.find((row) => row.clientId === "logged-set-1")!;
+    expect(changed.updatedAt).toBeGreaterThan(now - 60);
+  });
+
   test("a delete the server receives before the record still wins when the record arrives", async () => {
     const client = convexTest(schema, modules).withIdentity(owner);
     // After a partial account wipe, one device deletes a workout the server
