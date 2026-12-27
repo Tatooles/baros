@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import {
   deleteAccountDataForOwner,
   deleteAccountDataWithBatches,
@@ -291,9 +292,8 @@ describe("account data deletion", () => {
   async function seedFullSyncGraphForOwner(
     t: ReturnType<typeof testDb>,
     identity: typeof userA,
-    suffix: string,
+    clientSuffix: string,
   ) {
-    const clientSuffix = suffix.toLowerCase();
     await t.withIdentity(identity).mutation(api.sync.upsertUserSettings, {
       record: userSettingsRecord({ clientId: `settings-${clientSuffix}` }),
     });
@@ -352,11 +352,7 @@ describe("account data deletion", () => {
     identity: typeof userA,
     cancellationToken: string,
     createdAt = Date.now(),
-    phaseRaw:
-      | "started"
-      | "deleting"
-      | "deletionIncomplete"
-      | "cloudDataDeleted" = "started",
+    phaseRaw: Doc<"accountDeletionMarkers">["phaseRaw"] = "started",
   ) {
     await t.run(async (ctx) => {
       await ctx.db.insert("accountDeletionMarkers", {
@@ -475,8 +471,8 @@ describe("account data deletion", () => {
 
   test("deleteAccountData deletes only the authenticated owner rows", async () => {
     const t = testDb();
-    await seedFullSyncGraphForOwner(t, userA, "A");
-    await seedFullSyncGraphForOwner(t, userB, "B");
+    await seedFullSyncGraphForOwner(t, userA, "a");
+    await seedFullSyncGraphForOwner(t, userB, "b");
 
     await expect(
       t.withIdentity(userA).action(api.sync.deleteAccountData, {
@@ -525,7 +521,7 @@ describe("account data deletion", () => {
 
   test("deleteAccountData is idempotent", async () => {
     const t = testDb();
-    await seedFullSyncGraphForOwner(t, userA, "A");
+    await seedFullSyncGraphForOwner(t, userA, "a");
 
     await t.withIdentity(userA).action(api.sync.deleteAccountData, {
       cancellationToken: "device-a",
@@ -693,7 +689,7 @@ describe("account data deletion", () => {
 
   test("deleteAccountData resumes an owner marker created with a lost token", async () => {
     const t = testDb();
-    await seedFullSyncGraphForOwner(t, userA, "A");
+    await seedFullSyncGraphForOwner(t, userA, "a");
     await seedAccountDeletionMarker(t, userA, "lost-device-token", 1_000);
 
     await expect(
@@ -734,7 +730,7 @@ describe("account data deletion", () => {
 
   test("deleteAccountDataBatch marks the marker once destructive deletion begins", async () => {
     const t = testDb();
-    await seedFullSyncGraphForOwner(t, userA, "A");
+    await seedFullSyncGraphForOwner(t, userA, "a");
     await seedAccountDeletionMarker(t, userA, "device-a");
 
     await expect(
@@ -755,7 +751,7 @@ describe("account data deletion", () => {
 
   test("deleteAccountDataBatch is a no-op when no marker exists", async () => {
     const t = testDb();
-    await seedFullSyncGraphForOwner(t, userA, "A");
+    await seedFullSyncGraphForOwner(t, userA, "a");
 
     await expect(
       t.mutation(internal.sync.deleteAccountDataBatch, {
@@ -864,7 +860,7 @@ describe("account data deletion", () => {
 
   test("clearExpiredAccountDeletionMarkers removes only stale pre-wipe markers", async () => {
     const t = testDb();
-    await seedFullSyncGraphForOwner(t, userA, "A");
+    await seedFullSyncGraphForOwner(t, userA, "a");
     await seedAccountDeletionMarker(t, userA, "stale-token", 1_000);
     await seedAccountDeletionMarker(
       t,
@@ -1026,7 +1022,7 @@ describe("account data deletion", () => {
     vi.useFakeTimers();
     try {
       const t = testDb();
-      await seedFullSyncGraphForOwner(t, userA, "A");
+      await seedFullSyncGraphForOwner(t, userA, "a");
       await seedAccountDeletionMarker(t, userA, "partial-token", 1_000, "deleting");
 
       await expect(
@@ -1063,7 +1059,7 @@ describe("account data deletion", () => {
     try {
       vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
       const t = testDb();
-      await seedFullSyncGraphForOwner(t, userA, "A");
+      await seedFullSyncGraphForOwner(t, userA, "a");
       await seedAccountDeletionMarker(t, userA, "old-partial-token", 1_000, "deleting");
 
       await expect(
@@ -1165,7 +1161,7 @@ describe("account data deletion", () => {
     vi.useFakeTimers();
     try {
       const t = testDb();
-      await seedFullSyncGraphForOwner(t, userA, "A");
+      await seedFullSyncGraphForOwner(t, userA, "a");
       await seedLegacyAccountDeletionMarker(t, userA, "legacy-with-data", 1_000);
       await seedLegacyAccountDeletionMarker(t, userB, "legacy-without-data", 1_000);
 
@@ -1213,7 +1209,7 @@ describe("account data deletion", () => {
         });
       }
     });
-    await seedFullSyncGraphForOwner(t, userA, "A");
+    await seedFullSyncGraphForOwner(t, userA, "a");
     await seedAccountDeletionMarker(t, userA, "stale-started-token", 2_000);
 
     await expect(

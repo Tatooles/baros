@@ -47,7 +47,7 @@ function noteOriginal(fleet: Fleet, records: LocalRecord[]): void {
 export async function seedResurrectedWorkout(
   fleet: Fleet,
   roles: { deleter: SimDevice; reviver: SimDevice; observers: SimDevice[] },
-): Promise<{ sessionId: string }> {
+): Promise<void> {
   const t0 = fleet.time - 3 * day;
   const t1 = t0 + day;
   const t2 = t1 + 3600;
@@ -85,7 +85,6 @@ export async function seedResurrectedWorkout(
   fleet.log.noteWrite("loggedSets:dmg-set1", "set1-edited");
   fleet.log.deleted.add("workoutSessions:dmg-ws1");
   fleet.log.trace.push("seeded resurrected workout dmg-ws1");
-  return { sessionId: session.id };
 }
 
 // #98 on an older server. A device a month fast created an exercise; another
@@ -94,7 +93,7 @@ export async function seedResurrectedWorkout(
 export async function seedFutureStampedExercise(
   fleet: Fleet,
   roles: { fastDevice: SimDevice; deleter: SimDevice; observers: SimDevice[] },
-): Promise<{ exerciseId: string }> {
+): Promise<void> {
   const t0 = fleet.time - 2 * day;
   const t1 = t0 + day;
   const exercise = record("exercises", "dmg-ex1", { createdAt: t0 + 30 * day, value: "ex-original" });
@@ -108,7 +107,6 @@ export async function seedFutureStampedExercise(
   noteOriginal(fleet, [exercise]);
   fleet.log.deleted.add("exercises:dmg-ex1");
   fleet.log.trace.push("seeded future-stamped exercise dmg-ex1");
-  return { exerciseId: exercise.id };
 }
 
 // #97 on an older server, the cascade gap. A set edit landed between the
