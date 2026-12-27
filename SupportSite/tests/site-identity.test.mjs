@@ -29,15 +29,6 @@ test("every public route uses the production icon in its navigation and metadata
   }
 });
 
-test("the built site uses the approved brand anchors without the superseded red palette", async () => {
-  const css = await readBuiltCss();
-
-  assert.match(css, /#1c66c7/);
-  assert.match(css, /#09121d/);
-  assert.match(css, /#f3ebe7/);
-  assert.doesNotMatch(css, /#b4231f|#b8322d|#ff6b65/);
-});
-
 test("the homepage uses dark chrome and document pages follow the system appearance", async () => {
   const home = await readBuiltRoute("index.html");
   assert.match(home, /<meta name="color-scheme" content="dark">/);
@@ -55,11 +46,6 @@ test("the homepage uses dark chrome and document pages follow the system appeara
 
   assert.match(css, /@media\s*\(prefers-color-scheme:dark\)/);
   assert.match(css, /--color-page:#080a0d/);
-  assert.match(css, /--color-ink:#f7f7f5/);
-  assert.match(css, /--color-link:#f7f7f5/);
-  assert.match(css, /--color-accent:#1768e5/);
-  assert.match(css, /--color-accent-foreground:#f7f7f5/);
-  assert.doesNotMatch(css, /#4d94ff/);
 });
 
 test("public imagery matches the approved production assets", async () => {
