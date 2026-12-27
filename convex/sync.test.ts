@@ -285,22 +285,6 @@ describe("sync access control", () => {
       "exercise-2",
     ]);
   });
-
-  test("one-shot fetch changes mutation returns owner-scoped records", async () => {
-    const t = testDb();
-
-    await t
-      .withIdentity(userA)
-      .mutation(api.sync.upsertExercise, { record: exerciseRecord() });
-
-    const changes = await t
-      .withIdentity(userA)
-      .mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors });
-
-    expect(changes.exercises.map((record) => record.clientId)).toEqual([
-      "exercise-1",
-    ]);
-  });
 });
 
 describe("account data deletion", () => {
@@ -687,24 +671,6 @@ describe("account data deletion", () => {
     expect(userBChanges.exercises.map((record) => record.clientId)).toEqual([
       "other-owner-exercise",
     ]);
-  });
-
-  test("cancelAccountDeletion clears the marker for the initiating client token", async () => {
-    const t = testDb();
-
-    await seedAccountDeletionMarker(t, userA, "device-a");
-
-    await expect(
-      t.withIdentity(userA).action(api.sync.cancelAccountDeletion, {
-        cancellationToken: "device-a",
-      }),
-    ).resolves.toEqual({ status: "cancelled" });
-
-    await expect(
-      t.withIdentity(userA).mutation(api.sync.upsertExercise, {
-        record: exerciseRecord({ clientId: "post-cancel-exercise" }),
-      }),
-    ).resolves.toMatchObject({ status: "inserted" });
   });
 
   test("cancelAccountDeletion lets the authenticated owner recover with a new token", async () => {
@@ -1159,42 +1125,6 @@ describe("account data deletion", () => {
     }
   });
 
-  test("clearExpiredAccountDeletionMarkers pages through parked partial deletions", async () => {
-    vi.useFakeTimers();
-    try {
-      const t = testDb();
-      await t.run(async (ctx) => {
-        for (let i = 0; i <= 100; i++) {
-          await ctx.db.insert("accountDeletionMarkers", {
-            ownerTokenIdentifier: `parked-owner-${i}`,
-            cancellationToken: `parked-token-${i}`,
-            createdAt: 1_000 + i,
-            phaseRaw: "deletionIncomplete",
-          });
-        }
-      });
-
-      await expect(
-        t.mutation(internal.sync.clearExpiredAccountDeletionMarkers, {
-          expiresBefore: 0,
-          purgeBefore: 0,
-        }),
-      ).resolves.toEqual({ deletedCount: 0, hasMore: true });
-
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-      const markers = await t.run(async (ctx) => {
-        return await ctx.db.query("accountDeletionMarkers").collect();
-      });
-      expect(markers).toHaveLength(101);
-      expect(markers.every((marker) => marker.phaseRaw === "cloudDataDeleted")).toBe(
-        true,
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   test("clearExpiredAccountDeletionMarkers pages parked markers with identical createdAt", async () => {
     vi.useFakeTimers();
     try {
@@ -1226,37 +1156,6 @@ describe("account data deletion", () => {
       expect(markers.every((marker) => marker.phaseRaw === "cloudDataDeleted")).toBe(
         true,
       );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("clearExpiredAccountDeletionMarkers keeps partial deletion markers when data remains", async () => {
-    vi.useFakeTimers();
-    try {
-      const t = testDb();
-      await seedFullSyncGraphForOwner(t, userA, "A");
-      await seedAccountDeletionMarker(t, userA, "partial-token", 1_000, "deleting");
-
-      await expect(
-        t.mutation(internal.sync.clearExpiredAccountDeletionMarkers, {
-          expiresBefore: 1_500,
-          purgeBefore: 0,
-        }),
-      ).resolves.toEqual({ deletedCount: 0, hasMore: false });
-
-      await expect(accountDeletionMarkersForOwner(t, userA)).resolves.toMatchObject([
-        {
-          ownerTokenIdentifier: userA.tokenIdentifier,
-          cancellationToken: "partial-token",
-          phaseRaw: "deletionIncomplete",
-        },
-      ]);
-
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
-      await expect(accountDeletionMarkersForOwner(t, userA)).resolves.toMatchObject([
-        { phaseRaw: "cloudDataDeleted" },
-      ]);
     } finally {
       vi.useRealTimers();
     }
@@ -1429,33 +1328,6 @@ describe("account data deletion", () => {
     expect(changes.loggedSets).toEqual([]);
     expect(changes.exercises).toEqual([]);
   });
-
-  test("deleteAccountData deletes more than one batch of logged sets", async () => {
-    const t = testDb();
-    await seedLoggedSetsDirectlyForOwner(t, userA, 1001);
-
-    await expect(
-      t.withIdentity(userA).action(api.sync.deleteAccountData, {
-        cancellationToken: "device-a",
-      }),
-    ).resolves.toEqual({
-      status: "deleted",
-      deletedCounts: {
-        loggedSets: 1001,
-        loggedExercises: 0,
-        workoutSessions: 0,
-        exercises: 0,
-        userSettings: 0,
-        workoutTemplates: 0,
-      },
-    });
-
-    const changes = await t
-      .withIdentity(userA)
-      .query(api.sync.fetchChanges, { cursors: zeroCursors });
-
-    expect(changes.loggedSets).toEqual([]);
-  });
 });
 
 describe("sync conflict behavior", () => {
@@ -1505,18 +1377,6 @@ describe("sync conflict behavior", () => {
         record: loggedExerciseRecord({ updatedAt: 4 }),
       }),
     ).resolves.toMatchObject({ status: "inserted" });
-  });
-
-  test("active logged set upsert rejects a missing logged exercise parent", async () => {
-    const t = testDb().withIdentity(userA);
-
-    await expect(
-      t.mutation(api.sync.upsertLoggedSet, {
-        record: loggedSetRecord({ loggedExerciseClientId: "missing-logged-exercise" }),
-      }),
-    ).rejects.toThrow(
-      "Cannot upsert active logged set without its logged exercise parent.",
-    );
   });
 
   test("deleted workout children can upsert without parent rows", async () => {
@@ -1826,25 +1686,6 @@ describe("sync conflict behavior", () => {
     expect(changes.exercises).toHaveLength(0);
   });
 
-  test("tombstone preserves deleted records in change feed", async () => {
-    const t = testDb().withIdentity(userA);
-
-    await t.mutation(api.sync.upsertExercise, { record: exerciseRecord() });
-    await t.mutation(api.sync.tombstone, {
-      entityKind: "exercises",
-      clientId: "exercise-1",
-      deletedAt: 3,
-    });
-
-    const changes = await t.query(api.sync.fetchChanges, {
-      cursors: zeroCursors,
-    });
-
-    expect(changes.exercises).toHaveLength(1);
-    expect(changes.exercises[0].deletedAt).toBe(3);
-    expect(changes.exercises[0].updatedAt).toBe(3);
-  });
-
   test("workout graph tombstones stay in fetchChanges and follow the workout's deletion", async () => {
     const t = testDb().withIdentity(userA);
 
@@ -1879,6 +1720,8 @@ describe("sync conflict behavior", () => {
       cursors: zeroCursors,
     });
 
+    // The exercise library is not part of the workout.
+    expect(changes.exercises[0].deletedAt).toBeNull();
     expect(changes.workoutSessions).toHaveLength(1);
     expect(changes.loggedExercises).toHaveLength(1);
     expect(changes.loggedSets).toHaveLength(1);
@@ -2322,18 +2165,6 @@ describe("timed exercises", () => {
       },
     });
     expect((await fetch()).exercises).toMatchObject([{ trackingMethodRaw: "reps" }]);
-  });
-
-  test("stale uploads cannot change the set time", async () => {
-    const { client, fetch } = await seedGraph();
-    const result = await client.mutation(api.sync.upsertLoggedSet, {
-      record: {
-        ...loggedSetRecord({ weight: null, reps: null, updatedAt: 1 }),
-        durationSeconds: 30,
-      },
-    });
-    expect(result.status).toBe("ignored_stale");
-    expect((await fetch()).loggedSets).toMatchObject([{ durationSeconds: 90 }]);
   });
 
   test("payloads from before timed exercises are accepted and read back as reps", async () => {

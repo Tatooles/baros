@@ -96,8 +96,43 @@ test("required iOS gates fail closed when app-change classification fails or is 
   const workflow = await readWorkflow("app-ci.yml");
 
   requireFailClosedGate(workflow.jobs["baros-core-tests"]);
-  requireFailClosedGate(workflow.jobs["ios-unit-tests"]);
-  requireFailClosedGate(workflow.jobs["ios-ui-smoke"]);
+  requireFailClosedGate(workflow.jobs["ios-tests"]);
+});
+
+test("ios-unit-tests and ios-ui-smoke pass only when their part of ios-tests passed", async () => {
+  const { jobs } = await readWorkflow("app-ci.yml");
+  const iosTests = jobs["ios-tests"];
+  const stepWithId = (id) => iosTests.steps.find((step) => step.id === id);
+
+  assert.equal(
+    iosTests.steps.filter((step) => /xcodebuild (build-for-testing|build|test)\s/.test(step.run ?? "")).length,
+    1,
+    "the app must be built once for both checks",
+  );
+
+  for (const [name, output, stepId] of [
+    ["ios-unit-tests", "unit-tests", "unit"],
+    ["ios-ui-smoke", "ui-smoke", "smoke-count"],
+  ]) {
+    // Branch protection requires these checks by name.
+    const job = jobs[name];
+    assert.equal(job.name, name);
+    assert.deepEqual(job.needs, ["app-changes", "ios-tests"]);
+    assert.equal(job.if, requiredGateCondition);
+    assert.equal(job["runs-on"], "ubuntu-latest");
+    assert.equal(job.steps.length, 1);
+    assert.equal(job.steps[0].env.RESULT, `\${{ needs.ios-tests.outputs.${output} }}`);
+    assert.equal(iosTests.outputs[output], `\${{ steps.${stepId}.outputs.result }}`);
+    // The result is the step's last command, so anything that fails first leaves it empty.
+    assert.match(stepWithId(stepId).run, /\necho "result=passed" >> "\$\{GITHUB_OUTPUT\}"\n$/);
+
+    for (const [result, status] of [["passed", 0], ["", 1], ["failed", 1]]) {
+      const run = spawnSync("bash", ["-e", "-c", job.steps[0].run], { env: { ...process.env, RESULT: result } });
+      assert.equal(run.status, status, `${name} with result "${result}"`);
+    }
+  }
+
+  assert.equal(stepWithId("smoke").if, "${{ !cancelled() && steps.build.outcome == 'success' }}");
 });
 
 test("BarosCore package tests run once on macOS without a simulator", async () => {
@@ -126,16 +161,17 @@ test("BarosCore package tests run once on macOS without a simulator", async () =
 test("required iOS gates retry failed tests and report retries that passed", async () => {
   const workflow = await readWorkflow("app-ci.yml");
 
-  for (const jobName of ["ios-unit-tests", "ios-ui-smoke"]) {
-    const steps = workflow.jobs[jobName].steps;
-    const testIndex = steps.findIndex((step) => step.run?.includes("xcodebuild test"));
-    const reportIndex = steps.findIndex((step) =>
-      step.run?.includes("ci_scripts/report_retried_tests.py"),
-    );
+  const steps = workflow.jobs["ios-tests"].steps;
+  for (const [stepId, bundle] of [["unit", "BarosTests"], ["smoke", "BarosUISmoke"]]) {
+    const testIndex = steps.findIndex((step) => step.id === stepId);
 
+    assert.match(steps[testIndex].run, /xcodebuild test-without-building/);
     assert.match(steps[testIndex].run, /-retry-tests-on-failure/);
     assert.match(steps[testIndex].run, /-test-iterations 2/);
-    assert.equal(reportIndex, testIndex + 1);
+    assert.equal(
+      steps[testIndex + 1].run,
+      `python3 ci_scripts/report_retried_tests.py "\${RUNNER_TEMP}/${bundle}.xcresult"`,
+    );
   }
 });
 
@@ -145,8 +181,7 @@ test("iOS workflows and check-changed.sh fail on an out-of-date Package.resolved
   const checkChanged = await readFile(new URL("scripts/check-changed.sh", repositoryRoot), "utf8");
 
   for (const [label, job] of [
-    ["app-ci.yml ios-unit-tests", appCI.jobs["ios-unit-tests"]],
-    ["app-ci.yml ios-ui-smoke", appCI.jobs["ios-ui-smoke"]],
+    ["app-ci.yml ios-tests", appCI.jobs["ios-tests"]],
     ["ios-ui-nightly.yml ios-ui-full", nightly.jobs["ios-ui-full"]],
   ]) {
     const resolveStep = job.steps.find((step) => step.name === "Resolve Swift packages");
@@ -163,6 +198,29 @@ test("iOS workflows and check-changed.sh fail on an out-of-date Package.resolved
     /-disableAutomaticPackageResolution/,
     "scripts/check-changed.sh must disable automatic package resolution",
   );
+});
+
+test("pull requests reuse main's compiled code, and main always compiles from scratch", async () => {
+  const { jobs } = await readWorkflow("app-ci.yml");
+  const usesCache = (step, action) => step.uses?.startsWith(`actions/cache/${action}@`);
+  const compilePath = "${{ runner.temp }}/XcodeCompileCache";
+
+  const { steps } = jobs["ios-tests"];
+  const restore = steps.find((step) => usesCache(step, "restore") && step.with.path === compilePath);
+  assert.equal(restore.if, "github.event_name == 'pull_request'", "main must compile from scratch");
+  assert.match(restore.with.key, /-xcode26\.5-\$\{\{ github\.sha \}\}$/, "a new Xcode must start a new cache");
+
+  // Compiled code is reused only when these paths match the ones main saved.
+  const build = steps.find((step) => step.id === "build").run;
+  assert.match(build, /-derivedDataPath "\$\{RUNNER_TEMP\}\/BarosDerivedData"/);
+  assert.match(build, /-clonedSourcePackagesDirPath "\$\{RUNNER_TEMP\}\/SourcePackages"/);
+  assert.match(build, /COMPILATION_CACHE_CAS_PATH="\$\{RUNNER_TEMP\}\/XcodeCompileCache"/);
+
+  const saves = Object.values(jobs).flatMap((job) => job.steps).filter((step) => usesCache(step, "save"));
+  assert.equal(saves.length, 2);
+  for (const step of saves) {
+    assert.match(step.if, /!cancelled\(\) && github\.event_name == 'push'/, `${step.name} must run only on main`);
+  }
 });
 
 test("app classification uses the correct comparison for pull requests and pushes", async () => {
@@ -276,7 +334,7 @@ test("the nightly UI suite runs the full target serially with the smoke job's se
   const nightly = await readWorkflow("ios-ui-nightly.yml");
   const appCI = await readWorkflow("app-ci.yml");
   const job = nightly.jobs["ios-ui-full"];
-  const smoke = appCI.jobs["ios-ui-smoke"];
+  const smoke = appCI.jobs["ios-tests"];
   const stepNamed = (steps, name) => steps.find((step) => step.name === name);
 
   assert.equal(job["runs-on"], "macos-26");
@@ -305,9 +363,8 @@ test("the nightly UI suite runs the full target serially with the smoke job's se
   assert.equal(job.steps[testIndex]["timeout-minutes"], 240);
   assert.ok(job.steps[testIndex]["timeout-minutes"] < job["timeout-minutes"]);
 
-  const smokeRun = smoke.steps.find((step) => step.run?.includes("xcodebuild test")).run;
   for (const flag of ["-retry-tests-on-failure", "-test-iterations 2"]) {
-    assert.ok(smokeRun.includes(flag) && testRun.includes(flag), `both jobs must pass ${flag}`);
+    assert.ok(testRun.includes(flag), `ios-ui-full must pass ${flag}`);
   }
   const bundleStep = job.steps[testIndex + 1];
   assert.equal(bundleStep.id, "bundle");

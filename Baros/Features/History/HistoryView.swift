@@ -104,19 +104,6 @@ private struct HistorySearchContent: View {
                 case .exercises:
                     exerciseContent
                 }
-
-                #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains(
-                    "--uitest-open-unavailable-workout-history"
-                ) {
-                    Button("Open unavailable workout") {
-                        navigationState.openWorkoutHistory(
-                            UUID(uuidString: "00000000-0000-4000-8000-000000012699")!
-                        )
-                    }
-                    .accessibilityIdentifier("UITestOpenUnavailableWorkoutButton")
-                }
-                #endif
             }
             .padding(AppTheme.shellPadding)
             .readableContentWidth()
