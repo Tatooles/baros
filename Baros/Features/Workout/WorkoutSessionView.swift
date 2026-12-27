@@ -814,6 +814,12 @@ struct PreviousSetsCacheSaveChanges {
     let deletedIDs: Set<PersistentIdentifier>
     let invalidatedAllIdentifiers: Bool
 
+    var touchesWorkouts: Bool {
+        invalidatedAllIdentifiers || insertedIDs.union(updatedIDs).union(deletedIDs).contains {
+            $0.entityName == String(describing: WorkoutSession.self)
+        }
+    }
+
     var containsOnlySyncBookkeeping: Bool {
         guard !invalidatedAllIdentifiers else { return false }
         let identifiers = insertedIDs.union(updatedIDs).union(deletedIDs)

@@ -15,11 +15,12 @@ struct AppShellView: View {
     @State private var launchPresentation: LaunchExperiencePresentation?
     @State private var hasMadeLaunchExperienceDecision = false
     @State private var prepareActiveWorkoutForMinimization: (() -> Void)?
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @Query(filter: WorkoutSession.activeRows, sort: \.startedAt, order: .reverse)
+    private var activeSessions: [WorkoutSession]
 
     private var activeSession: WorkoutSession? {
         WorkoutSession.visibleActiveSessions(
-            from: sessions,
+            from: activeSessions,
             ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
         ).first
     }
@@ -140,7 +141,6 @@ struct AppShellView: View {
             )
             .appleHealthIntegration(
                 controller: appleHealthController,
-                sessions: sessions,
                 activeSessionID: activeSession?.id
             )
             .onChange(of: activeSession?.id, initial: true) { _, _ in
@@ -164,7 +164,7 @@ struct AppShellView: View {
         return hasMadeLaunchExperienceDecision && launchPresentation == nil
             && firstRunStore.state.hasCompletedOnboarding
             && !activeWorkoutEngine.isAccountTransitionInProgress
-            && !sessions.contains { $0.status == .active && !$0.isDeleted }
+            && !activeSessions.contains { !$0.isDeleted }
             && !navigationState.isActiveWorkoutPresented
     }
 
