@@ -74,7 +74,7 @@ struct ExerciseHistoryDetailView: View {
             .padding(.horizontal, 4)
 
             SurfaceCard(padding: 0) {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                         ExerciseHistoryPerformanceRow(
                             group: group,
@@ -91,7 +91,6 @@ struct ExerciseHistoryDetailView: View {
                                 workoutSelection = WorkoutHistorySelection(id: group.session.id)
                             }
                         )
-                        .id(group.id)
                     }
                 }
             }

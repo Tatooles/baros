@@ -43,6 +43,32 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
         attachScreenshot(named: "Inline source record glyphs", app: app)
     }
 
+    func testRecordFarDownALongHistoryIsRevealedAndKeepsItsPlaceAfterOpeningTheWorkout() {
+        let app = openRecords(extraArguments: ["--uitest-strength-records-scenario", "long-history"])
+        let heaviest = app.buttons["ExerciseRecord-heaviestRep"]
+        XCTAssertTrue(heaviest.waitToExist(timeout: 5))
+        let source = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "ExercisePerformanceWorkoutButton-", "Heaviest Rep record"
+        )).firstMatch
+
+        heaviest.tap()
+        var position = CGFloat.nan
+        XCTAssertTrue(waitUntil(timeout: 5) {
+            guard source.exists, source.isHittable else { return false }
+            defer { position = source.frame.midY }
+            return source.frame.midY == position
+        })
+        XCTAssertFalse(heaviest.exists && heaviest.isHittable)
+        XCTAssertEqual(position, app.frame.midY, accuracy: 150)
+        attachScreenshot(named: "Revealed record far down a long history", app: app)
+
+        source.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["WorkoutHistoryHeading"].waitToExist(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(waitUntil(timeout: 5) { source.exists && source.isHittable })
+        XCTAssertEqual(source.frame.midY, position, accuracy: 5)
+    }
+
     func testExerciseHistoryDetailPresentsJournalSectionsAndCompleteSetAnnouncements() {
         for appearance in ["dark"] {
             let app = openRecords(extraArguments: ["-Baros.AppAppearance.preference", appearance])

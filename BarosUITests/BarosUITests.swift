@@ -1510,7 +1510,8 @@ final class BarosUITests: XCTestCase {
         let sources = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH %@", "ExercisePerformanceWorkoutButton-"
         ))
-        XCTAssertEqual(sources.count, 3)
+        // Rows exist only near the screen, so collect them while scrolling.
+        var sourceIDs = Set(sources.allElementsBoundByIndex.map(\.identifier))
         attachHistoryScreenshot("exercise-accessibility3", app: app)
         let sourceSet = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "ExerciseHistorySetValue-")
@@ -1521,6 +1522,12 @@ final class BarosUITests: XCTestCase {
         XCTAssertLessThanOrEqual(sourceSet.frame.maxX, app.frame.maxX)
         XCTAssertTrue(sourceSet.label.contains("Heaviest Rep, Estimated 1RM"))
         attachHistoryScreenshot("exercise-accessibility3-table", app: app)
+        sourceIDs.formUnion(sources.allElementsBoundByIndex.map(\.identifier))
+        for _ in 0..<10 where sourceIDs.count < 3 {
+            app.swipeUp()
+            sourceIDs.formUnion(sources.allElementsBoundByIndex.map(\.identifier))
+        }
+        XCTAssertEqual(sourceIDs.count, 3)
     }
 
     @MainActor

@@ -502,6 +502,12 @@ public enum UITestFixtureSeeder {
         case "empty": performances = [(performances[0].0, [(nil, 5)])]
         case "review-layout": performances = [(Date(timeIntervalSince1970: 1_735_819_200), [(185, 5), (9999.99, 1000), (225, 1)])]
         case "accessibility-limits": performances = [(performances[0].0, [(10000, 1000), (9999.99, 1000), (225, 1)])]
+        case "long-history":
+            // The heaviest set is far below the newest workouts, with a few older workouts under it.
+            performances = (0..<150).map { index in
+                let sets: [(Double?, Int)] = index == 140 ? [(315, 1)] : Array(repeating: (185, 5), count: 2 + index % 5)
+                return (performances[0].0.addingTimeInterval(Double(index) * -172_800), sets)
+            }
         default: break
         }
         for (date, values) in performances {
