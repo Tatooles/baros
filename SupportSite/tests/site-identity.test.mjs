@@ -46,6 +46,11 @@ test("the homepage uses dark chrome and document pages follow the system appeara
 
   assert.match(css, /@media\s*\(prefers-color-scheme:dark\)/);
   assert.match(css, /--color-page:#080a0d/);
+  assert.match(css, /--color-ink:#f7f7f5/);
+  assert.match(css, /--color-link:#f7f7f5/);
+  assert.match(css, /--color-accent:#1768e5/);
+  assert.match(css, /--color-accent-foreground:#f7f7f5/);
+  assert.doesNotMatch(css, /#4d94ff/);
 });
 
 test("public imagery matches the approved production assets", async () => {
