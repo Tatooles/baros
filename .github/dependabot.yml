@@ -59,6 +59,14 @@ updates:
       timezone: America/Chicago
     cooldown:
       default-days: 7
+    ignore:
+      # Its new connection errors would count against healthy uploads until the app
+      # handles them (#576).
+      - dependency-name: github.com/get-convex/convex-swift
+        versions: [">= 0.9.0"]
+      # Needs Xcode 27 in CI (#559).
+      - dependency-name: github.com/kean/nuke
+        versions: [">= 14.0.0"]
     groups:
       swift-packages:
         update-types: [minor, patch]
