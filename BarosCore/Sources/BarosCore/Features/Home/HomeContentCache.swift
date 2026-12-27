@@ -15,6 +15,8 @@ public final class HomeContentCache {
     private var key: Key?
     private var sessions: [WorkoutSession] = []
     private var value: Value?
+    /// When the next workout ends. Home leaves a workout out until then.
+    private var expiry: Date?
 
     public init() {}
 
@@ -30,7 +32,8 @@ public final class HomeContentCache {
     ) -> Value {
         let key = Key(ownerTokenIdentifier: ownerTokenIdentifier, savedHistoryChangeCount: savedHistoryChangeCount,
                       day: calendar.startOfDay(for: now))
-        if let value, self.key == key, self.sessions.elementsEqual(sessions, by: { $0 === $1 }) {
+        if let value, self.key == key, expiry.map({ now < $0 }) ?? true,
+           self.sessions.elementsEqual(sessions, by: { $0 === $1 }) {
             return value
         }
         let content = HomeContent(sessions: sessions, ownerTokenIdentifier: ownerTokenIdentifier, now: now)
@@ -38,6 +41,7 @@ public final class HomeContentCache {
         self.key = key
         self.sessions = sessions
         value = newValue
+        expiry = content.completedSessions.map { $0.endedAt ?? $0.startedAt }.filter { $0 > now }.min()
         return newValue
     }
 }

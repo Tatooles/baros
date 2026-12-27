@@ -39,6 +39,26 @@ final class HomeContentCacheTests: XCTestCase {
         XCTAssertEqual(derivations, 1, "A new day must derive again")
     }
 
+    func testAddsAWorkoutOnceItsEndTimePasses() throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let ending = workout("Ending", daysAgo: 0)
+        container.mainContext.insert(ending)
+        let end = try XCTUnwrap(ending.endedAt)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let cache = HomeContentCache()
+        func titles(at now: Date) -> [String] {
+            cache.value(sessions: [ending], ownerTokenIdentifier: nil, savedHistoryChangeCount: 0, now: now, calendar: utc) {
+                RingWorkout.ringWorkouts(from: $0.completedSessions, now: now)
+            }.ringWorkouts.map(\.title)
+        }
+
+        // All on one day, so only the end time can change the answer.
+        XCTAssertEqual(titles(at: now), [])
+        XCTAssertEqual(titles(at: end.addingTimeInterval(-1)), [])
+        XCTAssertEqual(titles(at: end), ["Ending"])
+    }
+
     private func workout(_ title: String, daysAgo: Double) -> WorkoutSession {
         let start = now.addingTimeInterval(-86_400 * daysAgo)
         return WorkoutSession(title: title, startedAt: start, endedAt: start.addingTimeInterval(3600),

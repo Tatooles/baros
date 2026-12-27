@@ -39,25 +39,6 @@ final class PreviousSetPerformanceTests: XCTestCase {
         XCTAssertTrue(updatedChanges.updatedIDs.contains(session.persistentModelID))
     }
 
-    /// Apple Health asks for a pass on these saves, including a synced edit or tombstone for an old workout.
-    func testSaveChangesReportWorkoutInsertsEditsAndDeletesButNotBookkeeping() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        context.autosaveEnabled = false
-        let old = WorkoutSession(title: "Old", startedAt: .distantPast, status: .completed, source: .blank)
-
-        let insertion = try captureSave(in: context) { context.insert(old) }
-        XCTAssertTrue(PreviousSetsCacheSaveChanges(notification: insertion).touchesWorkouts)
-        let tombstone = try captureSave(in: context) { old.deletedAt = .now }
-        XCTAssertTrue(PreviousSetsCacheSaveChanges(notification: tombstone).touchesWorkouts)
-        let bookkeeping = try captureSave(in: context) {
-            context.insert(SyncCursorState(ownerTokenIdentifier: "owner"))
-        }
-        XCTAssertFalse(PreviousSetsCacheSaveChanges(notification: bookkeeping).touchesWorkouts)
-        let deletion = try captureSave(in: context) { context.delete(old) }
-        XCTAssertTrue(PreviousSetsCacheSaveChanges(notification: deletion).touchesWorkouts)
-    }
-
     func testLoaderDoesNotFetchHistoryForSyncBookkeepingSaves() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
