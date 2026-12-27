@@ -892,25 +892,6 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertEqual(resolutionCounter.count, 2)
     }
 
-    func testExerciseDetailRowsLoadOncePerSnapshotAndRefreshAfterASyncPull() async throws {
-        let fixture = try makeSyncedHistoryFixture()
-        let saves = HistorySaveNotificationCapture(context: fixture.context)
-        let state = makeExerciseHistoryViewState(resolutionCounter: ExerciseHistoryResolutionCounter())
-        func setIDs() throws -> [UUID] {
-            let snapshot = try fixture.snapshot(from: state)
-            let summary = try XCTUnwrap(snapshot.resolvedHistory.summaries.first)
-            return snapshot.performances(for: summary, in: fixture.context).groups.flatMap { $0.setEntries.map(\.id) }
-        }
-        XCTAssertEqual(try setIDs(), [fixture.set.id])
-
-        let pulledSetID = UUID()
-        try await fixture.pull(loggedSet: pulledSetID, isCompleted: true)
-        XCTAssertEqual(try setIDs(), [fixture.set.id], "A re-render without a reported save reads nothing")
-
-        XCTAssertGreaterThan(saves.deliver(to: state, in: fixture.context), 0)
-        XCTAssertEqual(try setIDs(), [fixture.set.id, pulledSetID])
-    }
-
     private func makeReconciledHistoryFixture() throws -> (
         container: ModelContainer,
         exercise: Exercise,

@@ -50,7 +50,7 @@ struct HistoryView: View {
                 if let summary = exerciseHistorySnapshot.resolvedHistory.summary(for: exerciseRoute) {
                     ExerciseHistoryDetailView(
                         summary: summary,
-                        performances: exerciseHistorySnapshot.performances(for: summary, in: modelContext)
+                        performances: exerciseHistorySnapshot.performancesCache.performances(for: summary, in: modelContext)
                     )
                 } else {
                     EmptyStateView(
@@ -431,9 +431,8 @@ final class ExerciseHistoryViewSnapshot {
     ) -> ResolvedExerciseHistory
 
     private let resolveHistory: () -> ResolvedExerciseHistory
-    private let sessions: [WorkoutSession]
-    private let ownerTokenIdentifier: String?
-    private var performancesBySummary: [ExerciseHistorySummary: ExerciseHistoryPerformances] = [:]
+    /// Each snapshot has its own, so a change to completed history reloads an open exercise's rows.
+    let performancesCache: ExerciseHistoryPerformancesCache
 
     private(set) lazy var resolvedHistory = resolveHistory()
 
@@ -443,8 +442,10 @@ final class ExerciseHistoryViewSnapshot {
         ownerTokenIdentifier: String?,
         resolveHistory: @escaping ResolveHistory = ExerciseHistorySummary.makeResolvedHistory
     ) {
-        self.sessions = sessions
-        self.ownerTokenIdentifier = ownerTokenIdentifier
+        performancesCache = ExerciseHistoryPerformancesCache(
+            sessions: sessions,
+            ownerTokenIdentifier: ownerTokenIdentifier
+        )
         self.resolveHistory = {
             #if DEBUG
             let startedAt = ProcessInfo.processInfo.systemUptime
@@ -460,31 +461,6 @@ final class ExerciseHistoryViewSnapshot {
                 ownerTokenIdentifier
             )
         }
-    }
-
-    /// Loaded once per snapshot, so a re-render reads nothing. A change to completed history
-    /// replaces the snapshot, and the next render loads the new rows.
-    func performances(
-        for summary: ExerciseHistorySummary,
-        in context: ModelContext
-    ) -> ExerciseHistoryPerformances {
-        if let performances = performancesBySummary[summary] {
-            return performances
-        }
-        let performances = (try? ExerciseHistoryPerformances.fetch(
-            matching: summary,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            in: context
-        )) ?? ExerciseHistoryPerformances(
-            groups: ExerciseHistorySessionGroup.makeGroups(
-                from: sessions,
-                matching: summary,
-                ownerTokenIdentifier: ownerTokenIdentifier
-            ),
-            equipmentRaw: summary.equipmentRaw
-        )
-        performancesBySummary[summary] = performances
-        return performances
     }
 }
 

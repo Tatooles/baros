@@ -128,6 +128,26 @@ final class ExerciseHistoryPerformancesTests: XCTestCase {
         XCTAssertEqual(history.performances.records?.heaviestRep?.weight, 200)
     }
 
+    func testCacheLoadsAnExerciseOnceAndANewCacheSeesLaterWorkouts() throws {
+        let bench = insertExercise("Bench Press")
+        insertWorkout("First", day: 1, [row(bench, weight: 185)])
+        try context.save()
+        let summary = try XCTUnwrap(fetch(ExerciseHistoryRoute(exerciseID: bench.id, name: bench.name))).summary
+        func titles(in cache: ExerciseHistoryPerformancesCache) -> [String] {
+            cache.performances(for: summary, in: context).groups.map(\.title)
+        }
+        let cache = ExerciseHistoryPerformancesCache(sessions: [], ownerTokenIdentifier: owner)
+        XCTAssertEqual(titles(in: cache), ["First"])
+
+        insertWorkout("Second", day: 2, [row(bench, weight: 190)])
+        try context.save()
+        XCTAssertEqual(titles(in: cache), ["First"], "A re-render reads nothing")
+        XCTAssertEqual(
+            titles(in: ExerciseHistoryPerformancesCache(sessions: [], ownerTokenIdentifier: owner)),
+            ["Second", "First"]
+        )
+    }
+
     // MARK: - Comparison with the full walk
 
     private func assertMatchesFullWalk(file: StaticString = #filePath, line: UInt = #line) throws {
