@@ -314,30 +314,32 @@ final class WorkoutLiveActivityTests: XCTestCase {
         XCTAssertFalse(plan.shouldSuppress)
     }
 
-    func testReconciliationPrefersAnActiveActivityOverAPendingDuplicate() {
-        let workoutID = UUID()
-        let pending = WorkoutLiveActivityRecord(
-            activityID: "pending",
-            workoutID: workoutID,
-            state: .pending
-        )
-        let active = WorkoutLiveActivityRecord(
-            activityID: "active",
-            workoutID: workoutID,
-            state: .active
-        )
+    func testReconciliationPrefersAnActiveActivityOverAPendingOrStaleDuplicate() {
+        for duplicateState in [WorkoutLiveActivityRecord.State.pending, .stale] {
+            let workoutID = UUID()
+            let duplicate = WorkoutLiveActivityRecord(
+                activityID: "duplicate",
+                workoutID: workoutID,
+                state: duplicateState
+            )
+            let active = WorkoutLiveActivityRecord(
+                activityID: "active",
+                workoutID: workoutID,
+                state: .active
+            )
 
-        let plan = WorkoutLiveActivityReconciler.plan(
-            activeWorkoutID: workoutID,
-            activities: [pending, active],
-            successfullyRequestedWorkoutID: workoutID,
-            suppressedWorkoutID: nil
-        )
+            let plan = WorkoutLiveActivityReconciler.plan(
+                activeWorkoutID: workoutID,
+                activities: [duplicate, active],
+                successfullyRequestedWorkoutID: workoutID,
+                suppressedWorkoutID: nil
+            )
 
-        XCTAssertEqual(plan.activityIDToKeep, "active")
-        XCTAssertEqual(plan.activityIDsToEnd, ["pending"])
-        XCTAssertFalse(plan.shouldRequest)
-        XCTAssertFalse(plan.shouldSuppress)
+            XCTAssertEqual(plan.activityIDToKeep, "active", "\(duplicateState)")
+            XCTAssertEqual(plan.activityIDsToEnd, ["duplicate"], "\(duplicateState)")
+            XCTAssertFalse(plan.shouldRequest, "\(duplicateState)")
+            XCTAssertFalse(plan.shouldSuppress, "\(duplicateState)")
+        }
     }
 
     func testReconciliationRequestsOnlyForAFreshUnsuppressedWorkout() {
@@ -494,14 +496,6 @@ final class WorkoutLiveActivityTests: XCTestCase {
         XCTAssertTrue(store.hasSuccessfullyRequested(workoutID: visibleWorkoutID))
         XCTAssertTrue(store.isSuppressed(workoutID: dismissedWorkoutID))
         XCTAssertFalse(store.isSuppressed(workoutID: visibleWorkoutID))
-
-        let returningOwnerPlan = WorkoutLiveActivityReconciler.plan(
-            activeWorkoutID: dismissedWorkoutID,
-            activities: [],
-            successfullyRequestedWorkoutID: dismissedWorkoutID,
-            suppressedWorkoutID: dismissedWorkoutID
-        )
-        XCTAssertFalse(returningOwnerPlan.shouldRequest)
     }
 
     func testActivityHistoryPreservesLegacySingleWorkoutIdentifiers() throws {
@@ -567,22 +561,6 @@ final class WorkoutLiveActivityTests: XCTestCase {
         XCTAssertEqual(plan.activityIDsToEnd, [])
         XCTAssertFalse(plan.shouldRequest)
         XCTAssertFalse(plan.shouldSuppress)
-    }
-
-    func testReconciliationPrefersActiveOverStaleDuplicate() {
-        let workoutID = UUID()
-        let plan = WorkoutLiveActivityReconciler.plan(
-            activeWorkoutID: workoutID,
-            activities: [
-                WorkoutLiveActivityRecord(activityID: "stale", workoutID: workoutID, state: .stale),
-                WorkoutLiveActivityRecord(activityID: "active", workoutID: workoutID, state: .active),
-            ],
-            successfullyRequestedWorkoutID: workoutID,
-            suppressedWorkoutID: nil
-        )
-
-        XCTAssertEqual(plan.activityIDToKeep, "active")
-        XCTAssertEqual(plan.activityIDsToEnd, ["stale"])
     }
 
     func testActivityKitTerminalStatesMapToSuppressedLifecycleStates() {
