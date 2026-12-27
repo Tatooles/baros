@@ -132,7 +132,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
 
         let entries = try outbox(context)
         XCTAssertEqual(entries[row.id], .delete)
-        for id in rowSetIDs { XCTAssertEqual(entries[id], .delete) }
+        for id in rowSetIDs { XCTAssertNil(entries[id], "The server deletes the sets of a deleted exercise.") }
         XCTAssertEqual(entries[session.sortedLoggedExercises[1].id], .update)
         XCTAssertNil(entries[session.sortedLoggedExercises[0].id])
     }

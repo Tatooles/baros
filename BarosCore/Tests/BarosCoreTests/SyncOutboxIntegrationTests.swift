@@ -815,16 +815,11 @@ final class SyncOutboxIntegrationTests: XCTestCase {
         )
 
         let entries = try fetchEntries(context)
-        XCTAssertEqual(entries.count, 6)
+        XCTAssertEqual(entries.count, 1, "The server deletes what is under a deleted workout.")
         XCTAssertTrue(session.isDeleted)
         XCTAssertTrue(session.loggedExercises.allSatisfy(\.isDeleted))
         XCTAssertTrue(session.loggedExercises.flatMap(\.sets).allSatisfy(\.isDeleted))
         assertEntry(entries, kind: .workoutSession, id: session.id, operation: .delete)
-        assertEntry(entries, kind: .loggedExercise, id: firstLoggedExercise.id, operation: .delete)
-        assertEntry(entries, kind: .loggedExercise, id: secondLoggedExercise.id, operation: .delete)
-        for set in firstLoggedExercise.sets + secondLoggedExercise.sets {
-            assertEntry(entries, kind: .loggedSet, id: set.id, operation: .delete)
-        }
     }
 
     func testDeletingOwnedWorkoutHistoryWhileSignedOutRejectsWithoutMutating() throws {

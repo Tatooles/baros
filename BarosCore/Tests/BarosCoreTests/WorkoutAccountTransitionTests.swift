@@ -255,6 +255,26 @@ final class WorkoutAccountTransitionTests: XCTestCase {
         XCTAssertNoThrow(try h.engine.startBlankWorkout(context: h.context))
     }
 
+    /// Settings opens the account screen that guards sign-out while this is true.
+    func testHasActiveSessionIgnoresFinishedAndDeletedWorkouts() throws {
+        let context = ModelContext(try SwiftDataTestSupport.makeInMemoryContainer())
+        for status in [WorkoutSessionStatus.completed, .discarded] {
+            context.insert(WorkoutSession(title: "Over", startedAt: .now, status: status, source: .blank))
+        }
+        let active = WorkoutSession(title: "Unfinished", startedAt: .now, status: .active, source: .blank,
+            syncOwnerTokenIdentifier: "issuer|b")
+        active.deletedAt = .now
+        context.insert(active)
+        try context.save()
+        XCTAssertFalse(WorkoutRecovery.hasActiveSession(context: context))
+
+        // An unsaved change counts, whichever account owns the workout.
+        active.deletedAt = nil
+        XCTAssertTrue(WorkoutRecovery.hasActiveSession(context: context))
+        active.status = .completed
+        XCTAssertFalse(WorkoutRecovery.hasActiveSession(context: context))
+    }
+
     func testRecoveryRejectsStaleConfirmationAndDoesNotDeleteHistory() throws {
         let h = try Harness()
         let session = try h.start()

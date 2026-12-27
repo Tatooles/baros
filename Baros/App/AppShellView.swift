@@ -19,7 +19,7 @@ struct AppShellView: View {
     @State private var hasMadeLaunchExperienceDecision = false
     @State private var prepareActiveWorkoutForMinimization: (() -> Void)?
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
-    @Query(sort: \SyncOutboxEntry.updatedAt, order: .reverse) private var outboxEntries: [SyncOutboxEntry]
+    @Query(filter: SyncOutboxEntry.needsAttention) private var failedOutboxEntries: [SyncOutboxEntry]
 
     private var activeSession: WorkoutSession? {
         WorkoutSession.visibleActiveSessions(
@@ -28,8 +28,8 @@ struct AppShellView: View {
         ).first
     }
 
-    private var activeV1OutboxEntries: [SyncOutboxEntry] {
-        outboxEntries.filter { entry in
+    private var failedV1OutboxEntries: [SyncOutboxEntry] {
+        failedOutboxEntries.filter { entry in
             guard entry.isActive else { return false }
             guard entry.entityKind?.isV1Synced == true else { return false }
             if let owner = syncScheduler.currentOwnerTokenIdentifier {
@@ -40,7 +40,7 @@ struct AppShellView: View {
     }
 
     private var syncDisplayState: SyncStatusDisplayState {
-        let activeEntries = activeV1OutboxEntries
+        let failedEntries = failedV1OutboxEntries
         return SyncStatusDisplayState.make(
             ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
             isSyncing: syncScheduler.isSyncing,
@@ -50,9 +50,10 @@ struct AppShellView: View {
             lastSyncedAt: syncScheduler.lastSyncedAt,
             lastFailureMessage: syncScheduler.lastFailure?.message,
             lastFailureReason: syncScheduler.lastFailure?.reason,
-            pendingCount: activeEntries.filter { $0.status == .pending || $0.status == .inFlight }.count,
-            failedCount: activeEntries.filter { $0.status == .failed }.count,
-            blockedEntityKinds: activeEntries.filter { $0.status == .blocked }.compactMap(\.entityKind)
+            // The banner never shows the waiting count; Settings does.
+            pendingCount: 0,
+            failedCount: failedEntries.filter { $0.status == .failed }.count,
+            blockedEntityKinds: failedEntries.filter { $0.status == .blocked }.compactMap(\.entityKind)
         )
     }
 
@@ -61,7 +62,7 @@ struct AppShellView: View {
         if let lastFailure = syncScheduler.lastFailure {
             components.append("scheduler:\(lastFailure.occurredAt.timeIntervalSince1970):\(lastFailure.reason):\(lastFailure.message)")
         }
-        let failedEntries = activeV1OutboxEntries
+        let failedEntries = failedV1OutboxEntries
             .filter { $0.status == .failed || $0.status == .blocked }
             .sorted { lhs, rhs in lhs.id.uuidString < rhs.id.uuidString }
         for entry in failedEntries {

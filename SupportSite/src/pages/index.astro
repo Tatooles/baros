@@ -1,4 +1,6 @@
 ---
+import { Image } from "astro:assets";
+import activeWorkout from "../assets/baros-active-workout.jpg";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import WorkoutDemo from "../components/WorkoutDemo.astro";
 import WatchFrame from "../components/WatchFrame.astro";
@@ -29,11 +31,12 @@ import "../styles/home.css";
           <i class="key" style="--t:32.6%;--h:7%"></i>
           <i class="key r" style="--t:27%;--h:11%"></i>
           <div class="phone">
-            <img
-              src="/assets/baros-active-workout.jpg"
-              width="1206"
-              height="2622"
-              fetchpriority="high"
+            {/* sizes follows --w in home.css */}
+            <Image
+              src={activeWorkout}
+              widths={[603, 804, 1206]}
+              sizes="(max-width: 689px) min(78vw, 420px), clamp(215px, min(31vw, (100svh - 160px) / 1.602), 540px)"
+              priority
               alt="Push Day in Baros with two bench press sets complete, a heart rate of 132 beats per minute, and the rest timer counting down"
             />
             <span class="island"></span>
