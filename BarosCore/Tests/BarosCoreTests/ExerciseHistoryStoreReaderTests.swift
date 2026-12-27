@@ -1,3 +1,4 @@
+import CoreData
 import Foundation
 import SwiftData
 import XCTest
@@ -158,13 +159,7 @@ final class ExerciseHistoryStoreReaderTests: XCTestCase {
         XCTAssertThrowsError(try ExerciseHistoryStoreReader.entries(for: [session], storeURL: storeURL))
         try resetStore()
 
-        do {
-            let older = try ModelContainer(
-                for: Schema([UserSettings.self]), configurations: ModelConfiguration(url: storeURL)
-            )
-            older.mainContext.insert(UserSettings())
-            try older.mainContext.save()
-        }
+        try makeStoreFromAnotherBuild()
         let before = try storeContents()["Baros.store"]
         XCTAssertThrowsError(try ExerciseHistoryStoreReader.entries(for: [session], storeURL: storeURL))
         XCTAssertEqual(try storeContents()["Baros.store"], before, "A store from another build is not migrated")
@@ -268,6 +263,18 @@ final class ExerciseHistoryStoreReaderTests: XCTestCase {
         try context.fetch(FetchDescriptor<WorkoutSession>(sortBy: [
             SortDescriptor(\.startedAt, order: .reverse), SortDescriptor(\.title),
         ]))
+    }
+
+    /// Core Data rather than a `ModelContainer`, which closes its store some time after it's released
+    /// and can still be writing the file when the test reads it.
+    private func makeStoreFromAnotherBuild() throws {
+        let model = try XCTUnwrap(NSManagedObjectModel.makeManagedObjectModel(for: [UserSettings.self]))
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        let store = try coordinator.addPersistentStore(
+            ofType: NSSQLiteStoreType, configurationName: nil, at: storeURL,
+            options: [NSPersistentHistoryTrackingKey: true]
+        )
+        try coordinator.remove(store)
     }
 
     private func resetStore() throws {
