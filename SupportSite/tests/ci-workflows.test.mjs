@@ -200,10 +200,15 @@ test("iOS workflows and check-changed.sh fail on an out-of-date Package.resolved
   );
 });
 
-test("ios-tests turns off unused simulator services before the simulator boots", async () => {
+test("iOS workflows turn off unused simulator services before the simulator boots", async () => {
   const { jobs } = await readWorkflow("app-ci.yml");
   const boot = jobs["ios-tests"].steps.find((step) => step.run?.includes("simctl boot"));
   assert.match(boot.run, /ci_scripts\/slim_simulator\.sh "\$\{udid\}"\n\s*xcrun simctl boot "\$\{udid\}"\n$/);
+
+  // Xcode starts the nightly's simulator, so the services must be off before the test step.
+  const nightly = (await readWorkflow("ios-ui-nightly.yml")).jobs["ios-ui-shard"].steps;
+  const slim = nightly.findIndex((step) => step.run?.includes('ci_scripts/slim_simulator.sh "${udid}"'));
+  assert.ok(slim >= 0 && slim < nightly.findIndex((step) => step.run?.includes("xcodebuild test")));
 
   // The app uses Apple Health and Live Activities, so their services must stay on.
   const profile = JSON.parse(await readFile(new URL("ci_scripts/simulator-services.json", repositoryRoot), "utf8"));
