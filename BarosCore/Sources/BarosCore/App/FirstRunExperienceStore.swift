@@ -22,11 +22,11 @@ public final class FirstRunExperienceStore {
         )
     }
 
-    public func markOnboardingCompleted(currentRelease: AppReleaseDefinition) {
+    public func markOnboardingCompleted(currentVersion: String, whatsNew: WhatsNewRelease = .latest) {
         defaults.set(true, forKey: Key.hasSeenWelcome)
-        markAppVersionProcessed(currentRelease.version)
-        if let currentWhatsNew = currentRelease.whatsNew {
-            defaults.set(currentWhatsNew.version, forKey: Key.lastSeenWhatsNewVersion)
+        markAppVersionProcessed(currentVersion)
+        if whatsNew.version == currentVersion {
+            markWhatsNewSeen(version: whatsNew.version)
         }
     }
 
@@ -57,7 +57,7 @@ public final class FirstRunExperienceStore {
         }
 
         FirstRunExperienceStore(defaults: defaults).markOnboardingCompleted(
-            currentRelease: AppReleaseCatalog.definition(for: AppBuildInfo.current.version)
+            currentVersion: AppBuildInfo.current.version
         )
     }
 }

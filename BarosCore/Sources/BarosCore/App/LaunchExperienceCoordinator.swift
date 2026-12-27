@@ -47,21 +47,22 @@ public enum LaunchExperienceCoordinator {
 
     public static func nextPresentation(
         state: LaunchExperienceState,
-        currentRelease: AppReleaseDefinition
+        currentVersion: String,
+        whatsNew: WhatsNewRelease = .latest
     ) -> LaunchExperiencePresentation? {
         guard state.hasCompletedOnboarding else {
             return .onboarding
         }
 
-        guard state.lastProcessedAppVersion != currentRelease.version else {
+        guard state.lastProcessedAppVersion != currentVersion else {
             return nil
         }
 
-        guard let currentWhatsNew = currentRelease.whatsNew,
-              state.lastSeenWhatsNewVersion != currentWhatsNew.version else {
+        guard whatsNew.version == currentVersion,
+              state.lastSeenWhatsNewVersion != whatsNew.version else {
             return nil
         }
 
-        return .whatsNew(currentWhatsNew)
+        return .whatsNew(whatsNew)
     }
 }

@@ -212,12 +212,6 @@ struct SyncOutboxRecorder {
         entry.status = .inFlight
     }
 
-    func markFailed(_ entry: SyncOutboxEntry, message: String, now: Date) {
-        entry.status = .failed
-        entry.lastErrorMessage = message
-        entry.updatedAt = now
-    }
-
     func markPendingForRetry(_ entry: SyncOutboxEntry, now: Date) {
         entry.status = .pending
         entry.lastErrorMessage = nil

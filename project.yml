@@ -22,7 +22,7 @@ packages:
     from: 0.8.2
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa.git
-    from: 9.35.0
+    from: 9.36.0
 schemes:
   BarosUnitTests:
     build:

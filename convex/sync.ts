@@ -77,14 +77,6 @@ type AccountDataDeletionResult = {
   };
 };
 
-type AccountDeletionTable =
-  | "loggedSets"
-  | "loggedExercises"
-  | "workoutSessions"
-  | "exercises"
-  | "userSettings"
-  | "workoutTemplates";
-
 const accountDeletionTableValidator = v.union(
   v.literal("loggedSets"),
   v.literal("loggedExercises"),
@@ -93,6 +85,7 @@ const accountDeletionTableValidator = v.union(
   v.literal("userSettings"),
   v.literal("workoutTemplates"),
 );
+type AccountDeletionTable = Infer<typeof accountDeletionTableValidator>;
 
 const accountDeletionTableOrder = [
   "loggedSets",
@@ -111,11 +104,6 @@ type AccountDataDeletionTableBatchResult = {
 
 type AccountDeletionMarkerCleanupResult = {
   deletedCount: number;
-  hasMore: boolean;
-};
-
-type ChangePage<TRecord extends { serverUpdatedAt: number }> = {
-  records: TRecord[];
   hasMore: boolean;
 };
 
@@ -186,16 +174,6 @@ function nextCursorFromRecords<TRecord extends { serverUpdatedAt: number }>(
     (cursor, record) => Math.max(cursor, record.serverUpdatedAt),
     currentCursor,
   );
-}
-
-function pageFromOverfetch<TRecord extends { serverUpdatedAt: number }>(
-  records: TRecord[],
-  limit: number,
-): ChangePage<TRecord> {
-  return {
-    records: records.slice(0, limit),
-    hasMore: records.length > limit,
-  };
 }
 
 export async function deleteAccountDataWithBatches(
@@ -310,108 +288,22 @@ function normalizeLoggedExerciseUpdatePayload(
   };
 }
 
-async function latestUserSettingsServerUpdatedAt(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<number> {
-  const latest = await ctx.db
-    .query("userSettings")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-    )
-    .order("desc")
-    .take(1);
-
-  return latest[0]?.serverUpdatedAt ?? 0;
-}
-
-async function latestExerciseServerUpdatedAt(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<number> {
-  const latest = await ctx.db
-    .query("exercises")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-    )
-    .order("desc")
-    .take(1);
-
-  return latest[0]?.serverUpdatedAt ?? 0;
-}
-
-async function latestWorkoutSessionServerUpdatedAt(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<number> {
-  const latest = await ctx.db
-    .query("workoutSessions")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-    )
-    .order("desc")
-    .take(1);
-
-  return latest[0]?.serverUpdatedAt ?? 0;
-}
-
-async function latestLoggedExerciseServerUpdatedAt(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<number> {
-  const latest = await ctx.db
-    .query("loggedExercises")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-    )
-    .order("desc")
-    .take(1);
-
-  return latest[0]?.serverUpdatedAt ?? 0;
-}
-
-async function latestLoggedSetServerUpdatedAt(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<number> {
-  const latest = await ctx.db
-    .query("loggedSets")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-    )
-    .order("desc")
-    .take(1);
-
-  return latest[0]?.serverUpdatedAt ?? 0;
-}
-
-async function latestWorkoutTemplateServerUpdatedAt(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<number> {
-  const latest = await ctx.db
-    .query("workoutTemplates")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-    )
-    .order("desc")
-    .take(1);
-
-  return latest[0]?.serverUpdatedAt ?? 0;
-}
-
 async function nextServerUpdatedAt(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
 ): Promise<number> {
-  const latestValues = await Promise.all([
-    latestUserSettingsServerUpdatedAt(ctx, ownerTokenIdentifier),
-    latestExerciseServerUpdatedAt(ctx, ownerTokenIdentifier),
-    latestWorkoutSessionServerUpdatedAt(ctx, ownerTokenIdentifier),
-    latestLoggedExerciseServerUpdatedAt(ctx, ownerTokenIdentifier),
-    latestLoggedSetServerUpdatedAt(ctx, ownerTokenIdentifier),
-    latestWorkoutTemplateServerUpdatedAt(ctx, ownerTokenIdentifier),
-  ]);
+  const latestValues = await Promise.all(
+    accountDeletionTableOrder.map(async (table) => {
+      const latest = await ctx.db
+        .query(table)
+        .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
+          q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
+        )
+        .order("desc")
+        .first();
+      return latest?.serverUpdatedAt ?? 0;
+    }),
+  );
   const maxExisting = Math.max(0, ...latestValues);
 
   return Math.max(Date.now(), maxExisting + 1);
@@ -1127,225 +1019,23 @@ async function upsertLoggedSetByClientId(
   });
 }
 
-async function fetchUserSettingsChanges(
+async function fetchTableChanges<TTable extends SyncTableName>(
   ctx: SyncReadCtx,
+  table: TTable,
   ownerTokenIdentifier: string,
   cursor: number,
   limit: number,
-): Promise<ChangePage<Doc<"userSettings">>> {
-  const records = await ctx.db
-    .query("userSettings")
+): Promise<{ records: Doc<TTable>[]; hasMore: boolean }> {
+  // Convex can't type an index range on a generic table name, so query the union
+  // of synced tables, which all have this index, and narrow the rows back.
+  const rows = (await ctx.db
+    .query(table as SyncTableName)
     .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q
-        .eq("ownerTokenIdentifier", ownerTokenIdentifier)
-        .gt("serverUpdatedAt", cursor),
+      q.eq("ownerTokenIdentifier", ownerTokenIdentifier).gt("serverUpdatedAt", cursor),
     )
-    .take(limit + 1);
+    .take(limit + 1)) as unknown as Doc<TTable>[];
 
-  return pageFromOverfetch(records, limit);
-}
-
-async function fetchExerciseChanges(
-  ctx: SyncReadCtx,
-  ownerTokenIdentifier: string,
-  cursor: number,
-  limit: number,
-): Promise<ChangePage<Doc<"exercises">>> {
-  const records = await ctx.db
-    .query("exercises")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q
-        .eq("ownerTokenIdentifier", ownerTokenIdentifier)
-        .gt("serverUpdatedAt", cursor),
-    )
-    .take(limit + 1);
-
-  return pageFromOverfetch(records, limit);
-}
-
-async function fetchWorkoutSessionChanges(
-  ctx: SyncReadCtx,
-  ownerTokenIdentifier: string,
-  cursor: number,
-  limit: number,
-): Promise<ChangePage<Doc<"workoutSessions">>> {
-  const records = await ctx.db
-    .query("workoutSessions")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q
-        .eq("ownerTokenIdentifier", ownerTokenIdentifier)
-        .gt("serverUpdatedAt", cursor),
-    )
-    .take(limit + 1);
-
-  return pageFromOverfetch(records, limit);
-}
-
-async function fetchLoggedExerciseChanges(
-  ctx: SyncReadCtx,
-  ownerTokenIdentifier: string,
-  cursor: number,
-  limit: number,
-): Promise<ChangePage<Doc<"loggedExercises">>> {
-  const records = await ctx.db
-    .query("loggedExercises")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q
-        .eq("ownerTokenIdentifier", ownerTokenIdentifier)
-        .gt("serverUpdatedAt", cursor),
-    )
-    .take(limit + 1);
-
-  return pageFromOverfetch(records, limit);
-}
-
-async function fetchLoggedSetChanges(
-  ctx: SyncReadCtx,
-  ownerTokenIdentifier: string,
-  cursor: number,
-  limit: number,
-): Promise<ChangePage<Doc<"loggedSets">>> {
-  const records = await ctx.db
-    .query("loggedSets")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q
-        .eq("ownerTokenIdentifier", ownerTokenIdentifier)
-        .gt("serverUpdatedAt", cursor),
-    )
-    .take(limit + 1);
-
-  return pageFromOverfetch(records, limit);
-}
-
-async function fetchWorkoutTemplateChanges(
-  ctx: SyncReadCtx,
-  ownerTokenIdentifier: string,
-  cursor: number,
-  limit: number,
-): Promise<ChangePage<Doc<"workoutTemplates">>> {
-  const records = await ctx.db
-    .query("workoutTemplates")
-    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-      q
-        .eq("ownerTokenIdentifier", ownerTokenIdentifier)
-        .gt("serverUpdatedAt", cursor),
-    )
-    .take(limit + 1);
-
-  return pageFromOverfetch(records, limit);
-}
-
-async function deleteRowsForOwnerBatch<TRecord extends { _id: string }>(
-  fetchBatch: () => Promise<TRecord[]>,
-  deleteRow: (row: TRecord) => Promise<void>,
-): Promise<{ deletedCount: number; hasMore: boolean }> {
-  const rows = await fetchBatch();
-  const rowsToDelete = rows.slice(0, accountDeletionBatchSize);
-
-  for (const row of rowsToDelete) {
-    await deleteRow(row);
-  }
-
-  return {
-    deletedCount: rowsToDelete.length,
-    hasMore: rows.length > accountDeletionBatchSize,
-  };
-}
-
-async function deleteUserSettingsForOwnerBatch(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<{ deletedCount: number; hasMore: boolean }> {
-  return await deleteRowsForOwnerBatch(
-    () =>
-      ctx.db
-        .query("userSettings")
-        .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-          q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-        )
-        .take(accountDeletionBatchSize + 1),
-    (row) => ctx.db.delete(row._id),
-  );
-}
-
-async function deleteExercisesForOwnerBatch(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<{ deletedCount: number; hasMore: boolean }> {
-  return await deleteRowsForOwnerBatch(
-    () =>
-      ctx.db
-        .query("exercises")
-        .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-          q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-        )
-        .take(accountDeletionBatchSize + 1),
-    (row) => ctx.db.delete(row._id),
-  );
-}
-
-async function deleteWorkoutSessionsForOwnerBatch(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<{ deletedCount: number; hasMore: boolean }> {
-  return await deleteRowsForOwnerBatch(
-    () =>
-      ctx.db
-        .query("workoutSessions")
-        .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-          q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-        )
-        .take(accountDeletionBatchSize + 1),
-    (row) => ctx.db.delete(row._id),
-  );
-}
-
-async function deleteLoggedExercisesForOwnerBatch(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<{ deletedCount: number; hasMore: boolean }> {
-  return await deleteRowsForOwnerBatch(
-    () =>
-      ctx.db
-        .query("loggedExercises")
-        .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-          q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-        )
-        .take(accountDeletionBatchSize + 1),
-    (row) => ctx.db.delete(row._id),
-  );
-}
-
-async function deleteLoggedSetsForOwnerBatch(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<{ deletedCount: number; hasMore: boolean }> {
-  return await deleteRowsForOwnerBatch(
-    () =>
-      ctx.db
-        .query("loggedSets")
-        .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-          q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-        )
-        .take(accountDeletionBatchSize + 1),
-    (row) => ctx.db.delete(row._id),
-  );
-}
-
-async function deleteWorkoutTemplatesForOwnerBatch(
-  ctx: MutationCtx,
-  ownerTokenIdentifier: string,
-): Promise<{ deletedCount: number; hasMore: boolean }> {
-  return await deleteRowsForOwnerBatch(
-    () =>
-      ctx.db
-        .query("workoutTemplates")
-        .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-          q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
-        )
-        .take(accountDeletionBatchSize + 1),
-    (row) => ctx.db.delete(row._id),
-  );
+  return { records: rows.slice(0, limit), hasMore: rows.length > limit };
 }
 
 export const upsertUserSettings = mutation({
@@ -1648,50 +1338,21 @@ export const deleteAccountDataBatch = internalMutation({
       await ctx.db.patch(marker._id, { phaseRaw: "deleting" });
     }
 
-    switch (args.tableName) {
-      case "workoutTemplates": {
-        const result = await deleteWorkoutTemplatesForOwnerBatch(
-          ctx,
-          args.ownerTokenIdentifier,
-        );
-        return { tableName: args.tableName, ...result };
-      }
-      case "loggedSets": {
-        const result = await deleteLoggedSetsForOwnerBatch(
-          ctx,
-          args.ownerTokenIdentifier,
-        );
-        return { tableName: args.tableName, ...result };
-      }
-      case "loggedExercises": {
-        const result = await deleteLoggedExercisesForOwnerBatch(
-          ctx,
-          args.ownerTokenIdentifier,
-        );
-        return { tableName: args.tableName, ...result };
-      }
-      case "workoutSessions": {
-        const result = await deleteWorkoutSessionsForOwnerBatch(
-          ctx,
-          args.ownerTokenIdentifier,
-        );
-        return { tableName: args.tableName, ...result };
-      }
-      case "exercises": {
-        const result = await deleteExercisesForOwnerBatch(
-          ctx,
-          args.ownerTokenIdentifier,
-        );
-        return { tableName: args.tableName, ...result };
-      }
-      case "userSettings": {
-        const result = await deleteUserSettingsForOwnerBatch(
-          ctx,
-          args.ownerTokenIdentifier,
-        );
-        return { tableName: args.tableName, ...result };
-      }
+    const rows = await ctx.db
+      .query(args.tableName)
+      .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
+        q.eq("ownerTokenIdentifier", args.ownerTokenIdentifier),
+      )
+      .take(accountDeletionBatchSize + 1);
+    const batch = rows.slice(0, accountDeletionBatchSize);
+    for (const row of batch) {
+      await ctx.db.delete(row._id);
     }
+    return {
+      tableName: args.tableName,
+      deletedCount: batch.length,
+      hasMore: rows.length > batch.length,
+    };
   },
 });
 
@@ -1766,32 +1427,37 @@ async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
   const ownerTokenIdentifier = await requireOwnerTokenIdentifier(ctx);
   const limit = normalizeFetchLimit(args.limit);
 
-  const userSettingsPage = await fetchUserSettingsChanges(
+  const userSettingsPage = await fetchTableChanges(
     ctx,
+    "userSettings",
     ownerTokenIdentifier,
     args.cursors.userSettings,
     limit,
   );
-  const exercisePage = await fetchExerciseChanges(
+  const exercisePage = await fetchTableChanges(
     ctx,
+    "exercises",
     ownerTokenIdentifier,
     args.cursors.exercises,
     limit,
   );
-  const workoutSessionPage = await fetchWorkoutSessionChanges(
+  const workoutSessionPage = await fetchTableChanges(
     ctx,
+    "workoutSessions",
     ownerTokenIdentifier,
     args.cursors.workoutSessions,
     limit,
   );
-  const loggedExercisePage = await fetchLoggedExerciseChanges(
+  const loggedExercisePage = await fetchTableChanges(
     ctx,
+    "loggedExercises",
     ownerTokenIdentifier,
     args.cursors.loggedExercises,
     limit,
   );
-  const loggedSetPage = await fetchLoggedSetChanges(
+  const loggedSetPage = await fetchTableChanges(
     ctx,
+    "loggedSets",
     ownerTokenIdentifier,
     args.cursors.loggedSets,
     limit,
@@ -1839,8 +1505,9 @@ async function fetchChangesForOwner(ctx: SyncReadCtx, args: FetchChangesArgs) {
   if (templateCursor === undefined) {
     return changes;
   }
-  const workoutTemplatePage = await fetchWorkoutTemplateChanges(
+  const workoutTemplatePage = await fetchTableChanges(
     ctx,
+    "workoutTemplates",
     ownerTokenIdentifier,
     templateCursor,
     limit,

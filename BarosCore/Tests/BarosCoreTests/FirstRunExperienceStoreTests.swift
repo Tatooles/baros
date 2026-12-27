@@ -34,13 +34,11 @@ final class FirstRunExperienceStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testCompletingOnboardingConsumesCurrentReleaseHighlights() throws {
+    func testCompletingOnboardingConsumesCurrentReleaseHighlights() {
         let store = FirstRunExperienceStore(defaults: defaults)
-        let release = try XCTUnwrap(AppReleaseCatalog.whatsNew(for: "1.5"))
+        let release = WhatsNewRelease(version: "1.5", highlights: [])
 
-        store.markOnboardingCompleted(
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: release.version))
-        )
+        store.markOnboardingCompleted(currentVersion: "1.5", whatsNew: release)
 
         XCTAssertEqual(
             store.state,
@@ -50,67 +48,52 @@ final class FirstRunExperienceStoreTests: XCTestCase {
                 lastSeenWhatsNewVersion: "1.5"
             )
         )
-        XCTAssertNil(
-            LaunchExperienceCoordinator.nextPresentation(
-                state: store.state,
-                currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.5"))
+        XCTAssertNil(LaunchExperienceCoordinator.nextPresentation(
+            state: store.state, currentVersion: "1.5", whatsNew: release
+        ))
+    }
+
+    @MainActor
+    func testCompletingOnboardingOnAReleaseWithoutHighlightsMarksNoneSeen() {
+        let store = FirstRunExperienceStore(defaults: defaults)
+
+        store.markOnboardingCompleted(currentVersion: "1.1", whatsNew: WhatsNewRelease(version: "1.0", highlights: []))
+
+        XCTAssertEqual(
+            store.state,
+            LaunchExperienceState(
+                hasCompletedOnboarding: true,
+                lastProcessedAppVersion: "1.1",
+                lastSeenWhatsNewVersion: nil
             )
         )
     }
 
     @MainActor
-    func testExistingUserSeesNewReleaseHighlightsOnce() throws {
+    func testExistingUserSeesNewReleaseHighlightsOnce() {
         let store = FirstRunExperienceStore(defaults: defaults)
-        store.markOnboardingCompleted(
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.4"))
-        )
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.5"))
-        let whatsNew = try XCTUnwrap(release.whatsNew)
+        store.markOnboardingCompleted(currentVersion: "1.4", whatsNew: WhatsNewRelease(version: "1.4", highlights: []))
+        let release = WhatsNewRelease(version: "1.5", highlights: [])
 
         XCTAssertEqual(
             LaunchExperienceCoordinator.nextPresentation(
-                state: store.state,
-                currentRelease: release
+                state: store.state, currentVersion: "1.5", whatsNew: release
             ),
-            .whatsNew(whatsNew)
+            .whatsNew(release)
         )
 
-        store.markWhatsNewSeen(version: whatsNew.version)
+        store.markWhatsNewSeen(version: release.version)
         store.markAppVersionProcessed("1.5")
 
-        XCTAssertNil(
-            LaunchExperienceCoordinator.nextPresentation(
-                state: FirstRunExperienceStore(defaults: defaults).state,
-                currentRelease: release
-            )
-        )
+        XCTAssertNil(LaunchExperienceCoordinator.nextPresentation(
+            state: FirstRunExperienceStore(defaults: defaults).state, currentVersion: "1.5", whatsNew: release
+        ))
     }
 
     @MainActor
-    func testExistingUserHasNoPresentationForReleaseWithoutHighlights() throws {
+    func testResetForUITestingClearsStoredValues() {
         let store = FirstRunExperienceStore(defaults: defaults)
-        store.markOnboardingCompleted(
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.0"))
-        )
-
-        XCTAssertNil(
-            LaunchExperienceCoordinator.nextPresentation(
-                state: store.state,
-                currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.1"))
-            )
-        )
-
-        store.markAppVersionProcessed("1.1")
-
-        XCTAssertEqual(store.state.lastProcessedAppVersion, "1.1")
-    }
-
-    @MainActor
-    func testResetForUITestingClearsStoredValues() throws {
-        let store = FirstRunExperienceStore(defaults: defaults)
-        store.markOnboardingCompleted(
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.0"))
-        )
+        store.markOnboardingCompleted(currentVersion: "1.0", whatsNew: WhatsNewRelease(version: "1.0", highlights: []))
 
         FirstRunExperienceStore.resetForUITestingIfRequested(
             arguments: ["--uitest-reset-first-run-experience"],
@@ -141,7 +124,7 @@ final class FirstRunExperienceStoreTests: XCTestCase {
             LaunchExperienceState(
                 hasCompletedOnboarding: true,
                 lastProcessedAppVersion: AppBuildInfo.current.version,
-                lastSeenWhatsNewVersion: AppReleaseCatalog.whatsNew(for: AppBuildInfo.current.version)?.version
+                lastSeenWhatsNewVersion: nil
             )
         )
     }

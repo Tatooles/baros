@@ -6,14 +6,6 @@ enum BarosBrand {
         light: 0x1C66C7,
         dark: 0x1768E5
     )
-    static let brandBlueBlack = BarosAdaptiveColor.dynamic(
-        light: 0x09121D,
-        dark: 0x080A0D
-    )
-    static let brandForeground = BarosAdaptiveColor.dynamic(
-        light: 0xF3EBE7,
-        dark: 0xF7F7F5
-    )
     static let brandAccentForeground = BarosAdaptiveColor.dynamic(
         light: 0x1C66C7,
         dark: 0x4D94FF

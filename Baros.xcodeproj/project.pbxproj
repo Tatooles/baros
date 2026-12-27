@@ -20,7 +20,6 @@
 		0C332CBD89B528BF2308B4B9 /* ClerkAccountDeleter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A7BF26BF96D523969B77D2 /* ClerkAccountDeleter.swift */; };
 		0E134259CB3FA6B54D18BD27 /* HistoryPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84EA7E27926EFEAA5C6E5D93 /* HistoryPersistenceTests.swift */; };
 		0E16F7BD17CB1EA123F3FCFD /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = E49F56257C19C0BBCE62F977 /* Sentry */; };
-		11E0FACF40A753BF854FE3D7 /* WhatsNewVersion1_6View.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BBAD15D788E1547ACC84C60 /* WhatsNewVersion1_6View.swift */; };
 		133709AB3073D2256EBCC8C3 /* BarosLiveActivityBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0727ACA9304D7A79490879CF /* BarosLiveActivityBundle.swift */; };
 		15918DBC9EBE07ABD6D29670 /* EmptyHistoryPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 454FB40586943F2723492FC8 /* EmptyHistoryPresentationTests.swift */; };
 		1641AD7E3908F4AD86002131 /* UIHangContextObservability.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF0AAACFE6DEE697191BFBA /* UIHangContextObservability.swift */; };
@@ -40,10 +39,8 @@
 		27335FD82315972D6FA080FC /* BodyFigure.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADE43D12EEFC655B28461D90 /* BodyFigure.swift */; };
 		27B82FC47264137547EBA840 /* SettingsAccountRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 588DD7C56E1AC5068A33BB51 /* SettingsAccountRow.swift */; };
 		29B5A9964E5182409F3969FE /* AppAppearancePreferenceStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E98A1FADF01A5D331676FFC /* AppAppearancePreferenceStoreTests.swift */; };
-		2A7B70976DE4621BB2C53644 /* AppReleaseCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1618E93838C0B4F83088CAA9 /* AppReleaseCatalogTests.swift */; };
 		2B783EA966521A85C385ED72 /* WorkoutLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82450D0B1348AED3BE0B547 /* WorkoutLiveActivityWidget.swift */; };
 		2C511C5F16290109004E6C4F /* BarosWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CB77B40BD3510B3AC31784C /* BarosWatchApp.swift */; };
-		2D7DCEE15F5DF837285F38DB /* WhatsNewVersion1_4View.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0860B4CF6212261D81CE187 /* WhatsNewVersion1_4View.swift */; };
 		2ECD33907C8A5FABCC5EF1C3 /* RPEChipRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA03F6A97DC5E4B559FD09E /* RPEChipRow.swift */; };
 		2EECC4C9026B3B687C2B9B82 /* WorkoutHeaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF2386D026311F4720EF90CE /* WorkoutHeaderView.swift */; };
 		2F84C61A372496C48A391E09 /* AppShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8552E82D3C1C75E25C71DFE9 /* AppShellView.swift */; };
@@ -86,7 +83,6 @@
 		6E4F9E5A2318B1829A0797C4 /* CurrentOwnerAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D4BE32A721872BB07BE426D /* CurrentOwnerAdapters.swift */; };
 		703BD8CCC1A8FF5C4919EC95 /* WorkoutLiveActivitySnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C321F4F0F9D38ED79E21081 /* WorkoutLiveActivitySnapshot.swift */; };
 		7189236555F8A45781D65DC7 /* ActiveWorkoutEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B974F08FC55BB4083C291E93 /* ActiveWorkoutEngineTests.swift */; };
-		72D82271C61A16C0DD85E99A /* WhatsNewVersion1_3View.swift in Sources */ = {isa = PBXBuildFile; fileRef = 471C49E727ABD682BC24FA4B /* WhatsNewVersion1_3View.swift */; };
 		7338D40F41DBCB7B6488AFCA /* ConvexConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F5824C417A49E6256B25EE /* ConvexConfigurationTests.swift */; };
 		745C0A0414A80A63A13A218A /* ReorderExercisesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26E301A1ADE94900178B7D4F /* ReorderExercisesSheet.swift */; };
 		7532B672A70720C577853B98 /* FinishWorkoutSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EC5F25DFB5B9816D415FAC0 /* FinishWorkoutSheet.swift */; };
@@ -95,7 +91,6 @@
 		7D7C7011281BAC6866B28823 /* TemplateReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 391011B5CE890F0C1CC650E6 /* TemplateReviewView.swift */; };
 		7DDB052199EC6CCC4212A1D7 /* RestTimerScenePhase+ScenePhase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D220CEF989F81CCD7F27B31 /* RestTimerScenePhase+ScenePhase.swift */; };
 		7F5A071CBB94335C1BF65B6B /* ClerkConvex in Frameworks */ = {isa = PBXBuildFile; productRef = F16DCEE085204D1243D6FA51 /* ClerkConvex */; };
-		81A76065F508EE3082BED5FC /* WhatsNewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B5733CA2B384FBAF1B30D3C /* WhatsNewSheet.swift */; };
 		82D214DEBC73D2AB2126A1EB /* MarketingScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFA671BC732A13735092CF11 /* MarketingScreenshotTests.swift */; };
 		85A7ADB5A0267BC4ABC2112E /* WatchWorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A481DCD2347F8D569EC60716 /* WatchWorkoutView.swift */; };
 		86B5E9036591C404924B147A /* ExerciseEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B558C5A03C499024D523024 /* ExerciseEditorView.swift */; };
@@ -110,7 +105,6 @@
 		938D96AFF51E6A9ADC7C8F39 /* AppUpdateServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53ACF4138F734FA696F1E985 /* AppUpdateServiceTests.swift */; };
 		98FC96FBF1AA744B40537553 /* AppUpdatePrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEBF45506B4DCDC606830E81 /* AppUpdatePrompt.swift */; };
 		993F5CDC336BB46EBF7ADF9E /* WatchWorkoutLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 687AB83ACC71D0998A73B02E /* WatchWorkoutLink.swift */; };
-		9971D2989DACC74A2D72EDF6 /* WhatsNewVersion1_0View.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DF25FA249F86050B3DEAB43 /* WhatsNewVersion1_0View.swift */; };
 		9C48CDEEAE041FC54E2134A4 /* WorkoutRecoveryNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A8AE470D90811B40DEA33F /* WorkoutRecoveryNotice.swift */; };
 		9CD891183EBE88A375C504F1 /* SyncRecoveryAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCDF19AED28F861C331A3BF6 /* SyncRecoveryAction.swift */; };
 		9D1670EE8A2239CD5D0C1A45 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 4E2709B6422528E5D6A0209A /* AppIcon.icon */; };
@@ -124,11 +118,11 @@
 		A989D009EFD543F56F6AEE9A /* WorkoutLiveActivityCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D531081F595D8867EA34D882 /* WorkoutLiveActivityCoordinator.swift */; };
 		AD4FE5279A4B6D32CE0987ED /* AppInitializationOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F91EC9A9A2151AAECCF22118 /* AppInitializationOrderTests.swift */; };
 		ADB7F525D47BD39A88F8EA82 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7DB88730C21A5D2F8B0A8F50 /* Assets.xcassets */; };
+		B0B2648219F72FE8C8B4518F /* WhatsNewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9124762148479B5885812983 /* WhatsNewSheet.swift */; };
 		B5C985A8818BF0A3027CEBE9 /* WorkoutLiveActivityLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCBB7F163907A7CF68878C68 /* WorkoutLiveActivityLink.swift */; };
 		B64A05C6FD184B841E18C861 /* WorkoutLiveActivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C47B6DD51B01ED88DCD3D3D /* WorkoutLiveActivityTests.swift */; };
 		B7D859D6B8E81E7705AFA98D /* AccountSignInButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E7557852BCB0466B13D71EF /* AccountSignInButton.swift */; };
 		BA2F5DE8D041AF193D8E851B /* SetRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D63A6EF8824690577A135B9 /* SetRowView.swift */; };
-		BCAA109EFC847C1444AC4B29 /* WhatsNewVersion1_2View.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9701DA7D337CD8891D0008B2 /* WhatsNewVersion1_2View.swift */; };
 		BDB2C95BC76B27915F902CE5 /* BarosWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 6D7B79172B44C55D901423D8 /* BarosWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		BDD006935D0653A210EC4A2B /* AppNavigationStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D93E6500956F3496B2557B /* AppNavigationStateTests.swift */; };
 		BF4DDDA5F251F4C9C9FC8653 /* AccountDisplayStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7393C373A9C49F7A8182E8DF /* AccountDisplayStateTests.swift */; };
@@ -157,7 +151,6 @@
 		E7D739C5B12CF0EA85E5E8BE /* OnboardingPreferencesPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39CFB39E22397340692289F7 /* OnboardingPreferencesPage.swift */; };
 		ECF35A9788853245B16A7EBD /* HomeStartWorkoutSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27C5D2BF7D584890C7340F92 /* HomeStartWorkoutSheet.swift */; };
 		ED7ADB644D66709FDAD9DB3D /* DeleteDataConfirmationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB8BEE03F664DDD4F87D5FAE /* DeleteDataConfirmationView.swift */; };
-		EF1F0B552932AAEC003D5329 /* WhatsNewVersion1_5View.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC8E1B67B4DBB25F31C6B21F /* WhatsNewVersion1_5View.swift */; };
 		EFD04EA303D6A70CEAAF979E /* WorkoutHistoryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A818C833AC1D3BA4E797C7CD /* WorkoutHistoryRow.swift */; };
 		F0CE978782A4DF4A4A6AA034 /* WorkoutSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2DE6F61DE5984C1572E6E51 /* WorkoutSessionView.swift */; };
 		F131B0557ED411ECB77CE204 /* ConvexClientFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 441BA0058B43A2A2C1CF0856 /* ConvexClientFactory.swift */; };
@@ -233,13 +226,11 @@
 		06B35F51ABC00FD0B31231F1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0727ACA9304D7A79490879CF /* BarosLiveActivityBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarosLiveActivityBundle.swift; sourceTree = "<group>"; };
 		0806162D8B4D60C712F43690 /* EmptyHistoryStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyHistoryStateView.swift; sourceTree = "<group>"; };
-		0B5733CA2B384FBAF1B30D3C /* WhatsNewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewSheet.swift; sourceTree = "<group>"; };
 		0CB77B40BD3510B3AC31784C /* BarosWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarosWatchApp.swift; sourceTree = "<group>"; };
 		0EC5F25DFB5B9816D415FAC0 /* FinishWorkoutSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinishWorkoutSheet.swift; sourceTree = "<group>"; };
 		110A73B9F77C374CF5A3F0DF /* ConvexSyncArgumentMapperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvexSyncArgumentMapperTests.swift; sourceTree = "<group>"; };
 		11366E3369494F75444516B4 /* BarosUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BarosUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1397551BE19D20EC1BCA7FF4 /* FakeSyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeSyncClient.swift; sourceTree = "<group>"; };
-		1618E93838C0B4F83088CAA9 /* AppReleaseCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppReleaseCatalogTests.swift; sourceTree = "<group>"; };
 		16F6F8F4E46996A4ABF63257 /* WorkoutLiveActivityReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityReconciler.swift; sourceTree = "<group>"; };
 		197F6CD864E1DF3849FA237A /* AppUpdatePromptUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdatePromptUITests.swift; sourceTree = "<group>"; };
 		1AEA2B26EBE53436823E64B9 /* WatchHealthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHealthSession.swift; sourceTree = "<group>"; };
@@ -270,13 +261,11 @@
 		45106A3658D1C2773DBA860F /* AppUpdateService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateService.swift; sourceTree = "<group>"; };
 		454FB40586943F2723492FC8 /* EmptyHistoryPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyHistoryPresentationTests.swift; sourceTree = "<group>"; };
 		45A640E8DEFC5A40AD554FD6 /* ExerciseHistoryRecordsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseHistoryRecordsCard.swift; sourceTree = "<group>"; };
-		471C49E727ABD682BC24FA4B /* WhatsNewVersion1_3View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_3View.swift; sourceTree = "<group>"; };
 		488BC5E2BB4C7CFF80647756 /* BarosWatch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BarosWatch.entitlements; sourceTree = "<group>"; };
 		4B73A1BFB640E17165FD3E49 /* CompletedWorkoutEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletedWorkoutEditView.swift; sourceTree = "<group>"; };
 		4BAAE5E20B23FFCD982FADAF /* SettingsAccountSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAccountSection.swift; sourceTree = "<group>"; };
 		4C321F4F0F9D38ED79E21081 /* WorkoutLiveActivitySnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivitySnapshot.swift; sourceTree = "<group>"; };
 		4D63A6EF8824690577A135B9 /* SetRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetRowView.swift; sourceTree = "<group>"; };
-		4DF25FA249F86050B3DEAB43 /* WhatsNewVersion1_0View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_0View.swift; sourceTree = "<group>"; };
 		4E2709B6422528E5D6A0209A /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		53ACF4138F734FA696F1E985 /* AppUpdateServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateServiceTests.swift; sourceTree = "<group>"; };
 		588DD7C56E1AC5068A33BB51 /* SettingsAccountRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAccountRow.swift; sourceTree = "<group>"; };
@@ -310,10 +299,9 @@
 		8C47B6DD51B01ED88DCD3D3D /* WorkoutLiveActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityTests.swift; sourceTree = "<group>"; };
 		8D430BBF983AB4BC6FEB5BC9 /* BarosUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarosUITests.swift; sourceTree = "<group>"; };
 		90D907611E27DB8DDD799149 /* MuscleFigureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuscleFigureView.swift; sourceTree = "<group>"; };
+		9124762148479B5885812983 /* WhatsNewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewSheet.swift; sourceTree = "<group>"; };
 		95813DD67E0E433F16D1D571 /* WorkoutLiveActivityIntegrationModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityIntegrationModifier.swift; sourceTree = "<group>"; };
-		9701DA7D337CD8891D0008B2 /* WhatsNewVersion1_2View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_2View.swift; sourceTree = "<group>"; };
 		9ABD1448895D92B834A27BF8 /* SetTimeInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetTimeInput.swift; sourceTree = "<group>"; };
-		9BBAD15D788E1547ACC84C60 /* WhatsNewVersion1_6View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_6View.swift; sourceTree = "<group>"; };
 		9C1252CF52FD67F5BAB1868E /* FormattingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattingTests.swift; sourceTree = "<group>"; };
 		A0B7EEE0CEBDB12A42E92F89 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A422AEA968D8813BD7F386AE /* AppNavigationState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNavigationState.swift; sourceTree = "<group>"; };
@@ -365,7 +353,6 @@
 		DDAF79438867AE4B03C833D2 /* SyncObservabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncObservabilityTests.swift; sourceTree = "<group>"; };
 		DF18349C45B491C4A98201DB /* Baros.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Baros.entitlements; sourceTree = "<group>"; };
 		E0800BEE55FAC603B1A30047 /* CurrentOwnerLaunchConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentOwnerLaunchConfigurationTests.swift; sourceTree = "<group>"; };
-		E0860B4CF6212261D81CE187 /* WhatsNewVersion1_4View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_4View.swift; sourceTree = "<group>"; };
 		E324D579AB4041EAC8A66D20 /* Baros.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Baros.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E471F5A52D5B0BE2C2D5B819 /* TemplatesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplatesListView.swift; sourceTree = "<group>"; };
 		EA5DFD9A5F54B86E22381E51 /* ReorderExercisesList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReorderExercisesList.swift; sourceTree = "<group>"; };
@@ -373,7 +360,6 @@
 		EB8BEE03F664DDD4F87D5FAE /* DeleteDataConfirmationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteDataConfirmationView.swift; sourceTree = "<group>"; };
 		EBE5665A291D732FD47B1CFE /* HomeRingModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeRingModelTests.swift; sourceTree = "<group>"; };
 		EC72CE677AAA5F7EF79C6CCA /* ConvexSyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvexSyncClient.swift; sourceTree = "<group>"; };
-		EC8E1B67B4DBB25F31C6B21F /* WhatsNewVersion1_5View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewVersion1_5View.swift; sourceTree = "<group>"; };
 		ED6FD1AFCBF39F0871519249 /* WorkoutFocusTransitionCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutFocusTransitionCoordinatorTests.swift; sourceTree = "<group>"; };
 		EED5BFD652D5E785F0B322F2 /* TemplateEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateEditorSheet.swift; sourceTree = "<group>"; };
 		EF0321A68F5A3E5F4E1D26E4 /* AppleHealthIntegrationModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleHealthIntegrationModifier.swift; sourceTree = "<group>"; };
@@ -476,20 +462,6 @@
 			name = Packages;
 			sourceTree = "<group>";
 		};
-		26FBB2CAC59B21B7064B5AFA /* WhatsNew */ = {
-			isa = PBXGroup;
-			children = (
-				0B5733CA2B384FBAF1B30D3C /* WhatsNewSheet.swift */,
-				4DF25FA249F86050B3DEAB43 /* WhatsNewVersion1_0View.swift */,
-				9701DA7D337CD8891D0008B2 /* WhatsNewVersion1_2View.swift */,
-				471C49E727ABD682BC24FA4B /* WhatsNewVersion1_3View.swift */,
-				E0860B4CF6212261D81CE187 /* WhatsNewVersion1_4View.swift */,
-				EC8E1B67B4DBB25F31C6B21F /* WhatsNewVersion1_5View.swift */,
-				9BBAD15D788E1547ACC84C60 /* WhatsNewVersion1_6View.swift */,
-			);
-			path = WhatsNew;
-			sourceTree = "<group>";
-		};
 		2A71A5654E556B5348150ADC /* BarosUITests */ = {
 			isa = PBXGroup;
 			children = (
@@ -509,8 +481,8 @@
 				AFBD25DE5CB77392FBA366D5 /* LaunchExperienceFeatureRow.swift */,
 				43D1AB04C2807D995C4AA7CA /* LaunchExperiencePage.swift */,
 				CF77CDDB724A34C5E85D9F2F /* LaunchExperienceSheet.swift */,
+				9124762148479B5885812983 /* WhatsNewSheet.swift */,
 				5BEC45F7D26FA9D39EB0E8C0 /* Onboarding */,
-				26FBB2CAC59B21B7064B5AFA /* WhatsNew */,
 			);
 			path = LaunchExperience;
 			sourceTree = "<group>";
@@ -614,7 +586,6 @@
 				5E98A1FADF01A5D331676FFC /* AppAppearancePreferenceStoreTests.swift */,
 				F91EC9A9A2151AAECCF22118 /* AppInitializationOrderTests.swift */,
 				24D93E6500956F3496B2557B /* AppNavigationStateTests.swift */,
-				1618E93838C0B4F83088CAA9 /* AppReleaseCatalogTests.swift */,
 				53ACF4138F734FA696F1E985 /* AppUpdateServiceTests.swift */,
 				D0EA9FF4A58579DA5B8D7885 /* BodyFigureTests.swift */,
 				B9D88B27463914E4DA59FDA2 /* ClerkConfigurationTests.swift */,
@@ -1202,13 +1173,7 @@
 				1641AD7E3908F4AD86002131 /* UIHangContextObservability.swift in Sources */,
 				CAF165318E11BE3656CF1C14 /* WatchDiagnostics.swift in Sources */,
 				993F5CDC336BB46EBF7ADF9E /* WatchWorkoutLink.swift in Sources */,
-				81A76065F508EE3082BED5FC /* WhatsNewSheet.swift in Sources */,
-				9971D2989DACC74A2D72EDF6 /* WhatsNewVersion1_0View.swift in Sources */,
-				BCAA109EFC847C1444AC4B29 /* WhatsNewVersion1_2View.swift in Sources */,
-				72D82271C61A16C0DD85E99A /* WhatsNewVersion1_3View.swift in Sources */,
-				2D7DCEE15F5DF837285F38DB /* WhatsNewVersion1_4View.swift in Sources */,
-				EF1F0B552932AAEC003D5329 /* WhatsNewVersion1_5View.swift in Sources */,
-				11E0FACF40A753BF854FE3D7 /* WhatsNewVersion1_6View.swift in Sources */,
+				B0B2648219F72FE8C8B4518F /* WhatsNewSheet.swift in Sources */,
 				FF2C2372AAE61B0B690AD23E /* WorkoutEditingComponents.swift in Sources */,
 				2EECC4C9026B3B687C2B9B82 /* WorkoutHeaderView.swift in Sources */,
 				E6A0DE6C2B0F1E62B68519EF /* WorkoutHistoryDetailView.swift in Sources */,
@@ -1233,7 +1198,6 @@
 				29B5A9964E5182409F3969FE /* AppAppearancePreferenceStoreTests.swift in Sources */,
 				AD4FE5279A4B6D32CE0987ED /* AppInitializationOrderTests.swift in Sources */,
 				BDD006935D0653A210EC4A2B /* AppNavigationStateTests.swift in Sources */,
-				2A7B70976DE4621BB2C53644 /* AppReleaseCatalogTests.swift in Sources */,
 				938D96AFF51E6A9ADC7C8F39 /* AppUpdateServiceTests.swift in Sources */,
 				078D2D1F5EA23DF96CC697AF /* BodyFigureTests.swift in Sources */,
 				1F4BD41F4A5C5E3390D3C392 /* ClerkConfigurationTests.swift in Sources */,

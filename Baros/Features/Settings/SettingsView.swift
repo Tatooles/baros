@@ -166,14 +166,12 @@ struct SettingsView: View {
                 Label("Version", systemImage: "info.circle")
             }
 
-            if let whatsNew = AppReleaseCatalog.latestWhatsNew(upTo: AppBuildInfo.current.version) {
-                Button {
-                    sheetPresentation = .appInfo(.whatsNew(whatsNew))
-                } label: {
-                    Label("What's New", systemImage: "sparkles")
-                }
-                .accessibilityIdentifier("SettingsWhatsNewButton")
+            Button {
+                sheetPresentation = .appInfo(.whatsNew(.latest))
+            } label: {
+                Label("What's New", systemImage: "sparkles")
             }
+            .accessibilityIdentifier("SettingsWhatsNewButton")
 
             Link(destination: AppLinks.githubRepositoryURL) {
                 Label("View on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")

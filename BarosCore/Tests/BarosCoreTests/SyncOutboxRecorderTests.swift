@@ -286,7 +286,7 @@ final class SyncOutboxRecorderTests: XCTestCase {
         XCTAssertEqual(entry.updatedAt, attemptedAt)
         XCTAssertNil(entry.lastErrorMessage)
 
-        recorder.markFailed(entry, message: "offline", now: failedAt)
+        recorder.restoreFailed(entry, message: "offline", now: failedAt)
         XCTAssertEqual(entry.status, .failed)
         XCTAssertEqual(entry.attemptCount, 1)
         XCTAssertEqual(entry.lastAttemptAt, attemptedAt)

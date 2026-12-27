@@ -33,97 +33,37 @@ final class LaunchExperienceCoordinatorTests: XCTestCase {
         )
     }
 
-    func testNewUserReceivesOnboardingInsteadOfCurrentReleaseHighlights() throws {
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.5"))
-
-        let presentation = LaunchExperienceCoordinator.nextPresentation(
-            state: LaunchExperienceState(
-                hasCompletedOnboarding: false,
-                lastProcessedAppVersion: nil,
-                lastSeenWhatsNewVersion: nil
-            ),
-            currentRelease: release
+    func testNewUserReceivesOnboardingInsteadOfCurrentReleaseHighlights() {
+        XCTAssertEqual(
+            presentation(onboarded: false, lastProcessed: nil, lastSeen: nil, current: "1.5", highlights: "1.5"),
+            .onboarding
         )
-
-        XCTAssertEqual(presentation, .onboarding)
     }
 
-    func testExistingUserReceivesUnseenReleaseHighlightsAfterUpgrade() throws {
-        let upgrades: [(current: String, lastProcessed: String, lastSeen: String?)] = [
-            ("1.2", "1.1", nil),
-            ("1.5", "1.4", "1.4"),
-        ]
-
-        for upgrade in upgrades {
-            let release = try XCTUnwrap(AppReleaseCatalog.release(for: upgrade.current), upgrade.current)
-
-            let presentation = LaunchExperienceCoordinator.nextPresentation(
-                state: LaunchExperienceState(
-                    hasCompletedOnboarding: true,
-                    lastProcessedAppVersion: upgrade.lastProcessed,
-                    lastSeenWhatsNewVersion: upgrade.lastSeen
-                ),
-                currentRelease: release
-            )
-
-            XCTAssertEqual(presentation, .whatsNew(try XCTUnwrap(release.whatsNew)), upgrade.current)
-        }
+    func testExistingUserReceivesUnseenReleaseHighlightsAfterUpgrade() {
+        XCTAssertEqual(
+            presentation(lastProcessed: "1.1", lastSeen: nil, current: "1.2", highlights: "1.2"),
+            .whatsNew(release("1.2"))
+        )
+        XCTAssertEqual(
+            presentation(lastProcessed: "1.4", lastSeen: "1.4", current: "1.5", highlights: "1.5"),
+            .whatsNew(release("1.5"))
+        )
     }
 
-    func testExistingUserDoesNotReceiveSeenReleaseHighlights() throws {
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.5"))
-
-        let presentation = LaunchExperienceCoordinator.nextPresentation(
-            state: LaunchExperienceState(
-                hasCompletedOnboarding: true,
-                lastProcessedAppVersion: "1.4",
-                lastSeenWhatsNewVersion: "1.5"
-            ),
-            currentRelease: release
-        )
-
-        XCTAssertNil(presentation)
+    func testExistingUserDoesNotReceiveSeenReleaseHighlights() {
+        XCTAssertNil(presentation(lastProcessed: "1.4", lastSeen: "1.5", current: "1.5", highlights: "1.5"))
     }
 
-    func testExistingUserDoesNotReceiveOnboardingOrHighlightsForReleaseWithoutContent() {
-        let presentation = LaunchExperienceCoordinator.nextPresentation(
-            state: LaunchExperienceState(
-                hasCompletedOnboarding: true,
-                lastProcessedAppVersion: "1.0",
-                lastSeenWhatsNewVersion: "1.0"
-            ),
-            currentRelease: AppReleaseDefinition(version: "1.1", whatsNewSheet: nil)
-        )
-
-        XCTAssertNil(presentation)
+    func testReleaseWithoutItsOwnHighlightsPresentsNothing() {
+        XCTAssertNil(presentation(lastProcessed: "1.0", lastSeen: "1.0", current: "1.1", highlights: "1.0"))
+        XCTAssertNil(presentation(lastProcessed: nil, lastSeen: "1.0", current: "1.1", highlights: "1.0"))
+        // A patch release doesn't repeat the minor release's highlights at launch.
+        XCTAssertNil(presentation(lastProcessed: "1.4", lastSeen: "1.4", current: "1.5.1", highlights: "1.5"))
     }
 
-    func testExistingOneZeroUserWithoutProcessedVersionSkipsOneOneHighlights() throws {
-        let presentation = LaunchExperienceCoordinator.nextPresentation(
-            state: LaunchExperienceState(
-                hasCompletedOnboarding: true,
-                lastProcessedAppVersion: nil,
-                lastSeenWhatsNewVersion: "1.0"
-            ),
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.1"))
-        )
-
-        XCTAssertNil(presentation)
-    }
-
-    func testExistingUserDoesNotReceiveHighlightsAddedWithinSameAppVersion() throws {
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.0"))
-
-        let presentation = LaunchExperienceCoordinator.nextPresentation(
-            state: LaunchExperienceState(
-                hasCompletedOnboarding: true,
-                lastProcessedAppVersion: "1.0",
-                lastSeenWhatsNewVersion: nil
-            ),
-            currentRelease: release
-        )
-
-        XCTAssertNil(presentation)
+    func testExistingUserDoesNotReceiveHighlightsAddedWithinSameAppVersion() {
+        XCTAssertNil(presentation(lastProcessed: "1.0", lastSeen: nil, current: "1.0", highlights: "1.0"))
     }
 
     func testSignedOutLaunchStillPresentsOnboarding() {
@@ -153,6 +93,28 @@ final class LaunchExperienceCoordinatorTests: XCTestCase {
                 state: completed,
                 currentOwnerState: .active(ownerTokenIdentifier: "issuer|owner")
             )
+        )
+    }
+
+    private func release(_ version: String) -> WhatsNewRelease {
+        WhatsNewRelease(version: version, highlights: [])
+    }
+
+    private func presentation(
+        onboarded: Bool = true,
+        lastProcessed: String?,
+        lastSeen: String?,
+        current: String,
+        highlights: String
+    ) -> LaunchExperiencePresentation? {
+        LaunchExperienceCoordinator.nextPresentation(
+            state: LaunchExperienceState(
+                hasCompletedOnboarding: onboarded,
+                lastProcessedAppVersion: lastProcessed,
+                lastSeenWhatsNewVersion: lastSeen
+            ),
+            currentVersion: current,
+            whatsNew: release(highlights)
         )
     }
 }

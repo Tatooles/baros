@@ -1757,7 +1757,7 @@ final class BarosUITests: XCTestCase {
 
         XCTAssertTrue(firstLaunch.staticTexts["LaunchExperienceTitle"].waitToExist(timeout: 3))
         XCTAssertTrue(firstLaunch.staticTexts["Welcome to Baros"].exists)
-        XCTAssertFalse(firstLaunch.staticTexts["What's new in Baros 1.5"].exists)
+        XCTAssertFalse(firstLaunch.staticTexts["What's new in Baros 1.6"].exists)
         XCTAssertTrue(firstLaunch.staticTexts["Log sets in seconds"].exists)
         XCTAssertTrue(firstLaunch.staticTexts["See your progress as you lift"].exists)
         XCTAssertTrue(firstLaunch.staticTexts["No account needed"].exists)

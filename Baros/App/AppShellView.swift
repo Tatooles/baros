@@ -353,12 +353,11 @@ struct AppShellView: View {
         }
 
         let currentAppVersion = AppBuildInfo.current.version
-        let currentRelease = AppReleaseCatalog.definition(for: currentAppVersion)
         completeOnboardingSilentlyIfSignedIn()
         let state = firstRunStore.state
         launchPresentation = LaunchExperienceCoordinator.nextPresentation(
             state: state,
-            currentRelease: currentRelease
+            currentVersion: currentAppVersion
         )
 
         if launchPresentation == nil, state.hasCompletedOnboarding {
@@ -393,7 +392,7 @@ struct AppShellView: View {
         }
 
         firstRunStore.markOnboardingCompleted(
-            currentRelease: AppReleaseCatalog.definition(for: AppBuildInfo.current.version)
+            currentVersion: AppBuildInfo.current.version
         )
     }
 
@@ -401,7 +400,7 @@ struct AppShellView: View {
         switch presentation {
         case .onboarding:
             firstRunStore.markOnboardingCompleted(
-                currentRelease: AppReleaseCatalog.definition(for: AppBuildInfo.current.version)
+                currentVersion: AppBuildInfo.current.version
             )
         case .whatsNew(let release):
             firstRunStore.markWhatsNewSeen(version: release.version)

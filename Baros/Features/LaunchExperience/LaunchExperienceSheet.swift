@@ -12,7 +12,7 @@ struct LaunchExperienceSheet: View {
             OnboardingFlow(onCompleted: primaryAction)
         case .whatsNew(let release):
             WhatsNewSheet(
-                sheetID: release.sheetID,
+                release: release,
                 onDismiss: primaryAction
             )
         }

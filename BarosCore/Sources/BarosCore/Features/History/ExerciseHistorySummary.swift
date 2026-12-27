@@ -24,11 +24,6 @@ public struct ExerciseHistorySummary: Identifiable, Hashable {
         return "Last: \(lastPerformedLabel) · \(performanceCount) \(workoutLabel)"
     }
 
-    var historyDetailSummaryLabel: String {
-        let setLabel = completedSetCount == 1 ? "set" : "sets"
-        return "\(performanceSummaryLabel) · \(completedSetCount) \(setLabel)"
-    }
-
     public var exerciseHistoryHeadingLabel: String {
         let workoutLabel = performanceCount == 1 ? "workout" : "workouts"
         return "\(performanceCount) \(workoutLabel) · Last \(WorkoutFormatters.historyDate(lastPerformedAt))"

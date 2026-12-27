@@ -58,10 +58,6 @@ public struct AppBuildInfo: Equatable, Sendable {
         "\(version) (\(buildNumber))"
     }
 
-    var settingsVersionText: String {
-        "Version \(versionAndBuild)"
-    }
-
     public func supportSummary(device: DeviceSystemInfo) -> String {
         """
         App: \(displayName)
