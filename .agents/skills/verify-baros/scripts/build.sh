@@ -26,7 +26,7 @@ packages="$(scripts/shared-packages.py)"
 if ! xcodebuild build -project Baros.xcodeproj -scheme Baros -configuration Debug \
   -clonedSourcePackagesDirPath "$packages" -disableAutomaticPackageResolution \
   -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
-  -derivedDataPath "$dd" -quiet >"$log" 2>&1; then
+  -derivedDataPath "$dd" -quiet $(scripts/compile-cache.py) >"$log" 2>&1; then
   tail -40 "$log" >&2
   echo "build failed; full log: $log" >&2
   exit 1

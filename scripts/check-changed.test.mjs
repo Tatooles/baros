@@ -36,6 +36,8 @@ case "${tool} $*" in *"${failing}"*) exit 3 ;; esac
     // The real one fills a 4 GB package folder.
     writeFileSync(join(repo, "scripts/shared-packages.py"), "#!/bin/sh\necho packages\n");
     chmodSync(join(repo, "scripts/shared-packages.py"), 0o755);
+    writeFileSync(join(repo, "scripts/compile-cache.py"), "#!/bin/sh\n");
+    chmodSync(join(repo, "scripts/compile-cache.py"), 0o755);
 
     const git = (...gitArgs) =>
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...gitArgs], { cwd: repo });
