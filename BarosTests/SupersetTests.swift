@@ -17,7 +17,7 @@ final class SupersetWorkoutTests: XCTestCase {
         let engine = ActiveWorkoutEngine(restTimer: timer)
         let sets = session.sortedLoggedExercises.map { $0.sortedSets[0] }
         let slots = sets.map { timer.slot(for: $0.id) }
-        try engine.toggleSetCompletion(sets[0], context: context)
+        for set in sets { try engine.toggleSetCompletion(set, context: context) }
         let period = try XCTUnwrap(timer.current)
         XCTAssertTrue(slots.allSatisfy { $0.period === period })
         let end = period.rest.endsAt

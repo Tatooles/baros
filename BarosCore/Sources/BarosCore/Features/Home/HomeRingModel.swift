@@ -209,7 +209,7 @@ public struct HomeRingSlotPreview: Equatable {
 public enum HomeRingScrubGeometry {
     public static func slotIndex(at location: CGPoint, center: CGPoint, slotCount: Int) -> Int {
         let angle = atan2(location.y - center.y, location.x - center.x)
-        let turns = (-Double.pi / 2 - angle) / (2 * .pi)
+        let turns = (-Double.pi / 2 - Double(angle)) / (2 * Double.pi)
         let raw = Int((turns * Double(slotCount)).rounded())
         return ((raw % slotCount) + slotCount) % slotCount
     }

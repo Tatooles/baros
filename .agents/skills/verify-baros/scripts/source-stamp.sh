@@ -6,7 +6,7 @@
 set -euo pipefail
 repo="$(git -C "$(cd "$(dirname "$0")" && pwd)" rev-parse --show-toplevel)"
 cd "$repo"
-paths=(Baros BarosCore/Sources BarosCore/Package.swift BarosLiveActivity project.yml Baros.xcodeproj)
+paths=(Baros BarosCore/Sources BarosCore/Package.swift BarosLiveActivity Config scripts/xcode Baros.xcodeproj)
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 git diff --binary HEAD -- "${paths[@]}" >"$tmp"

@@ -46,9 +46,15 @@ enum SentryEventScrubber {
         if event.tags?["component"] == "local_persistence" {
             return SentrySetSaveFailureReporter.scrub(event)
         }
-        if event.tags?["component"] == "sync" {
+        if event.tags?["component"] == "apple_health" || event.tags?["component"] == "sync" {
+            // The scope's screen tag and context ride along on every event while a screen is known.
             event.tags?.removeValue(forKey: "ui_surface")
             event.context?.removeValue(forKey: "ui")
+        }
+        if event.tags?["component"] == "apple_health" {
+            return SentryAppleHealthEvent.scrub(event)
+        }
+        if event.tags?["component"] == "sync" {
             return SentrySyncEventScrubber.scrub(event)
         }
         guard let syncScrubbedEvent = SentrySyncEventScrubber.scrub(event) else {

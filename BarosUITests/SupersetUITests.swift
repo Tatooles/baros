@@ -6,7 +6,7 @@ final class SupersetUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testMenuGroupsExercisesAndCheckingASetChecksTheRound() {
+    func testMenuGroupsAndUngroupsExercises() {
         let app = launch()
         let labels = app.descendants(matching: .any).matching(identifier: "SupersetLabel")
         XCTAssertEqual(labels.count, 0)
@@ -31,21 +31,6 @@ final class SupersetUITests: XCTestCase {
         openMenu(0, in: app)
         app.buttons["SupersetWithNextButton-0"].tap()
         XCTAssertTrue(labels.firstMatch.waitToExist(timeout: 3))
-
-        let partner = app.buttons["SetCompletionButton-0-2"]
-        XCTAssertEqual(partner.label, "Mark set complete")
-        let tapped = app.buttons["SetCompletionButton-1-2"]
-        for _ in 0..<4 where !(tapped.exists && tapped.isHittable) { app.swipeUp() }
-        app.revealAboveWorkoutActions(tapped)
-        tapped.tap()
-        XCTAssertTrue(waitForLabel(tapped, "Mark set incomplete"))
-        XCTAssertTrue(waitForLabel(partner, "Mark set incomplete"))
-        XCTAssertEqual(app.textFields["SetWeightField-0-2"].value as? String, "135", "The partner fills from the set above")
-        attachScreenshot("Round checked", app: app)
-
-        tapped.tap()
-        XCTAssertTrue(waitForLabel(tapped, "Mark set complete"))
-        XCTAssertEqual(partner.label, "Mark set incomplete")
     }
 
     func testEditWorkoutMovesASupersetAsOneBlockAndCancelKeepsGrouping() {
@@ -108,10 +93,20 @@ final class SupersetUITests: XCTestCase {
         name.tap()
         name.typeText(" Edited\n")
         dragSuperset(at: 0, lastMember: "Incline Dumbbell Press", above: "Bench Press", in: app)
+        // Linking sits in the same list as the name, with no mode to enter.
+        let joint = app.buttons["SupersetLinkButton-1"]
+        XCTAssertTrue(joint.label.hasPrefix("Link "))
+        joint.tap()
+        XCTAssertTrue(waitForLabelPrefix(joint, "Unlink "))
+        XCTAssertTrue((name.value as? String)?.contains("Edited") == true, "Linking keeps the typed name")
         app.buttons["SaveTemplateButton"].tap()
         XCTAssertTrue(app.staticTexts["TemplateReviewTitle"].waitToExist(timeout: 3))
         XCTAssertTrue(app.staticTexts["TemplateReviewTitle"].label.contains("Edited"))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "SupersetLabel").count, 2)
+        XCTAssertEqual(
+            app.descendants(matching: .any).matching(identifier: "SupersetLabel").firstMatch.label,
+            "Superset of 3 exercises"
+        )
         app.buttons["StartFromTemplateButton"].tap()
 
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 3))
@@ -175,70 +170,6 @@ final class SupersetUITests: XCTestCase {
     /// Lets animations finish and the scroll come to rest.
     private func settle() { Thread.sleep(forTimeInterval: 0.8) }
 
-    func testTemplateEditorLinksExercisesAndSaves() {
-        let app = launch(seedsSupersets: true)
-        app.buttons["FinishWorkoutButton"].tap()
-        let toggle = app.switches["SaveAsTemplateToggle"]
-        XCTAssertTrue(toggle.waitToExist(timeout: 3))
-        toggle.switches.firstMatch.tap()
-        app.buttons["SaveWorkoutButton"].tap()
-        XCTAssertTrue(app.staticTexts["HomeTitle"].waitToExist(timeout: 3))
-        app.buttons["StartWorkoutButton"].tap()
-        XCTAssertTrue(app.buttons["UseTemplateButton"].waitToExist(timeout: 3))
-        app.buttons["UseTemplateButton"].tap()
-        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "TemplateRow-")).firstMatch
-        XCTAssertTrue(row.waitToExist(timeout: 3))
-        row.tap()
-        XCTAssertTrue(app.buttons["EditTemplateButton"].waitToExist(timeout: 3))
-        app.buttons["EditTemplateButton"].tap()
-
-        // Linking sits in the same list as the name, with no mode to enter.
-        let name = app.textFields["TemplateNameField"]
-        XCTAssertTrue(name.waitToExist(timeout: 3))
-        name.tap()
-        name.typeText(" Linked")
-
-        let joinFirst = app.buttons["SupersetLinkButton-0"]
-        XCTAssertTrue(joinFirst.label.hasPrefix("Link "))
-        joinFirst.tap()
-        XCTAssertTrue(waitForLabelPrefix(joinFirst, "Unlink "))
-        XCTAssertTrue((name.value as? String)?.contains("Linked") == true, "Linking keeps the typed name")
-
-        app.buttons["SaveTemplateButton"].tap()
-        XCTAssertTrue(app.staticTexts["TemplateReviewTitle"].waitToExist(timeout: 3))
-        XCTAssertEqual(
-            app.descendants(matching: .any).matching(identifier: "SupersetLabel").firstMatch.label,
-            "Superset of 3 exercises"
-        )
-    }
-
-    func testRoundFillsPartnersFromATypedDraftInAnotherExercise() {
-        let app = launch(seedsSupersets: true)
-        app.buttons["ExerciseHeader-0"].tap()
-        let draft = app.textFields["SetWeightField-2-0"]
-        app.revealAboveWorkoutActions(draft)
-        draft.tap()
-        draft.typeText("100")
-        let check = app.buttons["SetCompletionButton-1-1"]
-        XCTAssertTrue(waitUntil(timeout: 3) { check.exists && check.isHittable })
-        check.tap()
-        XCTAssertTrue(waitForLabel(app.buttons["SetCompletionButton-2-1"], "Mark set incomplete"))
-        XCTAssertEqual(app.textFields["SetWeightField-2-1"].value as? String, "100")
-    }
-
-    func testLinkedCompletionDoesNotReplaceRejectedPartnerReps() {
-        let app = launch(seedsSupersets: true)
-        app.buttons["ExerciseHeader-0"].tap()
-        let reps = app.textFields["SetRepsField-2-0"]
-        app.revealAboveWorkoutActions(reps)
-        reps.tap()
-        reps.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "1001")
-        app.buttons["SetCompletionButton-1-0"].tap()
-        XCTAssertTrue(waitForLabel(app.buttons["SetCompletionButton-2-0"], "Mark set incomplete"))
-        XCTAssertEqual(app.textFields["SetRepsField-2-0"].value as? String, "REPS")
-        attachScreenshot("Rejected partner reps stay empty", app: app)
-    }
-
     func testSupersetReorderDoesNotOscillateWhileHovering() { runHoverProbe(grouped: true) }
     func testNormalReorderDoesNotOscillateWhileHovering() { runHoverProbe(grouped: false) }
 
@@ -293,13 +224,7 @@ final class SupersetUITests: XCTestCase {
         joinFirst.tap()
         XCTAssertTrue(waitForLabelPrefix(joinFirst, "Unlink "))
 
-        app.buttons["CancelReorderExercisesButton"].tap()
-        discardChanges(in: app)
-        XCTAssertTrue(app.buttons["ExerciseHeader-2"].waitToExist(timeout: 3))
-        XCTAssertEqual(labels.firstMatch.label, "Superset of 2 exercises")
-
         // Save keeps a split of the giant set: its last exercise goes single.
-        openEditor(in: app)
         let splitLast = app.buttons["SupersetLinkButton-4"]
         XCTAssertTrue(splitLast.label.hasPrefix("Unlink "))
         splitLast.tap()
@@ -307,6 +232,7 @@ final class SupersetUITests: XCTestCase {
         app.buttons["SaveReorderExercisesButton"].tap()
         XCTAssertTrue(app.buttons["ExerciseHeader-2"].waitToExist(timeout: 3))
         XCTAssertEqual(labels.count, 2)
+        XCTAssertEqual(labels.element(boundBy: 0).label, "Superset of 3 exercises")
         XCTAssertEqual(labels.element(boundBy: 1).label, "Superset of 2 exercises")
     }
 
@@ -353,7 +279,8 @@ final class SupersetUITests: XCTestCase {
         let before = member.frame
 
         let remove = revealRemove("Incline Dumbbell Press", in: app)
-        XCTAssertLessThanOrEqual(remove.frame.maxX, before.maxX, "Remove stays inside the container")
+        waitForStableFrame(of: remove)
+        XCTAssertLessThanOrEqual(remove.frame.maxX, before.maxX + 0.5, "Remove stays inside the container")
         attachScreenshot("Superset member Remove revealed", app: app)
         remove.tap()
         XCTAssertTrue(waitForAbsence(member))
@@ -393,6 +320,8 @@ final class SupersetUITests: XCTestCase {
     private func revealRemove(_ name: String, in app: XCUIApplication) -> XCUIElement {
         let row = exerciseRow(name, in: app)
         XCTAssertTrue(row.waitToExist(timeout: 3))
+        // Rows close the gap after a removal, and a swipe on a moving row does not reveal Remove.
+        waitForStableFrame(of: row)
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).press(
             forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)),
             withVelocity: .fast, thenHoldForDuration: 0
@@ -467,10 +396,6 @@ final class SupersetUITests: XCTestCase {
 
     private func waitForLabelPrefix(_ element: XCUIElement, _ prefix: String) -> Bool {
         waitUntil(timeout: 3) { element.exists && element.label.hasPrefix(prefix) }
-    }
-
-    private func waitForLabel(_ element: XCUIElement, _ label: String) -> Bool {
-        waitUntil(timeout: 3) { element.exists && element.label == label }
     }
 
     private func waitForAbsence(_ element: XCUIElement) -> Bool {

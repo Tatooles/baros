@@ -1,0 +1,3 @@
+#include "BarosLiveActivity.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog.LiveActivity

@@ -815,16 +815,11 @@ final class SyncOutboxIntegrationTests: XCTestCase {
         )
 
         let entries = try fetchEntries(context)
-        XCTAssertEqual(entries.count, 6)
+        XCTAssertEqual(entries.count, 1, "The server deletes what is under a deleted workout.")
         XCTAssertTrue(session.isDeleted)
         XCTAssertTrue(session.loggedExercises.allSatisfy(\.isDeleted))
         XCTAssertTrue(session.loggedExercises.flatMap(\.sets).allSatisfy(\.isDeleted))
         assertEntry(entries, kind: .workoutSession, id: session.id, operation: .delete)
-        assertEntry(entries, kind: .loggedExercise, id: firstLoggedExercise.id, operation: .delete)
-        assertEntry(entries, kind: .loggedExercise, id: secondLoggedExercise.id, operation: .delete)
-        for set in firstLoggedExercise.sets + secondLoggedExercise.sets {
-            assertEntry(entries, kind: .loggedSet, id: set.id, operation: .delete)
-        }
     }
 
     func testDeletingOwnedWorkoutHistoryWhileSignedOutRejectsWithoutMutating() throws {
@@ -1124,7 +1119,9 @@ final class SyncOutboxIntegrationTests: XCTestCase {
         XCTAssertEqual(session.updatedAt, editTime)
         XCTAssertEqual(entries.count, 4)
         assertEntry(entries, kind: .workoutSession, id: session.id, operation: .create)
-        assertEntry(entries, kind: .loggedExercise, id: loggedExercise.id, operation: .create)
+        // The scoped upsert inserts the full exercise if the server lacks it.
+        assertEntry(entries, kind: .loggedExercise, id: loggedExercise.id, operation: .update)
+        XCTAssertEqual(entries.first { $0.entityID == loggedExercise.id }?.fieldScope, .content)
         for set in loggedExercise.sortedSets {
             assertEntry(entries, kind: .loggedSet, id: set.id, operation: .create)
         }

@@ -9,7 +9,7 @@ import DocumentLayout from "../layouts/DocumentLayout.astro";
   description="Privacy Policy for Baros."
   heading="Privacy Policy"
   intro="This policy explains how Baros handles workout data, account data, sync, export, and deletion."
-  lastUpdated="August 9, 2026"
+  lastUpdated="December 23, 2026"
 >
   <DocumentSection title="Summary">
     <p>
@@ -20,7 +20,7 @@ import DocumentLayout from "../layouts/DocumentLayout.astro";
     </p>
     <p>
       Baros does not use third-party advertising, cross-app tracking, or product
-      analytics in the v1 release.
+      analytics.
     </p>
   </DocumentSection>
 
@@ -46,9 +46,43 @@ import DocumentLayout from "../layouts/DocumentLayout.astro";
 
   <DocumentSection title="Sync">
     <p>
-      When you sign in, Baros uses Convex to sync supported workout, exercise,
-      settings, and history data for your account. Sync data is scoped to your
-      authenticated account.
+      When you sign in, Baros uses Convex to sync your exercises, workout
+      history, sets, notes, templates, and settings across devices on your
+      account. This includes the weights, reps, and times you log in Baros.
+      Data from Apple Health stays out of account sync.
+    </p>
+  </DocumentSection>
+
+  <DocumentSection title="Apple Health">
+    <p>
+      Apple Health is off unless you turn on Save Workouts to Apple Health in
+      Settings. Baros then asks for permission to save workouts, heart rate, and
+      active energy to Apple Health, and to read heart rate. With permission, a
+      workout you start in Baros and finish is saved to Apple Health as a strength
+      workout; a workout you discard is not saved. If you use the Baros Apple Watch
+      app and your Watch is available, the Watch records the workout; otherwise
+      your iPhone does. During a workout, Baros shows your live heart rate from
+      your Apple Watch or a supported sensor such as AirPods Pro 3.
+    </p>
+    <p>
+      Baros processes Health data only on your devices. It never uploads heart
+      rate or other Health data to its servers, never syncs it with your Baros
+      account, and never uses it for advertising, marketing, or analytics. Apple
+      Health keeps its own copy of your workouts, which Apple may sync between your
+      devices through iCloud according to your Health settings.
+    </p>
+    <p>
+      Whether your iPhone or your Apple Watch saved a workout, changing its date
+      or duration in Baros updates the Health copy while Save Workouts to Apple
+      Health is on, and deleting the workout in Baros deletes the Health copy
+      while Baros still has Health access. Heart-rate readings recorded during the
+      workout stay in Apple Health.
+    </p>
+    <p>
+      Signing out, deleting local data, or deleting your Baros account doesn't
+      remove workouts already saved to Apple Health; you can delete them in the
+      Health app. You can turn the setting off at any time, or remove Baros's
+      access in the Health app.
     </p>
   </DocumentSection>
 
@@ -64,6 +98,13 @@ import DocumentLayout from "../layouts/DocumentLayout.astro";
         under Privacy &amp; Data.
       </li>
     </ul>
+    <p>
+      Baros keeps private nightly backups of account data with Cloudflare so it
+      can recover from data loss. Each backup is deleted after about 30 days, so
+      your workout data can stay in backups for about 30 days after you delete
+      your account. A record of the deletion, with your account identifier, can
+      stay for about 60 days.
+    </p>
   </DocumentSection>
 
   <DocumentSection title="No analytics, ads, or tracking">
@@ -75,21 +116,28 @@ import DocumentLayout from "../layouts/DocumentLayout.astro";
     </p>
   </DocumentSection>
 
-  <DocumentSection title="Crash and sync diagnostics">
+  <DocumentSection title="Crash, sync, and Apple Health diagnostics">
     <p>
-      Baros uses Sentry to receive crash, app-hang, and classified synchronization
-      diagnostics from production builds. These diagnostics can include the app
-      version and build, operating-system and device technical details, the sync
-      phase and outcome, and bounded retry or pending-change counts.
+      Baros uses Sentry to diagnose crashes, freezes, sync problems, and
+      failures to save a set, even when you're signed out. Reports can include
+      the app version, device and operating system, the screen in use, an error
+      code, the sync step and result, and counts of retries or pending changes.
     </p>
     <p>
-      When you are signed in, Baros sends Sentry a one-way pseudonymous code so the
+      When you are signed in, these reports can include a one-way code so the
       maintainer can count how many distinct accounts are affected. Baros does not
       send Sentry your raw account identifier, email address, display name,
       authentication token, workout names, workout notes, set notes, record
       identifiers, request bodies, or full synchronization entries. The
-      pseudonymous code is cleared from the active diagnostic scope when the
-      current account changes or signs out.
+      code is cleared when you switch accounts or sign out.
+    </p>
+    <p>
+      If you turn on Apple Health, Baros also tells Sentry whether a save
+      succeeded, failed, or was skipped, which device handled it, and whether
+      the iPhone took over recording when the Watch was unavailable. This
+      helps diagnose missing or duplicate workouts. These reports omit the
+      account code, workout identifiers, workout dates and duration, heart
+      rate, and other Health measurements.
     </p>
   </DocumentSection>
 
