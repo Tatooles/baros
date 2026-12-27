@@ -1034,9 +1034,9 @@ test("a run is retried only when GitHub never gave one of its jobs a Mac", async
           FAKE_RERUNS: reruns,
           FAKE_JOBS: JSON.stringify({
             jobs: [
-              { id: 1, name: "baros-core-tests", conclusion: core, labels: ["macos-26"] },
-              { id: 2, name: "ios-tests", conclusion: "cancelled", labels: ["macos-26"] },
-              { id: 3, name: "ios-unit-tests", conclusion: "failure", labels: ["ubuntu-latest"] },
+              { id: 1, name: "baros-core-tests", conclusion: core, labels: ["macos-26"], runner_name: "GitHub Actions 1" },
+              { id: 2, name: "ios-tests", conclusion: "cancelled", labels: ["macos-26"], runner_name: "" },
+              { id: 3, name: "ios-unit-tests", conclusion: "failure", labels: ["ubuntu-latest"], runner_name: "GitHub Actions 2" },
             ],
           }),
           FAKE_ANNOTATIONS: JSON.stringify([{ message: "Queue times may be longer." }, { message }]),
@@ -1049,7 +1049,9 @@ test("a run is retried only when GitHub never gave one of its jobs a Mac", async
     };
 
     assert.equal(await run({}), "run rerun 7 --failed\n");
-    assert.equal(await run({ core: "failure" }), "", "a real failure stays failed");
+    for (const core of ["failure", "timed_out", "cancelled"]) {
+      assert.equal(await run({ core }), "", `a Mac job that started and ended as ${core} stays failed`);
+    }
     assert.equal(await run({ message: "The operation was canceled." }), "", "the job had a runner");
     assert.equal(await run({ latest: 8 }), "", "a retry must not cancel a newer run");
   } finally {

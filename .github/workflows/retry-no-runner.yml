@@ -1,8 +1,8 @@
 name: Retry Missing Runner
 
 # When GitHub has no Mac free for about 15 minutes it gives up on the job, and the run fails without
-# testing anything. This re-runs such a run's unfinished jobs. A run whose Mac job really failed is
-# left alone.
+# testing anything. This re-runs such a run's unfinished jobs. A run whose Mac job started and didn't pass
+# is left alone.
 #
 # workflow_run always uses main's copy of this file, and nothing here runs code from the pull request.
 on:
@@ -36,9 +36,16 @@ jobs:
         run: |
           jobs="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100")"
 
-          failed="$(jq -r '.jobs[] | select(.conclusion == "failure" and any(.labels[]; startswith("macos"))) | .name' <<< "${jobs}")"
+          # A job that never got a Mac has no runner name. One that timed out can end as "timed_out" or
+          # "cancelled", so anything that started on a Mac and didn't pass counts as a real failure.
+          failed="$(
+            jq -r '.jobs[]
+              | select(any(.labels[]; startswith("macos")) and (.runner_name // "") != "")
+              | select(.conclusion != "success" and .conclusion != "skipped")
+              | .name' <<< "${jobs}"
+          )"
           if [[ -n "${failed}" ]]; then
-            echo "Not retrying, because these jobs ran on a Mac and failed: ${failed//$'\n'/, }"
+            echo "Not retrying, because these jobs started on a Mac and didn't pass: ${failed//$'\n'/, }"
             exit 0
           fi
 
