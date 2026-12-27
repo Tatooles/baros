@@ -289,6 +289,21 @@ describe("list_exercises", () => {
   });
 });
 
+test("says so when the library is too big to search, and keeps the newest exercises", async () => {
+  const t = testDb();
+  await addExercise(t, "newest", { serverUpdatedAt: 5000 });
+  await t.run(async (ctx) => {
+    const [{ _id, _creationTime, ...row }] = await ctx.db.query("exercises").take(1);
+    for (let i = 0; i < 2000; i += 1) {
+      await ctx.db.insert("exercises", { ...row, clientId: `e${i}`, name: "x", serverUpdatedAt: i });
+    }
+  });
+
+  const page = await read(t, "list_exercises", { search: "newest" });
+  expect(ids(page.exercises)).toEqual(["newest"]);
+  expect(page.isTruncated).toBe(true);
+});
+
 describe("list_workouts", () => {
   test("shows what History shows, newest first", async () => {
     const t = testDb();

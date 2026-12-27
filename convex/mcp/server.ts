@@ -44,6 +44,9 @@ const setFields = {
   notes,
 };
 const weightUnit = z.enum(["lb", "kg"]).describe("The unit of every weight in this result.");
+const isTruncated = z
+  .boolean()
+  .describe("True when there is too much to search, so some items may be missing from every page.");
 const nextCursor = z
   .string()
   .nullable()
@@ -121,6 +124,7 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
             isArchived: z.boolean(),
           }),
         ),
+        isTruncated,
         nextCursor,
       }),
       annotations: readOnly,
@@ -237,9 +241,7 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
               .describe("More than one when the exercise appears twice in the workout."),
           }),
         ),
-        isTruncated: z
-          .boolean()
-          .describe("True when the history is too long to include its oldest workouts."),
+        isTruncated,
         nextCursor,
       }),
       annotations: readOnly,
@@ -278,6 +280,7 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
             exercises: z.array(z.object(loggedExerciseFields)),
           }),
         ),
+        isTruncated,
         nextCursor,
       }),
       annotations: readOnly,

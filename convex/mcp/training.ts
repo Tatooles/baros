@@ -38,6 +38,7 @@ export const exercises = internalQuery({
       .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
         q.eq("ownerTokenIdentifier", args.ownerTokenIdentifier),
       )
+      .order("desc")
       .take(maxLibraryRows);
     const matching = rows
       .filter((row) => row.deletedAt === null && (args.includeArchived || !row.isArchived))
@@ -54,6 +55,7 @@ export const exercises = internalQuery({
     return {
       exercises: matching.slice(args.offset, end),
       nextOffset: end < matching.length ? end : null,
+      isTruncated: rows.length === maxLibraryRows,
     };
   },
 });
@@ -213,6 +215,7 @@ export const templates = internalQuery({
       .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
         q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
       )
+      .order("desc")
       .take(maxLibraryRows);
     const visible = rows
       .filter((row) => row.deletedAt === null)
@@ -248,6 +251,7 @@ export const templates = internalQuery({
         })),
       ),
       nextOffset: end < visible.length ? end : null,
+      isTruncated: rows.length === maxLibraryRows,
     };
   },
 });
