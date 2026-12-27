@@ -373,9 +373,9 @@ final class SimDevice {
             session.markDeletedCascade(now: nowDate)
             try? recorder.recordDelete(entityKind: .workoutSession, entityID: session.id, ownerTokenIdentifier: simOwner, context: context, now: nowDate)
             for loggedExercise in session.loggedExercises {
-                try? recorder.recordDelete(entityKind: .loggedExercise, entityID: loggedExercise.id, ownerTokenIdentifier: simOwner, context: context, now: nowDate)
+                try? recorder.recordDeleteIfWaiting(entityKind: .loggedExercise, entityID: loggedExercise.id, ownerTokenIdentifier: simOwner, context: context, now: nowDate)
                 for set in loggedExercise.sets {
-                    try? recorder.recordDelete(entityKind: .loggedSet, entityID: set.id, ownerTokenIdentifier: simOwner, context: context, now: nowDate)
+                    try? recorder.recordDeleteIfWaiting(entityKind: .loggedSet, entityID: set.id, ownerTokenIdentifier: simOwner, context: context, now: nowDate)
                 }
             }
         case let .exercise(model):

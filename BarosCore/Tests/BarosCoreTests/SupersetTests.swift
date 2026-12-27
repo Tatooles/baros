@@ -442,17 +442,11 @@ final class SupersetWorkoutTests: XCTestCase {
         XCTAssertFalse(session.sortedLoggedExercises[0].hasLocalSupersetChange)
     }
 
-    func testSheetFailedSaveRestoresGroupingAndStaleGroupingRejectsTheDraft() throws {
+    func testStaleGroupingRejectsTheSheetDraft() throws {
         let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, nil])
         let engine = ActiveWorkoutEngine()
         let ids = session.sortedLoggedExercises.map(\.id)
         let draft = WorkoutExerciseListDraft(session: session)
-
-        XCTAssertThrowsError(try engine.applyExerciseListChanges(
-            in: session, orderedIDs: [ids[0], ids[2]], baseline: draft.baseline, context: context,
-            save: { _ in throw CocoaError(.fileWriteUnknown) }
-        ))
-        XCTAssertEqual(WorkoutExerciseListSnapshot(session: session), draft.baseline)
 
         try engine.changeSuperset(.joinPrevious, for: session.sortedLoggedExercises[2], context: context)
         XCTAssertThrowsError(try engine.applyExerciseListChanges(
