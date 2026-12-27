@@ -6,7 +6,7 @@ struct ExerciseHistoryDetailView: View {
     let summary: ExerciseHistorySummary
     let performances: ExerciseHistoryPerformances
     @State private var workoutSelection: WorkoutHistorySelection?
-    @State private var highlightedWorkoutID: UUID?
+    @State private var highlight = ExerciseHistoryHighlight()
     @AccessibilityFocusState private var focusedWorkoutID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -84,7 +84,7 @@ struct ExerciseHistoryDetailView: View {
                             ),
                             weightUnit: weightUnit,
                             records: records,
-                            isHighlighted: highlightedWorkoutID == group.id,
+                            highlight: highlight,
                             showsDivider: index < groups.count - 1,
                             accessibilityFocus: $focusedWorkoutID,
                             openWorkout: {
@@ -102,14 +102,14 @@ struct ExerciseHistoryDetailView: View {
             proxy.scrollTo(workoutID, anchor: .center)
         }
         withAnimation(.easeOut(duration: 0.2)) {
-            highlightedWorkoutID = workoutID
+            highlight.workoutID = workoutID
         }
         focusedWorkoutID = workoutID
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))
-            guard highlightedWorkoutID == workoutID else { return }
+            guard highlight.workoutID == workoutID else { return }
             withAnimation(.easeOut(duration: 0.6)) {
-                highlightedWorkoutID = nil
+                highlight.workoutID = nil
             }
         }
     }

@@ -503,9 +503,13 @@ public enum UITestFixtureSeeder {
         case "review-layout": performances = [(Date(timeIntervalSince1970: 1_735_819_200), [(185, 5), (9999.99, 1000), (225, 1)])]
         case "accessibility-limits": performances = [(performances[0].0, [(10000, 1000), (9999.99, 1000), (225, 1)])]
         case "long-history":
-            // The heaviest set is far below the newest workouts, with a few older workouts under it.
+            // The best estimate is in the middle and the heaviest set is in the oldest workout, at the very end.
             performances = (0..<150).map { index in
-                let sets: [(Double?, Int)] = index == 140 ? [(315, 1)] : Array(repeating: (185, 5), count: 2 + index % 5)
+                let sets: [(Double?, Int)] = switch index {
+                case 75: [(300, 8)]
+                case 149: [(315, 1)]
+                default: Array(repeating: (185, 5), count: 2 + index % 5)
+                }
                 return (performances[0].0.addingTimeInterval(Double(index) * -172_800), sets)
             }
         default: break
