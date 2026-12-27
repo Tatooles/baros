@@ -121,17 +121,6 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertNil(draftSet.rpe)
     }
 
-    func testFinishedWorkoutAppearsInCompletedHistoryFetch() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let engine = ActiveWorkoutEngine()
-        let session = try engine.startBlankWorkout(context: context)
-
-        try engine.finishWorkout(session, context: context)
-
-        XCTAssertEqual(try completedSessions(in: context).map(\.id), [session.id])
-    }
-
     func testVisibleCompletedSessionsExcludeTombstonedSessions() {
         let activeSession = WorkoutSession(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000301")!,

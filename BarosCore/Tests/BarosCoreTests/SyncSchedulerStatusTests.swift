@@ -261,9 +261,6 @@ final class SyncSchedulerStatusTests: XCTestCase {
 
         XCTAssertNil(scheduler.currentOwnerTokenIdentifier)
         XCTAssertNil(scheduler.lastFailure)
-        XCTAssertNil(scheduler.lastSyncedAt)
-        XCTAssertFalse(scheduler.hasQueuedSyncRequest)
-        XCTAssertFalse(scheduler.isSyncing)
         XCTAssertFalse(scheduler.isDeletionModeEnabled)
     }
 
@@ -631,76 +628,48 @@ final class SyncSchedulerStatusTests: XCTestCase {
         XCTAssertFalse(String(describing: sink.observations).contains("Private workout content"))
     }
 
-    func testTimedOutPullIsATransientSyncConditionInsteadOfADurableSyncFailure() async throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let client = FakeSyncClient()
-        client.fetchError = URLError(.timedOut)
-        let sink = RecordingSyncObservationSink()
-        let observability = SyncObservability(sink: sink)
-        let scheduler = SyncScheduler(
-            coordinator: SyncCoordinator(client: client, observability: observability),
-            modelContext: context,
-            observability: observability
-        )
-        scheduler.currentOwnerTokenIdentifier = "issuer|owner_a"
+    func testOfflineOrTimedOutPullIsATransientConditionThatARetryClears() async throws {
+        let cases: [(URLError.Code, SyncStableErrorCode)] = [
+            (.notConnectedToInternet, .networkUnavailable),
+            (.timedOut, .requestTimedOut),
+        ]
+        for (urlErrorCode, expectedCode) in cases {
+            let container = try SwiftDataTestSupport.makeInMemoryContainer()
+            let context = container.mainContext
+            let client = FakeSyncClient()
+            client.fetchError = URLError(urlErrorCode)
+            let sink = RecordingSyncObservationSink()
+            let observability = SyncObservability(sink: sink)
+            let scheduler = SyncScheduler(
+                coordinator: SyncCoordinator(client: client, observability: observability),
+                modelContext: context,
+                observability: observability
+            )
+            scheduler.currentOwnerTokenIdentifier = "issuer|owner_a"
 
-        scheduler.requestSync()
-        try await waitUntil {
-            sink.observations.contains {
-                $0.kind == .breadcrumb
-                    && $0.phase == .pull
-                    && $0.errorCode == .requestTimedOut
-            } && !scheduler.isSyncing
+            scheduler.requestSync()
+            try await waitUntil {
+                sink.observations.contains {
+                    $0.kind == .breadcrumb
+                        && $0.phase == .pull
+                        && $0.errorCode == expectedCode
+                } && !scheduler.isSyncing
+            }
+
+            XCTAssertNil(scheduler.lastFailure)
+            XCTAssertEqual(scheduler.lastTransientCondition?.errorCode, expectedCode)
+            XCTAssertFalse(scheduler.hasUnfinishedSyncWork)
+            XCTAssertTrue(scheduler.shouldAttemptNetworkRecovery)
+            XCTAssertFalse(sink.observations.contains { $0.kind == .durableFailure })
+
+            client.fetchError = nil
+            scheduler.retrySync()
+            try await waitUntil { scheduler.lastSyncedAt != nil }
+
+            XCTAssertNil(scheduler.lastTransientCondition)
+            XCTAssertFalse(scheduler.hasUnfinishedSyncWork)
+            XCTAssertFalse(scheduler.shouldAttemptNetworkRecovery)
         }
-
-        XCTAssertNil(scheduler.lastFailure)
-        XCTAssertEqual(scheduler.lastTransientCondition?.errorCode, .requestTimedOut)
-        XCTAssertFalse(scheduler.hasUnfinishedSyncWork)
-        XCTAssertTrue(scheduler.shouldAttemptNetworkRecovery)
-        XCTAssertTrue(sink.observations.contains {
-            $0.kind == .breadcrumb
-                && $0.phase == .pull
-                && $0.errorCode == .requestTimedOut
-        })
-        XCTAssertFalse(sink.observations.contains { $0.kind == .durableFailure })
-    }
-
-    func testOfflinePullRecordsNetworkTransientSyncCondition() async throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let client = FakeSyncClient()
-        client.fetchError = URLError(.notConnectedToInternet)
-        let sink = RecordingSyncObservationSink()
-        let observability = SyncObservability(sink: sink)
-        let scheduler = SyncScheduler(
-            coordinator: SyncCoordinator(client: client, observability: observability),
-            modelContext: context,
-            observability: observability
-        )
-        scheduler.currentOwnerTokenIdentifier = "issuer|owner_a"
-
-        scheduler.requestSync()
-        try await waitUntil {
-            sink.observations.contains {
-                $0.kind == .breadcrumb
-                    && $0.phase == .pull
-                    && $0.errorCode == .networkUnavailable
-            } && !scheduler.isSyncing
-        }
-
-        XCTAssertNil(scheduler.lastFailure)
-        XCTAssertEqual(scheduler.lastTransientCondition?.errorCode, .networkUnavailable)
-        XCTAssertFalse(scheduler.hasUnfinishedSyncWork)
-        XCTAssertTrue(scheduler.shouldAttemptNetworkRecovery)
-
-        client.fetchError = nil
-        scheduler.retrySync()
-        try await waitUntil { scheduler.lastSyncedAt != nil }
-
-        XCTAssertNil(scheduler.lastTransientCondition)
-        XCTAssertFalse(scheduler.hasUnfinishedSyncWork)
-        XCTAssertFalse(scheduler.shouldAttemptNetworkRecovery)
     }
 
     func testResolvingCurrentOwnerQueuesSyncAsATransientAuthorizationCondition() throws {

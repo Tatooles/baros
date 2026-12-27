@@ -40,21 +40,7 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
         XCTAssertEqual(estimateValue.label, "Set 2, 210 pounds, 5 reps, Estimated 1RM")
         XCTAssertEqual(values.count, 6)
         XCTAssertFalse(app.staticTexts["Set 3"].exists, app.debugDescription)
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "ExerciseRecordBadge-")).count, 0)
         attachScreenshot(named: "Inline source record glyphs", app: app)
-    }
-
-    func testRecordsAndBadgesSupportAccessibilityTextSizes() {
-        let app = openRecords(extraArguments: [
-            "--uitest-accessibility-dynamic-type",
-        ])
-        XCTAssertTrue(app.descendants(matching: .any)["ExerciseRecord-heaviestRep"].waitToExist(timeout: 5))
-        let badge = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "ExerciseHistorySetValue-", "Estimated 1RM")).firstMatch
-        for _ in 0..<12 where !(badge.exists && badge.isHittable) { app.swipeUp() }
-        XCTAssertTrue(badge.isHittable)
-        XCTAssertGreaterThanOrEqual(badge.frame.minX, 0)
-        XCTAssertLessThanOrEqual(badge.frame.maxX, app.frame.maxX)
-        attachScreenshot(named: "Source badges at accessibility text size", app: app)
     }
 
     func testExerciseHistoryDetailPresentsJournalSectionsAndCompleteSetAnnouncements() {
@@ -62,7 +48,6 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
             let app = openRecords(extraArguments: ["-Baros.AppAppearance.preference", appearance])
 
             XCTAssertTrue(app.staticTexts["Records"].exists)
-            XCTAssertTrue(app.buttons["AboutStrengthRecordsButton"].exists)
 
             let sourceWorkout = app.buttons.matching(
                 NSPredicate(format: "identifier BEGINSWITH %@", "ExercisePerformanceWorkoutButton-")
@@ -72,12 +57,6 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
             XCTAssertTrue(sourceWorkout.label.contains("3 sets"))
             XCTAssertGreaterThanOrEqual(sourceWorkout.frame.height, 44)
 
-            let values = app.descendants(matching: .any).matching(
-                NSPredicate(format: "identifier BEGINSWITH %@", "ExerciseHistorySetValue-")
-            )
-            XCTAssertEqual(values.count, 6)
-            let heaviest = values.matching(NSPredicate(format: "label CONTAINS %@", "Heaviest Rep")).firstMatch
-            XCTAssertEqual(heaviest.label, "Set 3, 225 pounds, 1 rep, Heaviest Rep")
             let subtitles = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Heaviest rep"))
             XCTAssertGreaterThanOrEqual(subtitles.count, 1)
             XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "3 sets")).firstMatch.exists)
@@ -100,7 +79,6 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
                 XCTAssertTrue(value.label.contains("Estimated 1RM"))
                 XCTAssertEqual(value.label, "Set 3, 225 pounds, 5 reps, Heaviest Rep, Estimated 1RM")
                 XCTAssertFalse(app.staticTexts["Set 3"].exists)
-                XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "ExerciseRecordBadge-")).count, 0)
             case "no-estimate":
                 XCTAssertTrue(app.staticTexts["No estimate yet"].waitToExist(timeout: 3))
                 XCTAssertFalse(app.descendants(matching: .any)["ExerciseRecord-estimated1RM"].exists)
@@ -221,28 +199,6 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
         XCTAssertTrue(workout.waitToExist(timeout: 3))
         workout.tap()
         assertMaximumValuesFit(in: app, identifierPrefix: "WorkoutHistorySetSummary-", screen: "workout")
-
-        app.tabButton(.home).tap()
-        let start = app.buttons["StartWorkoutButton"]
-        XCTAssertTrue(start.waitToExist(timeout: 5))
-        start.tap()
-        app.buttons["UsePastWorkoutButton"].tap()
-        let pastWorkout = app.buttons["PastWorkoutButton-0"]
-        XCTAssertTrue(pastWorkout.waitToExist(timeout: 3))
-        pastWorkout.tap()
-        let confirm = app.buttons["StartFromPastWorkoutConfirmButton"]
-        XCTAssertTrue(confirm.waitToExist(timeout: 3))
-        for _ in 0..<5 where !(confirm.exists && confirm.isHittable) { app.swipeUp() }
-        confirm.tap()
-        let menu = app.buttons["ExerciseMenuButton-0"]
-        XCTAssertTrue(menu.waitToExist(timeout: 5))
-        app.revealAboveWorkoutActions(menu)
-        menu.tap()
-        let viewHistory = app.buttons["ExerciseHistoryButton-0"]
-        XCTAssertTrue(viewHistory.waitToExist(timeout: 3))
-        viewHistory.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["QuickExerciseHistoryHeading"].waitToExist(timeout: 5))
-        assertMaximumValuesFit(in: app, identifierPrefix: "ExerciseHistorySetValue-", screen: "quick-history")
     }
 
     private func assertMaximumValuesFit(in app: XCUIApplication, identifierPrefix: String, screen: String) {

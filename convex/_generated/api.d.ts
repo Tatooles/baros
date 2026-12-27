@@ -10,7 +10,12 @@
 
 import type * as authSmoke from "../authSmoke.js";
 import type * as crons from "../crons.js";
+import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as mcp_account from "../mcp/account.js";
+import type * as mcp_auth from "../mcp/auth.js";
+import type * as mcp_config from "../mcp/config.js";
+import type * as mcp_server from "../mcp/server.js";
 import type * as sync from "../sync.js";
 import type * as sync_errors from "../sync/errors.js";
 import type * as sync_merge from "../sync/merge.js";
@@ -26,7 +31,12 @@ import type {
 declare const fullApi: ApiFromModules<{
   authSmoke: typeof authSmoke;
   crons: typeof crons;
+  http: typeof http;
   "lib/auth": typeof lib_auth;
+  "mcp/account": typeof mcp_account;
+  "mcp/auth": typeof mcp_auth;
+  "mcp/config": typeof mcp_config;
+  "mcp/server": typeof mcp_server;
   sync: typeof sync;
   "sync/errors": typeof sync_errors;
   "sync/merge": typeof sync_merge;

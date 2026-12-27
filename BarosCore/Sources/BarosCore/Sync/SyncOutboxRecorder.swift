@@ -222,6 +222,32 @@ struct SyncOutboxRecorder {
         )
     }
 
+    /// For a record whose parent's delete is recorded too. The server deletes
+    /// what is under a deleted workout or logged exercise, so the record needs
+    /// its own delete only to replace an upload that is waiting or in flight.
+    func recordDeleteIfWaiting(
+        entityKind: SyncEntityKind,
+        entityID: UUID,
+        ownerTokenIdentifier: String?,
+        context: ModelContext,
+        now: Date
+    ) throws {
+        guard try activeEntry(
+            entityKind: entityKind,
+            entityID: entityID,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            context: context
+        ) != nil else { return }
+
+        try recordDelete(
+            entityKind: entityKind,
+            entityID: entityID,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            context: context,
+            now: now
+        )
+    }
+
     func markInFlight(_ entry: SyncOutboxEntry, now: Date) {
         entry.attemptCount += 1
         entry.lastAttemptAt = now

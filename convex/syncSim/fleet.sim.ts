@@ -850,16 +850,20 @@ export class SimDevice {
   deleteRecord(record: LocalRecord): void {
     const key = keyOf(record.kind, record.id);
     if (record.kind === "workoutSessions") {
-      // markDeletedCascade, then a delete entry for every record in the graph.
+      // markDeletedCascade. Installed builds queue a delete for every record
+      // in the graph. Current builds queue the workout's and leave the rest to
+      // the server, except where a child's upload is waiting.
+      const deleteChild = (child: LocalRecord) => {
+        this.markDeleted(child);
+        if (this.rule === "legacy" || this.hasActiveEntry(child.kind, child.id)) {
+          this.recordDelete(child.kind, child.id);
+        }
+      };
       this.markDeleted(record);
       this.recordDelete(record.kind, record.id);
       for (const loggedExercise of this.children("loggedExercises", record.id)) {
-        this.markDeleted(loggedExercise);
-        this.recordDelete(loggedExercise.kind, loggedExercise.id);
-        for (const set of this.children("loggedSets", loggedExercise.id)) {
-          this.markDeleted(set);
-          this.recordDelete(set.kind, set.id);
-        }
+        deleteChild(loggedExercise);
+        for (const set of this.children("loggedSets", loggedExercise.id)) deleteChild(set);
       }
     } else {
       this.markDeleted(record);
