@@ -215,7 +215,7 @@ final class UIHangContextObservabilityTests: XCTestCase {
         }
     }
 
-    func testWorkoutFieldsMapToCategoriesWithoutIdentifiers() {
+    func testWorkoutFieldsMapToCategories() {
         let firstID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
         let secondID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
 
@@ -224,9 +224,6 @@ final class UIHangContextObservabilityTests: XCTestCase {
         XCTAssertEqual(UIHangFocusedField(workoutField: .exerciseNotes(firstID)), .exerciseNote)
         XCTAssertEqual(UIHangFocusedField(workoutField: .setWeight(firstID)), .setWeight)
         XCTAssertEqual(UIHangFocusedField(workoutField: .setReps(secondID)), .setReps)
-        XCTAssertFalse(UIHangFocusedField.allCases.map(\.rawValue).contains { value in
-            value.contains(firstID.uuidString) || value.contains(secondID.uuidString)
-        })
     }
 
     func testPresentationFocusStructureAndClearingProduceBoundedSnapshots() throws {

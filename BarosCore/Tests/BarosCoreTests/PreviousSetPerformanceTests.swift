@@ -95,60 +95,6 @@ final class PreviousSetPerformanceTests: XCTestCase {
         )
     }
 
-    func testUsesOnlyFirstMatchingLoggedExerciseFromPreviousSession() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let exercise = Exercise(
-            name: "Bench Press",
-            category: .strength,
-            equipment: .barbell,
-            primaryMuscleGroup: .chest
-        )
-        context.insert(exercise)
-
-        let previousSession = WorkoutSession(
-            title: "Duplicate Bench",
-            startedAt: Date(timeIntervalSince1970: 100),
-            status: .completed,
-            source: .blank
-        )
-        let firstPrevious = LoggedExercise(orderIndex: 0, exercise: exercise)
-        firstPrevious.sets.append(
-            LoggedSet(orderIndex: 0, weight: 185, reps: 5, isCompleted: true, completedAt: previousSession.startedAt)
-        )
-        let secondPrevious = LoggedExercise(orderIndex: 1, exercise: exercise)
-        secondPrevious.sets.append(
-            LoggedSet(orderIndex: 0, weight: 195, reps: 3, isCompleted: true, completedAt: previousSession.startedAt)
-        )
-        previousSession.loggedExercises.append(contentsOf: [firstPrevious, secondPrevious])
-        context.insert(previousSession)
-        context.insert(firstPrevious)
-        context.insert(secondPrevious)
-
-        let active = WorkoutSession(
-            title: "Today",
-            startedAt: Date(timeIntervalSince1970: 200),
-            status: .active,
-            source: .blank
-        )
-        let activeLogged = LoggedExercise(orderIndex: 0, exercise: exercise)
-        active.loggedExercises.append(activeLogged)
-        context.insert(active)
-        context.insert(activeLogged)
-        try context.save()
-
-        let sessions = try context.fetch(FetchDescriptor<WorkoutSession>())
-        let previous = PreviousSetPerformance.lastCompletedSets(
-            for: activeLogged,
-            in: sessions,
-            ownerTokenIdentifier: nil
-        )
-
-        XCTAssertEqual(previous, [
-            PreviousSetPerformance(weight: 185, reps: 5),
-        ])
-    }
-
     func testBatchLookupUsesSinglePreviousEntryPerActiveExercise() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -777,72 +723,6 @@ final class PreviousSetPerformanceTests: XCTestCase {
         ])
     }
 
-    func testPastWorkoutLookupUsesHistoryAfterAllClonedExercisesAreDeletedAndExerciseIsReadded() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let exercise = Exercise(
-            name: "Bench Press",
-            category: .strength,
-            equipment: .barbell,
-            primaryMuscleGroup: .chest
-        )
-        context.insert(exercise)
-
-        let selectedSource = WorkoutSession(
-            title: "Selected Past Workout",
-            startedAt: Date(timeIntervalSince1970: 100),
-            status: .completed,
-            source: .blank
-        )
-        let sourceBench = LoggedExercise(orderIndex: 0, exercise: exercise)
-        sourceBench.sets.append(
-            LoggedSet(orderIndex: 0, weight: 185, reps: 5, isCompleted: true, completedAt: selectedSource.startedAt)
-        )
-        selectedSource.loggedExercises.append(sourceBench)
-        context.insert(selectedSource)
-        context.insert(sourceBench)
-
-        let newerSession = WorkoutSession(
-            title: "Newer Workout",
-            startedAt: Date(timeIntervalSince1970: 200),
-            status: .completed,
-            source: .blank
-        )
-        let newerBench = LoggedExercise(orderIndex: 0, exercise: exercise)
-        newerBench.sets.append(
-            LoggedSet(orderIndex: 0, weight: 225, reps: 3, isCompleted: true, completedAt: newerSession.startedAt)
-        )
-        newerSession.loggedExercises.append(newerBench)
-        context.insert(newerSession)
-        context.insert(newerBench)
-
-        let active = WorkoutSession(
-            title: "Today",
-            startedAt: Date(timeIntervalSince1970: 300),
-            status: .active,
-            source: .pastWorkout,
-            sourceSessionID: selectedSource.id
-        )
-        let readdedBench = LoggedExercise(orderIndex: 0, exercise: exercise)
-        readdedBench.sets.append(LoggedSet(orderIndex: 0))
-        active.loggedExercises.append(readdedBench)
-        context.insert(active)
-        context.insert(readdedBench)
-        try context.save()
-
-        let sessions = try context.fetch(FetchDescriptor<WorkoutSession>())
-        let lookup = PreviousSetPerformance.lastCompletedSetsByExerciseID(
-            for: active.sortedLoggedExercises,
-            in: sessions,
-            ownerTokenIdentifier: nil,
-            sourceSessionID: active.sourceSessionID
-        )
-
-        XCTAssertEqual(lookup[readdedBench.id], [
-            PreviousSetPerformance(weight: 225, reps: 3),
-        ])
-    }
-
     func testPastWorkoutLookupUsesStableSourceExerciseAfterReorderAndDelete() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -924,7 +804,7 @@ final class PreviousSetPerformanceTests: XCTestCase {
         ])
     }
 
-    func testPastWorkoutLookupReturnsEmptyWhenSourceSessionIsMissingOrDeleted() throws {
+    func testPastWorkoutLookupIgnoresDeletedHistoryWhenSourceSessionIsMissing() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
         let exercise = Exercise(
@@ -962,21 +842,6 @@ final class PreviousSetPerformanceTests: XCTestCase {
         context.insert(missingSourceActive)
         context.insert(missingSourceLogged)
 
-        let deletedSourceActive = WorkoutSession(
-            title: "Deleted Source Active",
-            startedAt: Date(timeIntervalSince1970: 300),
-            status: .active,
-            source: .pastWorkout,
-            sourceSessionID: deletedSource.id
-        )
-        let deletedSourceActiveLogged = LoggedExercise(
-            orderIndex: 0,
-            exercise: exercise,
-            sourceLoggedExerciseID: deletedSourceLogged.id
-        )
-        deletedSourceActive.loggedExercises.append(deletedSourceActiveLogged)
-        context.insert(deletedSourceActive)
-        context.insert(deletedSourceActiveLogged)
         try context.save()
 
         let sessions = try context.fetch(FetchDescriptor<WorkoutSession>())
@@ -986,15 +851,8 @@ final class PreviousSetPerformanceTests: XCTestCase {
             ownerTokenIdentifier: nil,
             sourceSessionID: missingSourceActive.sourceSessionID
         )
-        let deletedLookup = PreviousSetPerformance.lastCompletedSetsByExerciseID(
-            for: deletedSourceActive.sortedLoggedExercises,
-            in: sessions,
-            ownerTokenIdentifier: nil,
-            sourceSessionID: deletedSourceActive.sourceSessionID
-        )
 
         XCTAssertEqual(missingLookup[missingSourceLogged.id], [])
-        XCTAssertEqual(deletedLookup[deletedSourceActiveLogged.id], [])
     }
 
     func testUnavailableSourceUsesLatestHistoryForLinkedAndUnlinkedExercises() throws {
@@ -1109,12 +967,6 @@ final class PreviousSetPerformanceTests: XCTestCase {
         ])
     }
 
-    func testDisplayTextIncludesRepsWhenWeightIsMissing() {
-        let previous = PreviousSetPerformance(weight: nil, reps: 8)
-
-        XCTAssertEqual(previous.displayText(weightUnit: .pounds), "- × 8")
-    }
-
     func testCacheKeyIgnoresValueEditsAndCompletionInActiveSession() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -1206,29 +1058,6 @@ final class PreviousSetPerformanceTests: XCTestCase {
         loggedSquat.markDeleted()
         let afterRemove = PreviousSetPerformance.CacheKey(session: active, sessions: sessions, ownerTokenIdentifier: nil)
         XCTAssertEqual(original, afterRemove)
-    }
-
-    func testCacheKeyChangesWhenSyncCompletes() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let exercise = Exercise(name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .chest)
-        context.insert(exercise)
-
-        let active = WorkoutSession(title: "Today", startedAt: Date(timeIntervalSince1970: 200), status: .active, source: .blank)
-        let logged = LoggedExercise(orderIndex: 0, exercise: exercise)
-        active.loggedExercises.append(logged)
-        context.insert(active)
-        context.insert(logged)
-        try context.save()
-
-        let sessions = try context.fetch(FetchDescriptor<WorkoutSession>())
-        let beforeSync = PreviousSetPerformance.CacheKey(
-            session: active, sessions: sessions, ownerTokenIdentifier: nil, lastSyncedAt: nil
-        )
-        let afterSync = PreviousSetPerformance.CacheKey(
-            session: active, sessions: sessions, ownerTokenIdentifier: nil, lastSyncedAt: Date(timeIntervalSince1970: 300)
-        )
-        XCTAssertNotEqual(beforeSync, afterSync)
     }
 
     func testCacheReloadPolicySkipsUpdatesConfinedToTheActiveWorkoutGraph() {

@@ -499,18 +499,15 @@ describe("sync damage repair across devices", () => {
   };
 
   test("a revived workout stays split while the deleting device runs an installed build", async () => {
-    const report = await runScenario(installedFleet, { prepare: resurrection });
-    expect(report.failures.join("\n")).toMatch(/I1 d0L diverges/);
-    expect(report.failures.join("\n")).toMatch(/I4 resurrected: workoutSessions:dmg-ws1/);
-  });
-
-  test("the reviving device's stuck set edit drains on the new server even before any repair", async () => {
     let reviverOutbox: string[] = ["not run"];
-    await runScenario(installedFleet, { prepare: resurrection }, {
+    const report = await runScenario(installedFleet, { prepare: resurrection }, {
       onFinish: (fleet) => {
         reviverOutbox = fleet.devices[1].outboxSummary();
       },
     });
+    expect(report.failures.join("\n")).toMatch(/I1 d0L diverges/);
+    expect(report.failures.join("\n")).toMatch(/I4 resurrected: workoutSessions:dmg-ws1/);
+    // The reviving device's stuck set edit still drains, even before any repair.
     expect(reviverOutbox).toEqual([]);
   });
 

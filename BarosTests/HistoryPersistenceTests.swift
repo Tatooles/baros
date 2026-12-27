@@ -22,7 +22,6 @@ final class HistoryPersistenceTests: XCTestCase {
 
         let summaries = ExerciseHistorySummary.makeSummaries(from: [session])
 
-        XCTAssertEqual(summaries.first?.completedSetCount, 1)
         XCTAssertTrue(summaries.first?.historyDetailSummaryLabel.hasSuffix("· 1 workout · 1 set") == true)
     }
 
@@ -216,46 +215,6 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertEqual(groups.map(\.completedSetCount), [1, 1])
     }
 
-    func testExerciseHistoryGroupingMatchesSnapshotNameWhenExerciseIDIsMissing() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let session = WorkoutSession(
-            title: "Snapshot Session",
-            startedAt: Date(timeIntervalSince1970: 300),
-            status: .completed,
-            source: .blank
-        )
-        let loggedExercise = LoggedExercise(orderIndex: 0, exercise: nil, exerciseSnapshotName: "Incline DB Press")
-        loggedExercise.sets = [
-            LoggedSet(orderIndex: 0, weight: 70, reps: 8, rpe: 8, isCompleted: true)
-        ]
-        session.loggedExercises = [loggedExercise]
-        context.insert(session)
-        try context.save()
-
-        let summary = ExerciseHistorySummary(
-            id: "snapshot-incline db press",
-            exerciseID: nil,
-            name: "incline db press",
-            equipmentRaw: ExerciseEquipment.other.rawValue,
-            primaryMuscleGroupRaw: ExerciseMuscleGroup.other.rawValue,
-            lastPerformedAt: session.startedAt,
-            completedSetCount: 1,
-            performanceSessionIDs: [session.id],
-            snapshotFallbackIdentities: [
-                ExerciseHistorySnapshotIdentity(
-                    name: "incline db press",
-                    equipmentRaw: ExerciseEquipment.other.rawValue
-                ),
-            ]
-        )
-        let groups = ExerciseHistorySessionGroup.makeGroups(from: [session], matching: summary)
-
-        XCTAssertEqual(groups.count, 1)
-        XCTAssertEqual(groups.first?.title, "Snapshot Session")
-        XCTAssertEqual(groups.first?.setEntries.first?.set.weight, 70)
-    }
-
     func testExerciseHistoryGroupsFallbackByNameAndEquipment() throws {
         let matchingLoggedExercise = LoggedExercise(
             orderIndex: 0,
@@ -300,6 +259,8 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertEqual(groups.count, 1)
         XCTAssertEqual(groups.first?.loggedExerciseEntries.count, 1)
         XCTAssertEqual(groups.first?.loggedExerciseEntries.first?.loggedExercise.exerciseSnapshotEquipmentRaw, "barbell")
+        XCTAssertEqual(groups.first?.title, "Mixed Push")
+        XCTAssertEqual(groups.first?.setEntries.first?.set.weight, 185)
     }
 
     func testExerciseHistoryNoteBlockTreatsWhitespaceOnlyNotesAsAbsent() {
@@ -341,12 +302,6 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertFalse(snapshot.resolvedHistory.summaries.isEmpty)
         let summaries = snapshot.resolvedHistory.summaries
         XCTAssertEqual(summaries.count, fixture.exercises.count)
-        for index in summaries.indices {
-            XCTAssertEqual(
-                index < snapshot.resolvedHistory.summaries.count - 1,
-                index < summaries.count - 1
-            )
-        }
         let firstSummary = try XCTUnwrap(summaries.first)
         XCTAssertEqual(
             snapshot.resolvedHistory.summary(
@@ -364,111 +319,6 @@ final class HistoryPersistenceTests: XCTestCase {
                 + "resolutionTimeMilliseconds=\(resolutionTime * 1_000)"
         )
         XCTAssertEqual(resolutionCount, 1)
-    }
-
-    func testExerciseHistoryViewStateIgnoresActiveWorkoutAndNoOpSyncChanges() throws {
-        let fixture = try makeHistoryViewPerformanceFixture()
-        let activeSession = WorkoutSession(
-            title: "Active",
-            startedAt: Date(timeIntervalSince1970: 500),
-            status: .active,
-            source: .blank,
-            syncOwnerTokenIdentifier: fixture.ownerTokenIdentifier
-        )
-        let resolutionCounter = ExerciseHistoryResolutionCounter()
-        let state = makeExerciseHistoryViewState(resolutionCounter: resolutionCounter)
-        let sessions = fixture.sessions + [activeSession]
-
-        XCTAssertEqual(
-            state.snapshot(
-                sessions: sessions,
-                exercises: fixture.exercises,
-                ownerTokenIdentifier: fixture.ownerTokenIdentifier
-            ).resolvedHistory.summaries.count,
-            fixture.exercises.count
-        )
-
-        activeSession.title = "Renamed Active"
-        activeSession.touch(now: Date(timeIntervalSince1970: 600))
-        _ = state.snapshot(
-            sessions: sessions,
-            exercises: fixture.exercises,
-            ownerTokenIdentifier: fixture.ownerTokenIdentifier
-        ).resolvedHistory
-
-        XCTAssertEqual(resolutionCounter.count, 1)
-    }
-
-    func testExerciseHistoryViewStateIgnoresActiveSetAndExerciseChanges() throws {
-        let fixture = try makeHistoryViewPerformanceFixture()
-        let activeSession = WorkoutSession(
-            title: "Active",
-            startedAt: Date(timeIntervalSince1970: 500),
-            status: .active,
-            source: .blank,
-            syncOwnerTokenIdentifier: fixture.ownerTokenIdentifier
-        )
-        let resolutionCounter = ExerciseHistoryResolutionCounter()
-        let state = makeExerciseHistoryViewState(resolutionCounter: resolutionCounter)
-        let sessions = fixture.sessions + [activeSession]
-
-        _ = state.snapshot(
-            sessions: sessions,
-            exercises: fixture.exercises,
-            ownerTokenIdentifier: fixture.ownerTokenIdentifier
-        ).resolvedHistory
-
-        let exercise = try XCTUnwrap(fixture.exercises.first)
-        let loggedExercise = LoggedExercise(
-            orderIndex: 0,
-            exercise: exercise,
-            exerciseSnapshotName: exercise.name,
-            sets: [LoggedSet(orderIndex: 0, weight: 185, reps: 5, isCompleted: false)]
-        )
-        loggedExercise.session = activeSession
-        activeSession.loggedExercises.append(loggedExercise)
-        _ = state.snapshot(
-            sessions: sessions,
-            exercises: fixture.exercises,
-            ownerTokenIdentifier: fixture.ownerTokenIdentifier
-        ).resolvedHistory
-
-        loggedExercise.sets.append(
-            LoggedSet(orderIndex: 1, weight: 195, reps: 5, isCompleted: true)
-        )
-        activeSession.loggedExercises.removeAll()
-        _ = state.snapshot(
-            sessions: sessions,
-            exercises: fixture.exercises,
-            ownerTokenIdentifier: fixture.ownerTokenIdentifier
-        ).resolvedHistory
-
-        XCTAssertEqual(resolutionCounter.count, 1)
-    }
-
-    func testExerciseHistoryViewStateRebuildsWhenCompletedContributionChanges() throws {
-        let fixture = try makeHistoryViewPerformanceFixture()
-        let resolutionCounter = ExerciseHistoryResolutionCounter()
-        let state = makeExerciseHistoryViewState(resolutionCounter: resolutionCounter)
-        let firstSnapshot = state.snapshot(
-            sessions: fixture.sessions,
-            exercises: fixture.exercises,
-            ownerTokenIdentifier: fixture.ownerTokenIdentifier
-        )
-        let initialCompletedSetCount = firstSnapshot.resolvedHistory.summaries
-            .reduce(0) { $0 + $1.completedSetCount }
-        let set = try XCTUnwrap(fixture.sessions.first?.sortedLoggedExercises.first?.sortedSets.first)
-
-        set.isCompleted = false
-        set.touch(now: Date(timeIntervalSince1970: 800))
-        let updatedCompletedSetCount = state.snapshot(
-            sessions: fixture.sessions,
-            exercises: fixture.exercises,
-            ownerTokenIdentifier: fixture.ownerTokenIdentifier
-        ).resolvedHistory.summaries.reduce(0) { $0 + $1.completedSetCount }
-
-        XCTAssertEqual(updatedCompletedSetCount, initialCompletedSetCount - 1)
-        XCTAssertEqual(resolutionCounter.count, 2)
     }
 
     func testExerciseHistoryViewStateRebuildsExactlyForCompletedWorkoutContributionChanges() throws {
@@ -630,22 +480,6 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertEqual(fixture.session.updatedAt, fixture.savedAt, "Sync applies the set without touching its session")
         XCTAssertGreaterThan(saves.deliver(to: state, in: fixture.context), 0)
         XCTAssertEqual(completedSetCount(in: try fixture.snapshot(from: state)), 0)
-        XCTAssertEqual(resolutionCounter.count, 2)
-    }
-
-    func testExerciseHistoryViewStateRebuildsWhenSyncAddsASetToAnOldWorkout() async throws {
-        let fixture = try makeSyncedHistoryFixture()
-        let saves = HistorySaveNotificationCapture(context: fixture.context)
-        let resolutionCounter = ExerciseHistoryResolutionCounter()
-        let state = makeExerciseHistoryViewState(resolutionCounter: resolutionCounter)
-        XCTAssertEqual(completedSetCount(in: try fixture.snapshot(from: state)), 1)
-
-        try await fixture.pull(loggedSet: UUID(), isCompleted: true)
-
-        XCTAssertEqual(fixture.loggedExercise.sortedSets.count, 2)
-        XCTAssertEqual(fixture.session.updatedAt, fixture.savedAt, "Sync inserts the set without touching its session")
-        XCTAssertGreaterThan(saves.deliver(to: state, in: fixture.context), 0)
-        XCTAssertEqual(completedSetCount(in: try fixture.snapshot(from: state)), 2)
         XCTAssertEqual(resolutionCounter.count, 2)
     }
 

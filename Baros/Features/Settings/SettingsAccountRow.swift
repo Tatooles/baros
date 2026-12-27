@@ -59,7 +59,7 @@ private func accountFullName(firstName: String?, lastName: String?) -> String? {
 struct SettingsAccountRow: View {
     @Environment(Clerk.self) private var clerk
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Query private var workouts: [WorkoutSession]
+    @Environment(\.modelContext) private var modelContext
     /// Presented by `settingsAccountSheets(_:)` on the Settings Form. On iOS 26.4,
     /// a sheet attached inside a Form row loops in SwiftUI updates and never appears.
     @Binding var presentedSheet: SettingsAccountSheet?
@@ -71,7 +71,7 @@ struct SettingsAccountRow: View {
     var body: some View {
         Button {
             if displayState.isSignedIn {
-                presentedSheet = workouts.contains { $0.status == .active && !$0.isDeleted }
+                presentedSheet = WorkoutRecovery.hasActiveSession(context: modelContext)
                     ? .account : (hasPendingSessionTasks(clerk: clerk) ? .auth : .userProfile)
             } else {
                 presentedSheet = .auth
