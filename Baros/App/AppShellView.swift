@@ -6,88 +6,22 @@ import UIKit
 struct AppShellView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.modelContext) private var modelContext
-    @Environment(SyncScheduler.self) private var syncScheduler
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @Environment(AppleHealthController.self) private var appleHealthController
-    @Environment(\.syncRecoveryAction) private var syncRecoveryAction
     @Bindable var navigationState: AppNavigationState
     @Bindable var activeWorkoutEngine: ActiveWorkoutEngine
     let workoutLiveActivityCoordinator: WorkoutLiveActivityCoordinator
     private let firstRunStore = FirstRunExperienceStore()
-    @State private var dismissedSyncFailureSignature: String?
     @State private var launchPresentation: LaunchExperiencePresentation?
     @State private var hasMadeLaunchExperienceDecision = false
     @State private var prepareActiveWorkoutForMinimization: (() -> Void)?
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
-    @Query(filter: SyncOutboxEntry.needsAttention) private var failedOutboxEntries: [SyncOutboxEntry]
 
     private var activeSession: WorkoutSession? {
         WorkoutSession.visibleActiveSessions(
             from: sessions,
             ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
         ).first
-    }
-
-    private var failedV1OutboxEntries: [SyncOutboxEntry] {
-        failedOutboxEntries.filter { entry in
-            guard entry.isActive else { return false }
-            guard entry.entityKind?.isV1Synced == true else { return false }
-            if let owner = syncScheduler.currentOwnerTokenIdentifier {
-                return entry.ownerTokenIdentifier == owner || entry.ownerTokenIdentifier == nil
-            }
-            return false
-        }
-    }
-
-    private var syncDisplayState: SyncStatusDisplayState {
-        let failedEntries = failedV1OutboxEntries
-        return SyncStatusDisplayState.make(
-            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
-            isSyncing: syncScheduler.isSyncing,
-            networkAvailability: syncScheduler.networkAvailability,
-            transientCondition: syncScheduler.lastTransientCondition?.errorCode,
-            hasQueuedSyncRequest: syncScheduler.hasQueuedSyncRequest,
-            lastSyncedAt: syncScheduler.lastSyncedAt,
-            lastFailureMessage: syncScheduler.lastFailure?.message,
-            lastFailureReason: syncScheduler.lastFailure?.reason,
-            // The banner never shows the waiting count; Settings does.
-            pendingCount: 0,
-            failedCount: failedEntries.filter { $0.status == .failed }.count,
-            blockedEntityKinds: failedEntries.filter { $0.status == .blocked }.compactMap(\.entityKind)
-        )
-    }
-
-    private var currentSyncFailureSignature: String? {
-        var components: [String] = []
-        if let lastFailure = syncScheduler.lastFailure {
-            components.append("scheduler:\(lastFailure.occurredAt.timeIntervalSince1970):\(lastFailure.reason):\(lastFailure.message)")
-        }
-        let failedEntries = failedV1OutboxEntries
-            .filter { $0.status == .failed || $0.status == .blocked }
-            .sorted { lhs, rhs in lhs.id.uuidString < rhs.id.uuidString }
-        for entry in failedEntries {
-            components.append(
-                [
-                    entry.id.uuidString,
-                    entry.entityKindRaw,
-                    entry.operationRaw,
-                    entry.statusRaw,
-                    String(entry.attemptCount),
-                    String(entry.updatedAt.timeIntervalSince1970),
-                    entry.lastErrorMessage ?? "",
-                ].joined(separator: "|")
-            )
-        }
-        guard !components.isEmpty else { return nil }
-        return components.joined(separator: "\n")
-    }
-
-    private var shouldShowGlobalSyncFailureBanner: Bool {
-        SyncFailureNoticePresentation().shouldShowNotice(
-            showsGlobalFailureNotice: syncDisplayState.showsGlobalFailureNotice,
-            currentFailureSignature: currentSyncFailureSignature,
-            dismissedFailureSignature: dismissedSyncFailureSignature
-        )
     }
 
     var body: some View {
@@ -125,17 +59,7 @@ struct AppShellView: View {
                 Text("Your workout was saved. Save it as a template from History.")
             }
             .safeAreaInset(edge: .bottom) {
-                if shouldShowGlobalSyncFailureBanner {
-                    GlobalSyncFailureBanner(
-                        title: syncDisplayState.failureNoticeTitle ?? "Cloud sync failed",
-                        message: syncDisplayState.failureNoticeMessage ?? "Your data is saved on this iPhone.",
-                        retry: { syncRecoveryAction(.manualRetry) },
-                        details: { navigationState.openSyncSettings() },
-                        dismiss: { dismissGlobalSyncFailureBanner() }
-                    )
-                    .padding(.horizontal, AppTheme.shellPadding)
-                    .padding(.bottom, 8)
-                }
+                GlobalSyncFailureNotice(navigationState: navigationState)
             }
             .sheet(isPresented: activeWorkoutPresentationBinding, onDismiss: {
                 activeWorkoutEngine.clearSetSaveIfInaccessible(in: activeSession)
@@ -297,9 +221,9 @@ struct AppShellView: View {
                 HomeView(
                     navigationState: navigationState,
                     activeWorkoutEngine: activeWorkoutEngine,
-                    activeSession: activeSession,
-                    presentWorkout: { navigationState.presentActiveWorkout() }
+                    activeSession: activeSession
                 )
+                .equatable()
             }
             .tabItem {
                 Label(AppTab.home.title, systemImage: AppTab.home.symbolName)
@@ -420,13 +344,6 @@ struct AppShellView: View {
         firstRunStore.markWhatsNewSeen(version: release.version)
         firstRunStore.markAppVersionProcessed(AppBuildInfo.current.version)
     }
-
-    private func dismissGlobalSyncFailureBanner() {
-        dismissedSyncFailureSignature = SyncFailureNoticePresentation().dismissedSignature(
-            currentFailureSignature: currentSyncFailureSignature,
-            dismissedFailureSignature: dismissedSyncFailureSignature
-        )
-    }
 }
 
 private extension View {
@@ -475,6 +392,66 @@ private struct ActiveWorkoutPresentationCompletionObserver: UIViewControllerRepr
             hasReportedAppearance = true
             onPresentationCompleted()
         }
+    }
+}
+
+/// The only view in the shell that reads sync state. That state changes at every step of a sync and
+/// every upload saves an outbox entry, so reading either in `AppShellView` rebuilds every tab.
+private struct GlobalSyncFailureNotice: View {
+    @Environment(SyncScheduler.self) private var syncScheduler
+    @Environment(\.syncRecoveryAction) private var syncRecoveryAction
+    let navigationState: AppNavigationState
+    @State private var dismissedFailureSignature: String?
+    @Query(filter: SyncOutboxEntry.needsAttention) private var failedOutboxEntries: [SyncOutboxEntry]
+    private let presentation = SyncFailureNoticePresentation()
+
+    var body: some View {
+        let failedEntries = presentation.reportedEntries(
+            in: failedOutboxEntries,
+            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier
+        )
+        let displayState = displayState(failedEntries: failedEntries)
+        let failureSignature = presentation.failureSignature(
+            lastFailure: syncScheduler.lastFailure,
+            failedEntries: failedEntries
+        )
+        if presentation.shouldShowNotice(
+            showsGlobalFailureNotice: displayState.showsGlobalFailureNotice,
+            currentFailureSignature: failureSignature,
+            dismissedFailureSignature: dismissedFailureSignature
+        ) {
+            GlobalSyncFailureBanner(
+                title: displayState.failureNoticeTitle ?? "Cloud sync failed",
+                message: displayState.failureNoticeMessage ?? "Your data is saved on this iPhone.",
+                retry: { syncRecoveryAction(.manualRetry) },
+                details: { navigationState.openSyncSettings() },
+                dismiss: {
+                    dismissedFailureSignature = presentation.dismissedSignature(
+                        currentFailureSignature: failureSignature,
+                        dismissedFailureSignature: dismissedFailureSignature
+                    )
+                }
+            )
+            .padding(.horizontal, AppTheme.shellPadding)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func displayState(failedEntries: [SyncOutboxEntry]) -> SyncStatusDisplayState {
+        SyncStatusDisplayState.make(
+            ownerTokenIdentifier: syncScheduler.currentOwnerTokenIdentifier,
+            isSyncing: syncScheduler.isSyncing,
+            networkAvailability: syncScheduler.networkAvailability,
+            transientCondition: syncScheduler.lastTransientCondition?.errorCode,
+            hasQueuedSyncRequest: syncScheduler.hasQueuedSyncRequest,
+            lastSyncedAt: syncScheduler.lastSyncedAt,
+            lastFailureMessage: syncScheduler.lastFailure?.message,
+            lastFailureReason: syncScheduler.lastFailure?.reason,
+            // The banner never shows the waiting count; Settings does.
+            pendingCount: 0,
+            failedCount: failedEntries.filter { $0.status == .failed }.count,
+            blockedEntityKinds: failedEntries.filter { $0.status == .blocked }.compactMap(\.entityKind)
+        )
     }
 }
 
