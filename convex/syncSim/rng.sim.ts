@@ -4,7 +4,7 @@
 export class Rng {
   private state: number;
 
-  constructor(readonly seed: number) {
+  constructor(seed: number) {
     this.state = seed >>> 0 || 0x9e3779b9;
   }
 

@@ -2,7 +2,6 @@
 // per-environment values (bundle ID, display name, Clerk, Convex, Sentry).
 // In xcconfig files "//" starts a comment, so URLs write "://" as ":/$()/".
 
-PRODUCT_NAME = Baros
 SDKROOT = iphoneos
 TARGETED_DEVICE_FAMILY = 1
 SUPPORTS_MACCATALYST = NO

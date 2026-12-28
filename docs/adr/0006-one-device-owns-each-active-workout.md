@@ -27,7 +27,6 @@ device is a device, not the Current Owner account.
   Health copy under ADR 0005, unless it hands that one write to the other device
   by claim, as 1.6 does. The Health ledger names writers by role,
   `thisDevice` and `pairedDevice`, so the same recorder runs on either device.
-  PR #529 renames them from `iPhone` and `watch`.
 - **A standalone Watch owns its workout.** A workout started on the Watch without
   the iPhone is owned by the Watch and stays local to the Watch until it is
   finished. Active Workouts still never sync (ADR 0004). The finished workout
