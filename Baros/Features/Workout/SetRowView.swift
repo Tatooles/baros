@@ -465,6 +465,7 @@ struct SetRowView: View, @MainActor Equatable {
                     .padding(.vertical, 4)
             }
             .animation(.easeOut(duration: 0.15), value: isFocused)
+            .reportsEditedSetCell(isFocused)
             .accessibilityLabel(placeholder)
             .accessibilityValue(suggestion.map { "Suggested \($0)" }
                 ?? (text.wrappedValue.isEmpty ? placeholder : text.wrappedValue))

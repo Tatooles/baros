@@ -34,17 +34,23 @@ extension View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .background {
+        .reportsEditedSetCell(isEditing)
+    }
+
+    func reportsEditedSetCell(_ isEditing: Bool) -> some View {
+        background {
             if isEditing {
                 GeometryReader { proxy in
-                    Color.clear.preference(key: SetTimeCellBottomKey.self, value: proxy.frame(in: .global).maxY)
+                    Color.clear.preference(key: EditedSetCellBottomKey.self, value: proxy.frame(in: .global).maxY)
                 }
             }
         }
     }
 
-    func revealsSetTimeCell(editing: AnyHashable?) -> some View {
-        modifier(SetTimeCellReveal(editing: editing))
+    /// Scrolls the edited cell clear of the keyboard when the system doesn't:
+    /// for the time wheels, and when a text field's keyboard replaces them.
+    func revealsEditedSetCell(editing: AnyHashable?) -> some View {
+        modifier(EditedSetCellReveal(editing: editing))
     }
 }
 
@@ -215,7 +221,7 @@ private final class SetTimeWheelsInputView: UIInputView, UIPickerViewDataSource,
     }
 }
 
-private struct SetTimeCellBottomKey: PreferenceKey {
+private struct EditedSetCellBottomKey: PreferenceKey {
     static let defaultValue: CGFloat? = nil
 
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
@@ -223,7 +229,7 @@ private struct SetTimeCellBottomKey: PreferenceKey {
     }
 }
 
-private struct SetTimeCellReveal: ViewModifier {
+private struct EditedSetCellReveal: ViewModifier {
     let editing: AnyHashable?
     @State private var position = ScrollPosition()
     @State private var geometry = Geometry()
@@ -258,7 +264,7 @@ private struct SetTimeCellReveal: ViewModifier {
                     reveal()
                 }
             }
-            .onPreferenceChange(SetTimeCellBottomKey.self) { [geometry] bottom in
+            .onPreferenceChange(EditedSetCellBottomKey.self) { [geometry] bottom in
                 geometry.cellBottom = bottom.map { $0 + geometry.offset }
             }
             .onChange(of: editing) { _, editing in
@@ -272,8 +278,9 @@ private struct SetTimeCellReveal: ViewModifier {
 
     private func reveal() {
         guard let cellBottom = geometry.cellBottom else { return }
-        let covered = cellBottom - geometry.offset + 12 - geometry.visibleBottom
-        guard covered > 0 else { return }
+        let covered = cellBottom - geometry.offset - geometry.visibleBottom
+        // The system's own reveal stops here, inside the clear room above `KeyboardBar`.
+        guard covered > 12 else { return }
         withAnimation(.smooth(duration: 0.25)) {
             // The offset counts from under the top bars; a scroll target counts from below them.
             position.scrollTo(y: geometry.offset + geometry.topInset + covered)

@@ -16,26 +16,53 @@ extension View {
     }
 }
 
-/// Floats over the set rows, so a near miss counts as Done instead of
-/// editing or checking off the set underneath.
-struct KeyboardDoneButton: View {
+/// The row of buttons above the keyboard. Taps that miss a button stop here
+/// instead of reaching the set scrolled behind the row.
+struct KeyboardBar<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            content
+        }
+        .frame(minHeight: 50)
+        .padding(.horizontal, AppTheme.shellPadding)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background {
+            AppTheme.canvasBackground
+                .ignoresSafeArea(edges: .bottom)
+                .onTapGesture {}
+                .accessibilityHidden(true)
+        }
+        // The keyboard reveal clears the text field, not the taller highlight
+        // around its set. This room keeps the whole set above the row.
+        .padding(.top, 14)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+}
+
+struct KeyboardBarButton: View {
+    let title: String
+    var isProminent = false
     let accessibilityIdentifier: String
     let action: () -> Void
 
     var body: some View {
-        Button("Done", action: action)
-            .font(.system(size: 16, weight: .semibold))
-            .buttonStyle(.glass)
-            .accessibilityIdentifier(accessibilityIdentifier)
-            .background {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: action)
-                    .accessibilityHidden(true)
-                    .padding(.vertical, -12)
-                    .padding(.leading, -24)
-                    .padding(.trailing, -AppTheme.shellPadding)
-            }
+        Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(AppTheme.brandAccentForeground)
+                .padding(.horizontal, 20)
+                .frame(minWidth: 108, maxWidth: isProminent ? .infinity : nil, minHeight: 50)
+                .glassEffect(
+                    isProminent ? .regular.tint(AppTheme.brandAccentMuted).interactive() : .regular.interactive(),
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 }
 
@@ -441,6 +468,7 @@ struct WorkoutNumericTextField<Focus: Hashable>: View {
                     focusedField: focusedField
                 )
             }
+            .reportsEditedSetCell(focusedField.wrappedValue == focusTarget)
             .accessibilityIdentifier(accessibilityIdentifier)
     }
 }

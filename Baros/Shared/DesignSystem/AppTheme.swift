@@ -48,16 +48,6 @@ enum AppTheme {
     static let brandAccentMuted = BarosBrand.brandAccentMuted
     static let brandFocus = brandAccentForeground
     static let completedSetFill = brandAccentMuted
-    static let keyboardBandFill = BarosAdaptiveColor.dynamic(
-        light: 0xECECF0,
-        dark: 0x1C1C1E
-    )
-    static let keyboardBandShadow = BarosAdaptiveColor.dynamic(
-        light: 0x000000,
-        lightAlpha: 0.08,
-        dark: 0x000000,
-        darkAlpha: 0.5
-    )
     static let setFieldWell = BarosAdaptiveColor.dynamic(
         light: 0x09121D,
         lightAlpha: 0.045,

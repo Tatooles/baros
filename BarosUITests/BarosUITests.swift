@@ -1203,11 +1203,14 @@ final class BarosUITests: XCTestCase {
         assertClearOfWorkoutChrome(target, in: app)
 
         let done = app.buttons["DismissKeyboardButton"]
-        done.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: -50, dy: 0)).tap()
-        XCTAssertTrue(waitForKeyboardFocus(on: target), "The bar doesn't pass taps to the set it covers")
-        done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -8)).tap()
-        XCTAssertTrue(waitForAbsence(done, timeout: 3), "A near miss counts as Done")
-        XCTAssertFalse(app.buttons["Mark set incomplete"].exists)
+        let checkmarkX = app.buttons["SetCompletionButton-0-0"].frame.midX
+        for y in [done.frame.minY - 6, done.frame.maxY + 4] {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: checkmarkX, dy: y)).tap()
+        }
+        XCTAssertFalse(app.buttons["Mark set incomplete"].exists, "Taps beside Done don't reach the set behind it")
+        XCTAssertTrue(waitForKeyboardFocus(on: target))
+        done.tap()
+        XCTAssertTrue(waitForAbsence(done, timeout: 3))
     }
 
     @MainActor
@@ -2533,6 +2536,7 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitToExist(timeout: 3))
         let doneButton = app.buttons["DismissKeyboardButton"]
         XCTAssertTrue(doneButton.waitToExist(timeout: 3))
+        waitForStableFrame(of: notesField)
         XCTAssertLessThan(notesField.frame.maxY, doneButton.frame.minY - 8)
 
         notesField.typeText("Pause reps")
@@ -4807,7 +4811,7 @@ extension XCUIApplication {
     var workoutActionBarTop: CGFloat? {
         let chrome = [buttons["ActiveWorkoutEditButton"], buttons["AddExerciseButton"], buttons["DismissKeyboardButton"]]
         let tops = chrome.filter { $0.exists && $0.frame.minY > frame.midY * 0.9 }.map(\.frame.minY)
-        return tops.min().map { $0 - 8 }
+        return tops.min().map { $0 - 12 }
     }
 
     func revealAboveWorkoutActions(_ element: XCUIElement) {
