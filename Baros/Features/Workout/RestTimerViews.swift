@@ -1,27 +1,21 @@
 import BarosCore
 import SwiftUI
 
-struct RestGutterAnchorKey: PreferenceKey {
-    static let defaultValue: [UUID: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [UUID: Anchor<CGRect>], nextValue: () -> [UUID: Anchor<CGRect>]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
 struct RestSetDivider: View {
-    let setID: UUID
     let slot: RestTimerSlot
     let timer: RestTimerCoordinator
-    @ScaledMetric(relativeTo: .caption2) private var gutterHeight = 18
-    @ScaledMetric(relativeTo: .caption2) private var badgeWidth = 48
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
             if let period = slot.period {
-                RestGutter(setID: setID, period: period, timer: timer, height: max(18, gutterHeight), badgeWidth: badgeWidth)
+                RestRow(period: period, timer: timer)
                     .id(period.rest.id)
                     .transition(.opacity)
+                    .onScrollVisibilityChange(threshold: 0.6) { visible in
+                        timer.reportInlineVisibility(visible, restID: period.rest.id)
+                    }
+                    .onDisappear { timer.reportInlineVisibility(false, restID: period.rest.id) }
             } else {
                 Color.clear.frame(height: 1)
             }
@@ -30,158 +24,186 @@ struct RestSetDivider: View {
     }
 }
 
-private struct RestGutter: View {
-    let setID: UUID
+private struct RestRow: View {
     let period: RestTimerPeriod
     let timer: RestTimerCoordinator
-    let height: CGFloat
-    let badgeWidth: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hasAppeared = false
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        HStack(spacing: 10) {
-            Color.clear.frame(width: badgeWidth)
-            RestProgressBar(period: period)
-        }
-        .frame(height: height)
-        .opacity(restTimerReducesMotion(reduceMotion) && !hasAppeared ? 0 : 1)
-        .onAppear {
-            withAnimation(restTimerReducesMotion(reduceMotion) ? .easeOut(duration: 0.15) : nil) { hasAppeared = true }
-        }
-        .anchorPreference(key: RestGutterAnchorKey.self, value: .bounds) { [setID: $0] }
-        .onScrollVisibilityChange(threshold: 0.6) { visible in
-            timer.reportInlineVisibility(visible, restID: period.rest.id, setID: setID)
-        }
-        .onDisappear { timer.reportInlineVisibility(false, restID: period.rest.id, setID: setID) }
-    }
-}
-
-private struct RestProgressBar: View {
-    let period: RestTimerPeriod
-
-    var body: some View {
-        TimelineView(.periodic(from: period.rest.startedAt, by: 1)) { timeline in
-            Capsule()
-                .fill(AppTheme.subtleBorder)
-                .overlay {
-                    Capsule()
-                        .fill(AppTheme.brandAccentFill)
-                        .scaleEffect(
-                            x: period.isFinished ? 0 : period.rest.remainingFraction(at: timeline.date), y: 1,
-                            anchor: .leading)
+        Group {
+            if period.rest.wasSkipped {
+                HStack {
+                    Text("Rest skipped").foregroundStyle(AppTheme.textSecondary)
+                    Spacer(minLength: 4)
+                    RestUndoButton(period: period, timer: timer)
                 }
-        }
-        .frame(height: 3)
-        .accessibilityHidden(true)
-    }
-}
+            } else if period.isFinished {
+                Label("Rest over", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(AppTheme.brandAccentForeground)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TimelineView(.periodic(from: period.rest.startedAt, by: 1)) { timeline in
+                    let layout = size.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                        : AnyLayout(HStackLayout(spacing: 6))
+                    layout {
+                        HStack(spacing: 6) {
+                            Image(systemName: "timer")
+                                .foregroundStyle(AppTheme.brandAccentForeground)
+                            RestTimeText(period: period, date: timeline.date)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Rest timer")
+                        .accessibilityIdentifier("RestTimerValue")
+                        .accessibilityValue(restSpokenValue(period, at: timeline.date))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
 
-struct RestGutterOverlay: View {
-    let anchors: [UUID: Anchor<CGRect>]
-    let slots: [(UUID, RestTimerSlot)]
-    let timer: RestTimerCoordinator
-
-    var body: some View {
-        GeometryReader { proxy in
-            ForEach(slots, id: \.0) { setID, slot in
-                if let period = slot.period, let anchor = anchors[setID] {
-                    let rect = proxy[anchor]
-                    ZStack(alignment: .topLeading) {
-                        Color.clear
-                        RestInlineControls(period: period, timer: timer)
-                            .fixedSize()
-                            .alignmentGuide(.leading) { _ in -rect.minX }
-                            .alignmentGuide(.top) { dimensions in
-                                dimensions[VerticalAlignment.center] - rect.midY
+                        RestActions(period: period, timer: timer)
+                    }
+                    .overlay(alignment: .bottom) {
+                        Capsule()
+                            .fill(AppTheme.subtleBorder)
+                            .overlay {
+                                Capsule().fill(AppTheme.brandAccentFill)
+                                    .scaleEffect(x: period.rest.remainingFraction(at: timeline.date), y: 1, anchor: .leading)
                             }
+                            .frame(height: 2.5)
+                            .accessibilityHidden(true)
                     }
                 }
             }
         }
+        .font(.footnote.weight(.semibold))
+        .frame(minHeight: 44)
+        .padding(.bottom, 4)
     }
 }
 
-private struct RestInlineControls: View {
+struct RestUndoButton: View {
     let period: RestTimerPeriod
     let timer: RestTimerCoordinator
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let reducesMotion = restTimerReducesMotion(reduceMotion)
-        HStack(spacing: 0) {
-            if period.controlsExpanded {
-                RestExpandedControls(period: period, timer: timer)
-                    .transition(reducesMotion ? .opacity : AnyTransition(RestControlsShrink()))
+        Button {
+            timer.undoSkip(restID: period.rest.id)
+        } label: {
+            Text("Undo")
+                .foregroundStyle(AppTheme.brandAccentForeground)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Undo skip rest")
+        .accessibilityIdentifier("UndoSkipRestButton")
+    }
+}
+
+private struct RestActions: View {
+    let period: RestTimerPeriod
+    let timer: RestTimerCoordinator
+    var inHeader = false
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        HStack(spacing: inHeader ? 2 : 8) {
+            adjustButton("−15", label: "Subtract 15 seconds", seconds: -15)
+            if inHeader {
+                RestTimerBadge(period: period, timer: timer, expanded: true)
+            }
+            adjustButton("+15", label: "Add 15 seconds", seconds: 15)
+            if size.isAccessibilitySize && !inHeader { Spacer(minLength: 0) }
+            Button {
+                guard timer.current === period else { return }
+                timer.skip()
+            } label: {
+                Text("Skip")
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Skip rest")
+            .accessibilityIdentifier("SkipRestButton")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(AppTheme.brandAccentForeground)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+
+    private func adjustButton(_ title: String, label: String, seconds: TimeInterval) -> some View {
+        Button {
+            guard timer.current === period else { return }
+            timer.adjust(by: seconds)
+        } label: {
+            Text(title)
+                .monospacedDigit()
+                .padding(.horizontal, inHeader ? 0 : 8)
+                .padding(.vertical, 5)
+                .frame(minWidth: inHeader ? 44 : 48, minHeight: 32)
+                .background(inHeader ? .clear : AppTheme.setFieldWell, in: RoundedRectangle(cornerRadius: 10))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+    }
+}
+
+struct RestHeaderControls: View {
+    let period: RestTimerPeriod
+    let timer: RestTimerCoordinator
+
+    var body: some View {
+        Group {
+            if period.rest.wasSkipped {
+                HStack(spacing: 8) {
+                    Text("Rest skipped")
+                    RestUndoButton(period: period, timer: timer)
+                }
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
             } else {
-                RestTimerBadge(period: period, timer: timer)
-                    .transition(reducesMotion ? .opacity : .scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
+                RestActions(period: period, timer: timer, inHeader: true)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 4)
             }
         }
-        .animation(restControlsAnimation(reducesMotion: reducesMotion), value: period.controlsExpanded)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
-}
-
-private struct RestControlsShrink: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content.modifier(RestControlsShrinkEffect(progress: phase.isIdentity ? 1 : 0))
-    }
-}
-
-private struct RestControlsShrinkEffect: ViewModifier, Animatable {
-    var progress: Double
-
-    nonisolated var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(x: 0.25 + 0.75 * progress, y: 0.45 + 0.55 * progress, anchor: .leading)
-            .blur(radius: 3 * (1 - min(1, progress)))
-            .opacity(max(0, min(1, progress * 2.5)))
-    }
-}
-
-func restControlsAnimation(reducesMotion: Bool) -> Animation {
-    reducesMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.4, bounce: 0.25)
 }
 
 struct RestTimerBadge: View {
     let period: RestTimerPeriod
     let timer: RestTimerCoordinator
-    var showsHourglass = false
+    var expanded = false
 
     var body: some View {
         TimelineView(.periodic(from: period.rest.startedAt, by: 1)) { timeline in
             Button {
                 timer.toggleControls()
             } label: {
-                if showsHourglass {
+                if expanded {
+                    RestTimeText(period: period, date: timeline.date)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                } else {
                     HStack(spacing: 6) {
                         Image(systemName: "hourglass")
                         RestTimeText(period: period, date: timeline.date)
                     }
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppTheme.brandAccentForeground)
                     .padding(.horizontal, 14)
                     .frame(minWidth: 44, minHeight: 44)
                     .glassEffect(.regular.tint(AppTheme.brandAccentMuted).interactive(), in: .capsule)
                     .contentShape(Capsule())
-                } else {
-                    RestTimeText(period: period, date: timeline.date, compact: true)
-                        .foregroundStyle(AppTheme.brandAccentForeground)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(AppTheme.brandAccentMuted, in: Capsule())
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier(showsHourglass ? "RestTimerHeaderBadge" : "RestTimerBadge")
+            .accessibilityIdentifier(expanded ? "RestControlsTimeButton" : "RestTimerHeaderBadge")
             .accessibilityLabel("Rest timer")
-            .accessibilityHint("Shows controls to adjust or skip rest.")
+            .accessibilityHint(expanded ? "Hides rest controls." : "Shows controls to adjust or skip rest.")
             .accessibilityValue(restSpokenValue(period, at: timeline.date))
         }
     }
@@ -197,7 +219,6 @@ private func restSpokenValue(_ period: RestTimerPeriod, at date: Date) -> String
 private struct RestTimeText: View {
     let period: RestTimerPeriod
     let date: Date
-    var compact = false
 
     var body: some View {
         Group {
@@ -209,68 +230,8 @@ private struct RestTimeText: View {
                     .monospacedDigit()
             }
         }
-        .font(compact ? .caption2.weight(.bold) : .subheadline.weight(.semibold))
         .fixedSize()
         .accessibilityHidden(true)
-    }
-}
-
-struct RestExpandedControls: View {
-    let period: RestTimerPeriod
-    let timer: RestTimerCoordinator
-    var usesGlass = false
-
-    var body: some View {
-        HStack(spacing: 2) {
-            adjustButton("−15", label: "Subtract 15 seconds", seconds: -15)
-            TimelineView(.periodic(from: period.rest.startedAt, by: 1)) { timeline in
-                Button {
-                    timer.toggleControls()
-                } label: {
-                    RestTimeText(period: period, date: timeline.date)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Rest timer")
-                .accessibilityValue(restSpokenValue(period, at: timeline.date))
-                .accessibilityHint("Hides rest controls.")
-                .accessibilityIdentifier("RestControlsTimeButton")
-            }
-            adjustButton("+15", label: "Add 15 seconds", seconds: 15)
-            Button("Skip") { timer.skip() }
-                .foregroundStyle(AppTheme.textSecondary)
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel("Skip rest")
-                .accessibilityIdentifier("SkipRestButton")
-        }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(AppTheme.brandAccentForeground)
-        .buttonStyle(.plain)
-        .padding(.horizontal, 4)
-        .modifier(RestControlsBackground(usesGlass: usesGlass))
-    }
-
-    private func adjustButton(_ title: String, label: String, seconds: TimeInterval) -> some View {
-        Button(title) { timer.adjust(by: seconds) }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-            .accessibilityLabel(label)
-    }
-}
-
-private struct RestControlsBackground: ViewModifier {
-    let usesGlass: Bool
-
-    func body(content: Content) -> some View {
-        if usesGlass {
-            content.glassEffect(.regular.interactive(), in: .capsule)
-        } else {
-            content
-                .background(AppTheme.groupedSurface, in: Capsule())
-                .overlay(Capsule().strokeBorder(AppTheme.brandAccentFill.opacity(0.7), lineWidth: 1))
-                .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
-        }
     }
 }
 

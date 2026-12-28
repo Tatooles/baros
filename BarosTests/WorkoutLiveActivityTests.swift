@@ -63,7 +63,7 @@ final class WorkoutLiveActivityTests: XCTestCase {
     }
 
     @MainActor
-    func testSnapshotChangesOnRestStartAdjustReplaceSkipClearAndDisable() {
+    func testSnapshotChangesOnRestStartAdjustReplaceSkipClearAndDisable() throws {
         let session = WorkoutSession(title: "Push Day", startedAt: Date(timeIntervalSince1970: 1_000), status: .active, source: .blank)
         let now = Date(timeIntervalSince1970: 1_000)
         let timer = RestTimerCoordinator(clock: { now }, schedulesTasks: false)
@@ -81,9 +81,13 @@ final class WorkoutLiveActivityTests: XCTestCase {
         timer.adjust(by: -15)
         XCTAssertEqual(started, snapshot())
         timer.start(sessionID: session.id, setID: UUID(), duration: 120)
-        XCTAssertNotEqual(started, snapshot())
+        let replacement = snapshot()
+        let restID = try XCTUnwrap(timer.current?.rest.id)
+        XCTAssertNotEqual(started, replacement)
         timer.skip()
         XCTAssertEqual(idle, snapshot())
+        timer.undoSkip(restID: restID)
+        XCTAssertEqual(replacement, snapshot())
         timer.start(sessionID: session.id, setID: UUID(), duration: 90)
         timer.cancel()
         XCTAssertEqual(idle, snapshot())
