@@ -195,47 +195,39 @@ struct ExerciseCardView: View {
                         }
 
                         VStack(spacing: 0) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(sortedSets.enumerated()), id: \.element.id) { index, set in
-                                    SetRowView(
-                                        set: set,
-                                        setID: set.id,
-                                        weight: set.weight,
-                                        reps: set.reps,
-                                        durationSeconds: set.durationSeconds,
-                                        trackingMethod: loggedExercise.trackingMethod,
-                                        isCompleted: set.isCompleted,
-                                        rpe: set.rpe,
-                                        exerciseIndex: exerciseIndex,
-                                        index: index,
-                                        engine: engine,
-                                        setInputRegistry: setInputRegistry,
-                                        focusedField: focusedField,
-                                        isWeightFocused: focusedFieldValue == .setWeight(set.id),
-                                        isRepsFocused: focusedFieldValue == .setReps(set.id),
-                                        timeEditingSeconds: timeEntry?.setID == set.id ? timeEntry?.seconds : nil,
-                                        weightUnit: weightUnit,
-                                        previous: index < previousSetsForRows.count ? previousSetsForRows[index] : nil,
-                                        suggestions: suggestions[index],
-                                        onPreviewChange: { values in
-                                            guard setPreviews[set.id] != values else { return }
-                                            setPreviews[set.id] = values
-                                        },
-                                        onEditRPE: onEditRPE,
-                                        onEditTime: onEditTime,
-                                        onExerciseInteraction: onExerciseInteraction
-                                    )
-                                        .equatable()
-                                        .padding(.horizontal, 16)
-                                    RestSetDivider(setID: set.id, slot: engine.restTimer.slot(for: set.id), timer: engine.restTimer)
-                                        .padding(.horizontal, 16)
-                                }
-                            }
-
-                            .overlayPreferenceValue(RestGutterAnchorKey.self) { anchors in
-                                RestGutterOverlay(anchors: anchors,
-                                    slots: sortedSets.map { ($0.id, engine.restTimer.slot(for: $0.id)) },
-                                    timer: engine.restTimer)
+                            ForEach(Array(sortedSets.enumerated()), id: \.element.id) { index, set in
+                                SetRowView(
+                                    set: set,
+                                    setID: set.id,
+                                    weight: set.weight,
+                                    reps: set.reps,
+                                    durationSeconds: set.durationSeconds,
+                                    trackingMethod: loggedExercise.trackingMethod,
+                                    isCompleted: set.isCompleted,
+                                    rpe: set.rpe,
+                                    exerciseIndex: exerciseIndex,
+                                    index: index,
+                                    engine: engine,
+                                    setInputRegistry: setInputRegistry,
+                                    focusedField: focusedField,
+                                    isWeightFocused: focusedFieldValue == .setWeight(set.id),
+                                    isRepsFocused: focusedFieldValue == .setReps(set.id),
+                                    timeEditingSeconds: timeEntry?.setID == set.id ? timeEntry?.seconds : nil,
+                                    weightUnit: weightUnit,
+                                    previous: index < previousSetsForRows.count ? previousSetsForRows[index] : nil,
+                                    suggestions: suggestions[index],
+                                    onPreviewChange: { values in
+                                        guard setPreviews[set.id] != values else { return }
+                                        setPreviews[set.id] = values
+                                    },
+                                    onEditRPE: onEditRPE,
+                                    onEditTime: onEditTime,
+                                    onExerciseInteraction: onExerciseInteraction
+                                )
+                                    .equatable()
+                                    .padding(.horizontal, 16)
+                                RestSetDivider(slot: engine.restTimer.slot(for: set.id), timer: engine.restTimer)
+                                    .padding(.horizontal, 16)
                             }
 
                             if isNoteVisible || dynamicTypeSize.isAccessibilitySize {

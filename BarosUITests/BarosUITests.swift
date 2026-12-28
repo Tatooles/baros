@@ -321,42 +321,61 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     func testCompletingSetStartsRestAndSkipRemovesIt() {
-        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout", "--uitest-keep-rest-controls-open"])
+        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout"])
         app.launch()
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 8))
-        app.buttons["SetCompletionButton-0-0"].tap()
+        let first = app.buttons["SetCompletionButton-0-0"]
+        let next = app.buttons["SetCompletionButton-0-1"]
+        first.tap()
         let skip = app.buttons["SkipRestButton"]
-        XCTAssertTrue(skip.waitToExist(timeout: 2))
-        let badge = app.buttons["RestTimerBadge"]
-        XCTAssertTrue(badge.waitToExist(timeout: 6))
-        badge.tap()
-        XCTAssertTrue(skip.waitToExist(timeout: 2))
+        let time = app.descendants(matching: .any)["RestTimerValue"]
+        XCTAssertTrue(skip.waitToExist(timeout: 3))
+        waitForStableFrame(of: skip)
+        XCTAssertGreaterThanOrEqual(skip.frame.minY, first.frame.maxY)
+        XCTAssertLessThanOrEqual(skip.frame.maxY, next.frame.minY)
+        XCTAssertTrue(time.exists)
+
+        let selected = app.staticTexts["SetNumber-0-1"]
+        let reps = app.textFields["SetRepsField-0-1"]
+        reps.tap()
+        XCTAssertTrue(waitForKeyboardFocus(on: reps))
+        XCTAssertTrue(selected.isSelected)
+        XCTAssertFalse(app.staticTexts["SetNumber-0-0"].isSelected)
+        XCTAssertTrue(skip.isHittable)
         skip.tap()
-        XCTAssertTrue(waitForAbsence(badge, timeout: 3))
-        XCTAssertTrue(waitForAbsence(skip, timeout: 3))
+        let undo = app.buttons["UndoSkipRestButton"]
+        XCTAssertTrue(undo.waitToExist(timeout: 2))
+        XCTAssertFalse(time.exists)
+        undo.tap()
+        XCTAssertTrue(time.waitToExist(timeout: 2))
+        XCTAssertTrue(skip.isHittable)
+        XCTAssertFalse(undo.exists)
+        XCTAssertTrue(selected.isSelected)
+        XCTAssertEqual(first.label, "Mark set incomplete")
+        XCTAssertEqual(next.label, "Mark set complete")
+        first.tap()
+        XCTAssertTrue(skip.waitToDisappear(timeout: 2))
+        XCTAssertFalse(undo.exists)
     }
 
     @MainActor
     func testRestBadgeControlsAndCollapsedHeaderFallback() {
-        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout", "--uitest-keep-rest-controls-open"])
+        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout"])
         app.launch()
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 8))
         app.buttons["SetCompletionButton-0-0"].tap()
-        let badge = app.buttons["RestTimerBadge"]
-        XCTAssertTrue(badge.waitToExist(timeout: 6))
+        let time = app.descendants(matching: .any)["RestTimerValue"]
+        XCTAssertTrue(time.waitToExist(timeout: 3))
         let inline = XCTAttachment(screenshot: app.screenshot())
-        inline.name = "Inline rest gutter"
+        inline.name = "Inline rest controls"
         inline.lifetime = .keepAlways
         add(inline)
-        badge.tap()
         app.buttons["Add 15 seconds"].tap()
         app.buttons["Subtract 15 seconds"].tap()
-        app.buttons["RestControlsTimeButton"].tap()
-        XCTAssertTrue(badge.waitToExist(timeout: 8))
         app.buttons["ExerciseHeader-0"].tap()
         let headerBadge = app.buttons["RestTimerHeaderBadge"]
         XCTAssertTrue(headerBadge.waitToExist(timeout: 3))
-        XCTAssertFalse(badge.exists)
+        XCTAssertFalse(time.exists)
         headerBadge.tap()
         let skip = app.buttons["SkipRestButton"]
         XCTAssertTrue(skip.waitToExist(timeout: 2))
@@ -365,20 +384,35 @@ final class BarosUITests: XCTestCase {
         fallback.lifetime = .keepAlways
         add(fallback)
         skip.tap()
-        XCTAssertTrue(waitForAbsence(headerBadge, timeout: 3))
+        let undo = app.buttons["UndoSkipRestButton"]
+        XCTAssertTrue(undo.waitToExist(timeout: 2))
+        undo.tap()
+        XCTAssertTrue(headerBadge.waitToExist(timeout: 2))
+        app.buttons["ExerciseHeader-0"].tap()
+        XCTAssertTrue(time.waitToExist(timeout: 3))
+        XCTAssertTrue(headerBadge.waitToDisappear(timeout: 3))
+        XCTAssertTrue(skip.isHittable)
     }
 
     @MainActor
     func testRestControlsAtAccessibilityTextSizeAndFocusDuringRest() {
-        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout", "--uitest-accessibility-dynamic-type", "--uitest-reduce-motion"])
+        let app = makeApp(extraArguments: [
+            "--uitest-seed-large-active-workout", "--uitest-reduce-motion",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
+        ])
         app.launch()
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["SetAccessibilityBottomRow-0-0"].waitToExist(timeout: 3))
         app.buttons["SetCompletionButton-0-0"].tap()
-        let badge = app.buttons["RestTimerBadge"]
-        XCTAssertTrue(badge.waitToExist(timeout: 6))
-        XCTAssertTrue(badge.isHittable)
-        badge.tap()
-        XCTAssertTrue(app.buttons["SkipRestButton"].waitToExist(timeout: 2))
+        let skip = app.buttons["SkipRestButton"]
+        XCTAssertTrue(skip.waitToExist(timeout: 3))
+        app.revealAboveWorkoutActions(skip)
+        let time = app.descendants(matching: .any)["RestTimerValue"]
+        XCTAssertLessThanOrEqual(time.frame.maxY, skip.frame.minY)
+        XCTAssertTrue(skip.isHittable)
+        XCTAssertTrue(app.buttons["Subtract 15 seconds"].isHittable)
+        XCTAssertTrue(app.buttons["Add 15 seconds"].isHittable)
+        XCTAssertLessThanOrEqual(skip.frame.maxX, app.windows.firstMatch.frame.maxX)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Rest controls at accessibility text size"
         screenshot.lifetime = .keepAlways
@@ -386,9 +420,11 @@ final class BarosUITests: XCTestCase {
         let weight = app.textFields["SetWeightField-0-0"]
         weight.tap()
         XCTAssertTrue(waitForKeyboardFocus(on: weight))
-        XCTAssertTrue(waitForAbsence(app.buttons["SkipRestButton"], timeout: 3))
         weight.typeText("5")
-        XCTAssertTrue(badge.exists)
+        XCTAssertTrue(app.staticTexts["SetNumber-0-0"].isSelected)
+        dismissKeyboardIfNeeded(in: app)
+        XCTAssertFalse(app.staticTexts["SetNumber-0-0"].isSelected)
+        XCTAssertTrue(skip.exists)
     }
 
     @MainActor
@@ -398,7 +434,7 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 8))
         app.buttons["SetCompletionButton-0-0"].tap()
         let skip = app.buttons["SkipRestButton"]
-        let badge = app.buttons["RestTimerBadge"]
+        let badge = app.descendants(matching: .any)["RestTimerValue"]
         XCTAssertTrue(skip.waitToExist(timeout: 2))
 
         minimizeActiveWorkout(in: app)
