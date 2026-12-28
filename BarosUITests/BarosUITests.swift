@@ -3527,8 +3527,8 @@ final class BarosUITests: XCTestCase {
         let previousValue = app.buttons["SetPreviousValue-0-0"]
         XCTAssertTrue(previousValue.waitToExist(timeout: 3))
         XCTAssertEqual(previousValue.label, "Previous: 185 × 5")
-        XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "LBS")
-        XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "REPS")
+        XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "Suggested 185")
+        XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "Suggested 5")
         previousValue.tap()
         XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "185")
         XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "5")

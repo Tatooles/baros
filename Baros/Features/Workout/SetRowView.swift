@@ -118,9 +118,6 @@ struct SetRowView: View, @MainActor Equatable {
                 prepareForRPESelection: prepareValuesForSetAction
             )
         }
-        .onChange(of: previous) { _, _ in
-            refreshSetInputRegistration()
-        }
         .onChange(of: suggestions) { _, _ in
             refreshSetInputRegistration()
         }
@@ -349,7 +346,7 @@ struct SetRowView: View, @MainActor Equatable {
         let suggestion = seconds == nil ? suggestionText(for: .duration) : nil
         let placeholder = trackingMethod.fieldLabel
         let spokenSuggestion = suggestion == nil ? nil : WorkoutFormatters.setDurationAccessibilityDescription(
-            inputValues.timePickerStart(suggestions: suggestions, previous: nil)
+            inputValues.timePickerStart(suggestions: suggestions)
         )
         let spokenTime = seconds.map(WorkoutFormatters.setDurationAccessibilityDescription)
         return Button {
@@ -407,7 +404,7 @@ struct SetRowView: View, @MainActor Equatable {
 
     private func editTime() {
         guard !engine.hasPendingSetSave, canEditSet else { return }
-        onEditTime(set, .open(inputValues.timePickerStart(suggestions: suggestions, previous: previous)))
+        onEditTime(set, .open(inputValues.timePickerStart(suggestions: suggestions)))
     }
 
     @ViewBuilder
@@ -570,7 +567,6 @@ struct SetRowView: View, @MainActor Equatable {
             weightUnit: weightUnit,
             completesSet: completesSet,
             isCompleted: set.isCompleted,
-            previous: previous,
             suggestions: suggestions
         )
     }
@@ -592,7 +588,7 @@ struct SetRowView: View, @MainActor Equatable {
             onEditTime(set, .change(WorkoutNumericInputPolicy.validatedDuration(set.durationSeconds) ?? 0))
             onEditTime(set, .close)
         }
-        input.clearRejectionsSatisfiedByPreviousFill(inputValues)
+        input.clearRejectionsSatisfiedByFill(inputValues)
         if didFill {
             onExerciseInteraction()
         }
