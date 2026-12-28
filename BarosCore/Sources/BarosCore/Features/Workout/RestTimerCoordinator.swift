@@ -162,7 +162,8 @@ public final class RestTimerCoordinator {
         savedRest = period.rest
         persist(savedRest)
         notifications.remove()
-        undoDeadline = min(now.addingTimeInterval(5), period.rest.endsAt)
+        let undoWindow: TimeInterval = voiceOverRunning() ? 10 : 4
+        undoDeadline = min(now.addingTimeInterval(undoWindow), period.rest.endsAt)
         scheduleExpiry()
     }
 
@@ -232,7 +233,11 @@ public final class RestTimerCoordinator {
 
     func expireIfNeeded() {
         if let undoDeadline {
-            if clock() >= undoDeadline { clearPresentation() }
+            if clock() >= undoDeadline {
+                clearPresentation()
+            } else {
+                scheduleExpiry()
+            }
             return
         }
         guard let period = current, !period.isFinished, period.rest.endsAt <= clock() else { return }

@@ -346,12 +346,12 @@ final class BarosUITests: XCTestCase {
         let undo = app.buttons["UndoSkipRestButton"]
         XCTAssertTrue(undo.waitToExist(timeout: 2))
         XCTAssertFalse(time.exists)
-        XCTAssertEqual(first.label, "Mark set incomplete")
         undo.tap()
         XCTAssertTrue(time.waitToExist(timeout: 2))
         XCTAssertTrue(skip.isHittable)
         XCTAssertFalse(undo.exists)
         XCTAssertTrue(selected.isSelected)
+        XCTAssertEqual(first.label, "Mark set incomplete")
         XCTAssertEqual(next.label, "Mark set complete")
         first.tap()
         XCTAssertTrue(skip.waitToDisappear(timeout: 2))

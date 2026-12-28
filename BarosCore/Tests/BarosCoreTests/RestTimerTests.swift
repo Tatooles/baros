@@ -20,11 +20,13 @@ final class RestTimerTests: XCTestCase {
         var now = Date(timeIntervalSince1970: 1000)
         var persisted: WorkoutRest?
         var alerts = 0
+        var voiceOverRunning = false
         let notifications = Notifications()
         lazy var timer = RestTimerCoordinator(
             clock: { [unowned self] in self.now },
             persist: { [unowned self] in self.persisted = $0 }, notifications: notifications,
-            foregroundAlert: { [unowned self] in self.alerts += 1 }, schedulesTasks: false)
+            foregroundAlert: { [unowned self] in self.alerts += 1 },
+            voiceOverRunning: { [unowned self] in self.voiceOverRunning }, schedulesTasks: false)
     }
 
     func testStartReplaceAndIgnoreStaleVisibilityIncludingSameSet() throws {
@@ -116,16 +118,16 @@ final class RestTimerTests: XCTestCase {
         h.timer.reportInlineVisibility(false, restID: rest.id)
         XCTAssertEqual(h.timer.headerPeriod?.rest.wasSkipped, true)
 
-        h.now.addTimeInterval(4)
+        h.now.addTimeInterval(3)
         h.timer.undoSkip(restID: rest.id)
         XCTAssertEqual(h.timer.current?.rest, rest)
-        XCTAssertEqual(h.timer.current?.rest.remainingSeconds(at: h.now), 101)
+        XCTAssertEqual(h.timer.current?.rest.remainingSeconds(at: h.now), 102)
         XCTAssertEqual(h.persisted, rest)
         XCTAssertTrue(set.isCompleted)
         XCTAssertEqual(h.notifications.scheduled.last, rest)
         XCTAssertEqual(h.notifications.authorizationRequests, [true, false, false])
         XCTAssertEqual(WatchRestSnapshot(workoutID: session.id, period: h.timer.current)
-            .countdown(at: h.now)?.seconds, 101)
+            .countdown(at: h.now)?.seconds, 102)
         h.timer.undoSkip(restID: rest.id)
         XCTAssertEqual(h.notifications.scheduled.count, 3)
         h.now = rest.endsAt
@@ -133,15 +135,19 @@ final class RestTimerTests: XCTestCase {
         XCTAssertEqual(h.alerts, 1)
     }
 
-    func testSkippedRestCanOnlyBeUndoneForFiveSecondsOrUntilItsEnd() throws {
-        for duration in [2, 90] {
+    func testUndoWindowIsLongerWithVoiceOverAndNeverOutlastsRest() throws {
+        for (duration, voiceOver, window) in [(90, false, 4.0), (90, true, 10.0), (2, false, 2.0), (2, true, 2.0)] {
             let h = Harness()
+            h.voiceOverRunning = voiceOver
             let set = UUID()
             h.timer.start(sessionID: UUID(), setID: set, duration: duration)
             let rest = try XCTUnwrap(h.timer.current?.rest)
             let slot = h.timer.slot(for: set)
             h.timer.skip()
-            h.now.addTimeInterval(Double(min(duration, 5)))
+            h.now.addTimeInterval(window - 0.1)
+            h.timer.expireIfNeeded()
+            XCTAssertEqual(slot.period?.rest.wasSkipped, true)
+            h.now = rest.startedAt.addingTimeInterval(window)
             h.timer.undoSkip(restID: rest.id)
             XCTAssertNil(h.timer.current)
             XCTAssertNil(slot.period)
