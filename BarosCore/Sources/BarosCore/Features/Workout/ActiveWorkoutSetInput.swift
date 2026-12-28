@@ -1,12 +1,21 @@
 import Foundation
 
 public enum ActiveWorkoutSetSuggestions {
+    /// What completing each set records for a field left empty: the nearest
+    /// earlier set's value, else the same set from last time.
     public static func resolve(
-        for orderedValues: [ActiveWorkoutSetInput.Values]
+        for orderedValues: [ActiveWorkoutSetInput.Values],
+        previous: [PreviousSetPerformance]
     ) -> [ActiveWorkoutSetInput.Values] {
         var preceding = ActiveWorkoutSetInput.Values()
-        return orderedValues.map { values in
-            let suggestion = preceding
+        return orderedValues.enumerated().map { index, values in
+            var suggestion = preceding
+            if previous.indices.contains(index) {
+                let lastTime = ActiveWorkoutSetInput.Values(previous[index]).validated
+                suggestion.weight = suggestion.weight ?? lastTime.weight
+                suggestion.reps = suggestion.reps ?? lastTime.reps
+                suggestion.durationSeconds = suggestion.durationSeconds ?? lastTime.durationSeconds
+            }
             preceding.weight = WorkoutNumericInputPolicy.validatedWeight(values.weight) ?? preceding.weight
             preceding.reps = WorkoutNumericInputPolicy.validatedReps(values.reps) ?? preceding.reps
             preceding.durationSeconds = WorkoutNumericInputPolicy.validatedDuration(values.durationSeconds)
@@ -38,16 +47,19 @@ public struct ActiveWorkoutSetInput {
             self.init(weight: set.weight, reps: set.reps, durationSeconds: set.durationSeconds)
         }
 
+        init(_ previous: PreviousSetPerformance) {
+            self.init(weight: previous.weight, reps: previous.reps, durationSeconds: previous.durationSeconds)
+        }
+
         public func settingDuration(_ seconds: Int?) -> Values {
             var values = validated
             values.durationSeconds = WorkoutNumericInputPolicy.validatedDuration(seconds)
             return values
         }
 
-        public func timePickerStart(suggestions: Values, previous: PreviousSetPerformance?) -> Int {
+        public func timePickerStart(suggestions: Values) -> Int {
             WorkoutNumericInputPolicy.validatedDuration(durationSeconds)
                 ?? WorkoutNumericInputPolicy.validatedDuration(suggestions.durationSeconds)
-                ?? WorkoutNumericInputPolicy.validatedDuration(previous?.durationSeconds)
                 ?? 0
         }
 
@@ -178,59 +190,50 @@ public struct ActiveWorkoutSetInput {
         weightUnit: MeasurementUnit,
         completesSet: Bool,
         isCompleted: Bool,
-        previous: PreviousSetPerformance?,
-        suggestions: Values = .init()
+        suggestions: Values
     ) -> Values {
         let committedValues = commit(current: current, weightUnit: weightUnit).values
-        let fallback = PreviousSetPerformance(
-            weight: WorkoutNumericInputPolicy.validatedWeight(suggestions.weight)
-                ?? WorkoutNumericInputPolicy.validatedWeight(previous?.weight),
-            reps: WorkoutNumericInputPolicy.validatedReps(suggestions.reps)
-                ?? WorkoutNumericInputPolicy.validatedReps(previous?.reps),
-            durationSeconds: WorkoutNumericInputPolicy.validatedDuration(suggestions.durationSeconds)
-                ?? WorkoutNumericInputPolicy.validatedDuration(previous?.durationSeconds)
-        )
         guard completesSet,
-              let previousFill = previousFillBeforeCompletion(
+              let fill = suggestionFillBeforeCompletion(
                 isCompleted: isCompleted,
                 values: committedValues,
-                previous: fallback
+                suggestions: suggestions
               )
         else { return committedValues }
 
         let preparedValues = Values(
-            weight: committedValues.weight ?? previousFill.weight,
-            reps: committedValues.reps ?? previousFill.reps,
-            durationSeconds: committedValues.durationSeconds ?? previousFill.durationSeconds
+            weight: committedValues.weight ?? fill.weight,
+            reps: committedValues.reps ?? fill.reps,
+            durationSeconds: committedValues.durationSeconds ?? fill.durationSeconds
         )
-        clearRejectionsSatisfiedByPreviousFill(preparedValues)
+        clearRejectionsSatisfiedByFill(preparedValues)
         return preparedValues
     }
 
-    func previousFillBeforeCompletion(
+    func suggestionFillBeforeCompletion(
         isCompleted: Bool,
         values: Values,
-        previous: PreviousSetPerformance?
-    ) -> PreviousSetPerformance? {
-        guard !isCompleted, let previous else { return nil }
+        suggestions: Values
+    ) -> Values? {
+        guard !isCompleted else { return nil }
 
         let weight = !rejectedWeight
             && WorkoutNumericInputPolicy.validatedWeight(values.weight) == nil
-            ? WorkoutNumericInputPolicy.validatedWeight(previous.weight)
+            ? WorkoutNumericInputPolicy.validatedWeight(suggestions.weight)
             : nil
         let reps = !rejectedReps
             && WorkoutNumericInputPolicy.validatedReps(values.reps) == nil
-            ? WorkoutNumericInputPolicy.validatedReps(previous.reps)
+            ? WorkoutNumericInputPolicy.validatedReps(suggestions.reps)
             : nil
         let duration = WorkoutNumericInputPolicy.validatedDuration(values.durationSeconds) == nil
-            ? WorkoutNumericInputPolicy.validatedDuration(previous.durationSeconds)
+            ? WorkoutNumericInputPolicy.validatedDuration(suggestions.durationSeconds)
             : nil
 
         guard weight != nil || reps != nil || duration != nil else { return nil }
-        return PreviousSetPerformance(weight: weight, reps: reps, durationSeconds: duration)
+        return Values(weight: weight, reps: reps, durationSeconds: duration)
     }
 
-    public mutating func clearRejectionsSatisfiedByPreviousFill(_ values: Values) {
+    public mutating func clearRejectionsSatisfiedByFill(_ values: Values) {
         if WorkoutNumericInputPolicy.validatedWeight(values.weight) != nil {
             rejectedWeight = false
         }

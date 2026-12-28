@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 public struct PreviousSetPerformance: Equatable {
     let weight: Double?
@@ -47,6 +48,103 @@ public struct PreviousSetPerformance: Equatable {
             ownerTokenIdentifier: ownerTokenIdentifier,
             sourceSessionID: sourceSessionID
         )[loggedExercise.id] ?? []
+    }
+
+    /// The previous sets of each exercise in an active workout. Gives the lookup below only the
+    /// workouts that can decide its answer, instead of the whole history.
+    public static func lastCompletedSetsByExerciseID(
+        in session: WorkoutSession,
+        ownerTokenIdentifier: String?,
+        context: ModelContext
+    ) throws -> [UUID: [PreviousSetPerformance]] {
+        let loggedExercises = session.sortedLoggedExercises
+        let sourceSessionID = session.source == .pastWorkout ? session.sourceSessionID : nil
+        // The store picks workouts by their saved values, so unsaved history needs the full lookup.
+        let sessions = hasUnsavedHistory(besides: session, in: context)
+            ? try context.fetch(FetchDescriptor<WorkoutSession>())
+            : try decidingSessions(
+                for: loggedExercises.map(ExerciseHistoryRoute.init(loggedExercise:)),
+                sourceSessionID: sourceSessionID,
+                ownerTokenIdentifier: ownerTokenIdentifier,
+                context: context
+            )
+        return lastCompletedSetsByExerciseID(
+            for: loggedExercises,
+            in: sessions,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            sourceSessionID: sourceSessionID
+        )
+    }
+
+    /// The source workout, and for each route the newest visible workout with a completed set of it.
+    /// Most exercises turn up in the last few workouts. The rest are looked up by exercise, so one
+    /// that was never done doesn't walk every workout.
+    private static func decidingSessions(
+        for routes: [ExerciseHistoryRoute],
+        sourceSessionID: UUID?,
+        ownerTokenIdentifier: String?,
+        context: ModelContext
+    ) throws -> [WorkoutSession] {
+        var missing = Set(routes.map(\.id))
+        var found: [UUID: WorkoutSession] = [:]
+        let completed = WorkoutSessionStatus.completed.rawValue
+
+        /// `predicate` must match every workout that logs one of `routeIDs`.
+        func search(_ predicate: Predicate<WorkoutSession>, for routeIDs: Set<String>, limit: Int?) throws {
+            var descriptor = FetchDescriptor(predicate: predicate, sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+            descriptor.fetchLimit = limit
+            let page = try context.fetch(descriptor)
+            let sorted = sortedCompletedSessions(page, ownerTokenIdentifier: ownerTokenIdentifier)
+            // Workouts that started together rank by title, so one past the limit could still win.
+            let cutoff = page.count == limit ? page.last?.startedAt : nil
+            for (routeID, entry) in latestEntriesByRouteID(matching: routeIDs, in: sorted) {
+                let session = sorted[entry.sessionRank]
+                guard session.startedAt != cutoff else { continue }
+                missing.remove(routeID)
+                found[session.id] = session
+            }
+        }
+
+        if !missing.isEmpty {
+            try search(#Predicate { $0.statusRaw == completed && $0.deletedAt == nil }, for: missing, limit: 12)
+        }
+        for route in routes where missing.contains(route.id) {
+            let predicate: Predicate<WorkoutSession>
+            if let exerciseID = route.exerciseID {
+                predicate = #Predicate { session in
+                    session.statusRaw == completed && session.deletedAt == nil
+                        && session.loggedExercises.contains { $0.exercise?.id == exerciseID && $0.deletedAt == nil }
+                }
+            } else {
+                predicate = #Predicate { session in
+                    session.statusRaw == completed && session.deletedAt == nil
+                        && session.loggedExercises.contains { $0.exercise == nil && $0.deletedAt == nil }
+                }
+            }
+            for limit in [4, nil] where missing.contains(route.id) {
+                try search(predicate, for: [route.id], limit: limit)
+            }
+        }
+
+        if let sourceSessionID {
+            let source = FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.id == sourceSessionID })
+            for session in try context.fetch(source) { found[session.id] = session }
+        }
+        return Array(found.values)
+    }
+
+    private static func hasUnsavedHistory(besides session: WorkoutSession, in context: ModelContext) -> Bool {
+        guard context.hasChanges else { return false }
+        let changed = context.insertedModelsArray + context.changedModelsArray + context.deletedModelsArray
+        return changed.contains { model in
+            switch model {
+            case let workout as WorkoutSession: workout !== session
+            case let exercise as LoggedExercise: exercise.session !== session
+            case let set as LoggedSet: set.loggedExercise?.session !== session
+            case is Exercise: true
+            default: false
+            }
+        }
     }
 
     public static func lastCompletedSetsByExerciseID(
@@ -275,50 +373,6 @@ public struct PreviousSetPerformance: Equatable {
             durationSeconds: trackingMethod == .duration ? set.durationSeconds : nil,
             trackingMethod: trackingMethod
         )
-    }
-
-    public struct CacheKey: Equatable {
-        private struct ExerciseEntry: Equatable {
-            let id: UUID
-            let routeID: String
-            let sourceLoggedExerciseID: UUID?
-            let setIDs: [UUID]
-        }
-
-        private let sessionID: UUID
-        private let sourceSessionID: UUID?
-        private let ownerTokenIdentifier: String?
-        private let exerciseEntries: [ExerciseEntry]
-        private let completedSessionCount: Int
-        private let latestCompletedUpdatedAt: Date?
-        private let lastSyncedAt: Date?
-
-        public init(
-            session: WorkoutSession,
-            sessions: [WorkoutSession],
-            ownerTokenIdentifier: String?,
-            lastSyncedAt: Date? = nil
-        ) {
-            self.lastSyncedAt = lastSyncedAt
-            sessionID = session.id
-            sourceSessionID = session.source == .pastWorkout ? session.sourceSessionID : nil
-            self.ownerTokenIdentifier = ownerTokenIdentifier
-            exerciseEntries = session.sortedLoggedExercises.map { loggedExercise in
-                ExerciseEntry(
-                    id: loggedExercise.id,
-                    routeID: ExerciseHistoryRoute(loggedExercise: loggedExercise).id,
-                    sourceLoggedExerciseID: loggedExercise.sourceLoggedExerciseID,
-                    setIDs: loggedExercise.sortedSets.map(\.id)
-                )
-            }
-
-            let completedSessions = WorkoutSession.visibleCompletedSessions(
-                from: sessions,
-                ownerTokenIdentifier: ownerTokenIdentifier
-            )
-            completedSessionCount = completedSessions.count
-            latestCompletedUpdatedAt = completedSessions.map(\.updatedAt).max()
-        }
     }
 }
 

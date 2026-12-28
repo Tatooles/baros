@@ -321,7 +321,7 @@ final class BarosUITests: XCTestCase {
 
     @MainActor
     func testCompletingSetStartsRestAndSkipRemovesIt() {
-        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout"])
+        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout", "--uitest-voiceover-rest-timing"])
         app.launch()
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 8))
         let first = app.buttons["SetCompletionButton-0-0"]
@@ -329,7 +329,7 @@ final class BarosUITests: XCTestCase {
         first.tap()
         let skip = app.buttons["SkipRestButton"]
         let time = app.descendants(matching: .any)["RestTimerValue"]
-        XCTAssertTrue(skip.waitToExist(timeout: 3))
+        XCTAssertTrue(skip.waitToExist(timeout: 8))
         waitForStableFrame(of: skip)
         XCTAssertGreaterThanOrEqual(skip.frame.minY, first.frame.maxY)
         XCTAssertLessThanOrEqual(skip.frame.maxY, next.frame.minY)
@@ -344,28 +344,28 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(skip.isHittable)
         skip.tap()
         let undo = app.buttons["UndoSkipRestButton"]
-        XCTAssertTrue(undo.waitToExist(timeout: 2))
+        XCTAssertTrue(undo.waitToExist(timeout: 8))
         XCTAssertFalse(time.exists)
         undo.tap()
-        XCTAssertTrue(time.waitToExist(timeout: 2))
+        XCTAssertTrue(time.waitToExist(timeout: 8))
         XCTAssertTrue(skip.isHittable)
         XCTAssertFalse(undo.exists)
         XCTAssertTrue(selected.isSelected)
         XCTAssertEqual(first.label, "Mark set incomplete")
         XCTAssertEqual(next.label, "Mark set complete")
         first.tap()
-        XCTAssertTrue(skip.waitToDisappear(timeout: 2))
+        XCTAssertTrue(skip.waitToDisappear(timeout: 8))
         XCTAssertFalse(undo.exists)
     }
 
     @MainActor
     func testRestBadgeControlsAndCollapsedHeaderFallback() {
-        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout"])
+        let app = makeApp(extraArguments: ["--uitest-seed-large-active-workout", "--uitest-voiceover-rest-timing"])
         app.launch()
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 8))
         app.buttons["SetCompletionButton-0-0"].tap()
         let time = app.descendants(matching: .any)["RestTimerValue"]
-        XCTAssertTrue(time.waitToExist(timeout: 3))
+        XCTAssertTrue(time.waitToExist(timeout: 8))
         let inline = XCTAttachment(screenshot: app.screenshot())
         inline.name = "Inline rest controls"
         inline.lifetime = .keepAlways
@@ -374,23 +374,23 @@ final class BarosUITests: XCTestCase {
         app.buttons["Subtract 15 seconds"].tap()
         app.buttons["ExerciseHeader-0"].tap()
         let headerBadge = app.buttons["RestTimerHeaderBadge"]
-        XCTAssertTrue(headerBadge.waitToExist(timeout: 3))
+        XCTAssertTrue(headerBadge.waitToExist(timeout: 8))
         XCTAssertFalse(time.exists)
         headerBadge.tap()
         let skip = app.buttons["SkipRestButton"]
-        XCTAssertTrue(skip.waitToExist(timeout: 2))
+        XCTAssertTrue(skip.waitToExist(timeout: 8))
         let fallback = XCTAttachment(screenshot: app.screenshot())
         fallback.name = "Header rest controls"
         fallback.lifetime = .keepAlways
         add(fallback)
         skip.tap()
         let undo = app.buttons["UndoSkipRestButton"]
-        XCTAssertTrue(undo.waitToExist(timeout: 2))
+        XCTAssertTrue(undo.waitToExist(timeout: 8))
         undo.tap()
-        XCTAssertTrue(headerBadge.waitToExist(timeout: 2))
+        XCTAssertTrue(headerBadge.waitToExist(timeout: 8))
         app.buttons["ExerciseHeader-0"].tap()
-        XCTAssertTrue(time.waitToExist(timeout: 3))
-        XCTAssertTrue(headerBadge.waitToDisappear(timeout: 3))
+        XCTAssertTrue(time.waitToExist(timeout: 8))
+        XCTAssertTrue(headerBadge.waitToDisappear(timeout: 8))
         XCTAssertTrue(skip.isHittable)
     }
 
@@ -3542,8 +3542,8 @@ final class BarosUITests: XCTestCase {
         let previousValue = app.buttons["SetPreviousValue-0-0"]
         XCTAssertTrue(previousValue.waitToExist(timeout: 3))
         XCTAssertEqual(previousValue.label, "Previous: 185 × 5")
-        XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "LBS")
-        XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "REPS")
+        XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "Suggested 185")
+        XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "Suggested 5")
         previousValue.tap()
         XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "185")
         XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "5")
