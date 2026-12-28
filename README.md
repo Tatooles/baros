@@ -52,10 +52,12 @@ them. The checks are:
 - `support-site-checks`: builds, checks, and tests the Astro support site, including any tracked release-asset contracts.
 - `test-hygiene`: runs on every PR and fails when an added line in a Swift test target sleeps without an `allow-sleep:` reason, or skips a test without naming an issue or an `allow-skip:` reason. Rules live in `scripts/pr-checks.mjs`.
 
-The app jobs report as skipped on support-site-only or unrelated pull
-requests, which preserves their required-check results without reserving a
-macOS runner. Changes to `convex/auth.config.ts` are app-relevant because the
-Swift unit suite validates that file's Clerk audience and OIDC contract.
+The Mac tests run only when something they build, read or run changes: the app, its
+tests, its project or build settings, `app-ci.yml`, or a `ci_scripts/` file that
+`app-ci.yml` uses. They also read `convex/auth.config.ts` and
+`convex/syncSim/merge-vectors.json`, to check that the app and server agree. On any
+other pull request the app jobs report as skipped, which satisfies the required checks
+without using a Mac.
 `convex-checks` and `support-site-checks` take about a minute, so they run on
 every pull request, which lets `main` require them; their pushes to `main` keep
 the path filters.
@@ -119,7 +121,7 @@ GitHub starts scheduled runs on a best-effort basis and can delay them by hours 
 
 Before any macOS job, a cheap `nightly-change-detection` job on `ubuntu-latest` checks whether an `ios-ui-full` job has already run the suite on `main`'s HEAD commit, meaning its check run ended `success`, `failure`, or `timed_out`. If one has, the scheduled run skips `ios-ui-full` and never reserves a macOS runner, and the tracking issue is left as it is. A job that no macOS runner picked up ends `cancelled` (its run still reports `failure`), and a gated-off job ends `skipped` (its run reports `success`). Neither counts, so the next night retries the same commit. The check runs belong to the commit, not a branch, so a manual run of the suite on that exact commit, from any branch, also counts. A manual `workflow_dispatch` always runs the suite. A re-run of a scheduled run also always runs it. If the check runs can't be read, the gate runs the suite rather than skipping it.
 
-The gate also skips a scheduled run when the suite passed on the last commit it ran on and no app file has changed since, so a night of only docs, site or Convex commits costs no macOS time. If that last run failed, the suite runs again.
+The gate also skips a scheduled run when the suite passed on the last commit it ran on and nothing it builds or runs has changed since, so a night of only docs, site or Convex commits costs no macOS time. If that last run failed, the suite runs again.
 
 Runs on `main` keep one tracking issue, **Nightly full UI suite is failing**, in sync. A failed run opens the issue, or comments on it if it is already open, with the run link and the failed test names. The next passing run closes it. Runs on other branches leave the issue alone.
 
@@ -145,7 +147,7 @@ pnpm run convex:typecheck
 
 ### Phone builds for pull requests
 
-Every pull request that changes the app gets a TestFlight build you can install from anywhere. When its App CI checks pass, the pull request gets a comment with the build number and a link that opens **Baros Dev** in TestFlight. Baros Dev is a separate app in App Store Connect (`com.kevintatooles.LiftingLog.dev`), so these builds never mix with production Baros, and Apple marks them internal-only.
+Every pull request that changes the app itself, not only its tests or CI, gets a TestFlight build you can install from anywhere. When its App CI checks pass, the pull request gets a comment with the build number and a link that opens **Baros Dev** in TestFlight. Baros Dev is a separate app in App Store Connect (`com.kevintatooles.LiftingLog.dev`), so these builds never mix with production Baros, and Apple marks them internal-only.
 
 - Build numbers end with the pull request's number: `29713546.669` is #669. The first part is the upload time, so newer uploads always sort first. To try another pull request, install its build from the earlier builds in TestFlight. Only one Baros Dev is installed at a time. Turn off automatic updates for Baros Dev in TestFlight, or it replaces the build you chose.
 - A phone build is the Debug app Xcode installs: dev Convex and Clerk, and developer diagnostics. It uses the shared dev Convex deployment, so push a pull request's backend changes there before testing them.

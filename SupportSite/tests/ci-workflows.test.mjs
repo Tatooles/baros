@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "yaml";
@@ -20,7 +20,9 @@ const appPaths = [
   "BarosUITests/**",
   "Baros.xcodeproj/**",
   "LiftingLog.xcodeproj/**",
-  "ci_scripts/**",
+  "ci_scripts/report_retried_tests.py",
+  "ci_scripts/simulator-services.json",
+  "ci_scripts/slim_simulator.sh",
   "Config/**",
   "scripts/xcode/**",
   "convex/auth.config.ts",
@@ -410,6 +412,69 @@ test("push triggers and pull-request classification cover the same app paths", a
 
   assert.deepEqual(workflow.on.push.paths, appPaths);
   assert.deepEqual(classifierPaths(classifier.run), appPaths);
+
+  for (const [script] of JSON.stringify(workflow.jobs).matchAll(/ci_scripts\/[\w.-]+/g)) {
+    assert.ok(appPaths.includes(script), `a change to ${script} must run the jobs that use it`);
+  }
+});
+
+test("a pull request gets a phone build only when it changes the app itself", async () => {
+  const { jobs } = await readWorkflow("app-ci.yml");
+  const step = jobs["app-changes"].steps.find(({ id }) => id === "phone");
+  assert.equal(jobs["app-changes"].outputs.phone, "${{ steps.phone.outputs.changed }}");
+  assert.match(jobs["phone-build"].if, /needs\.app-changes\.outputs\.phone == 'true'/);
+
+  const directory = await mkdtemp(join(tmpdir(), "phone-paths-"));
+  const git = (...args) => {
+    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  try {
+    git("init", "--quiet");
+    git("commit", "--quiet", "--allow-empty", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    const phoneBuild = async (...files) => {
+      git("checkout", "--quiet", "--detach", base);
+      for (const file of files) {
+        await mkdir(join(directory, dirname(file)), { recursive: true });
+        await writeFile(join(directory, file), "changed");
+      }
+      git("add", "--all");
+      git("commit", "--quiet", "-m", "change");
+      const output = join(directory, ".git", "output");
+      await writeFile(output, "");
+      const result = spawnSync("bash", ["-e", "-c", step.run], {
+        cwd: directory,
+        encoding: "utf8",
+        env: { ...process.env, BASE_SHA: base, HEAD_SHA: git("rev-parse", "HEAD"), GITHUB_OUTPUT: output },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFile(output, "utf8");
+    };
+
+    const notInApp = [
+      "BarosTests/A.swift",
+      "BarosUITests/A.swift",
+      "BarosCore/Tests/A.swift",
+      "Config/BarosTests.xcconfig",
+      "Config/BarosUITests.xcconfig",
+      "ci_scripts/slim_simulator.sh",
+      "convex/auth.config.ts",
+    ];
+    assert.equal(await phoneBuild(...notInApp), "changed=false\n");
+
+    const notShipped = [".github/", "BarosTests/", "BarosUITests/", "LiftingLog.xcodeproj/", "ci_scripts/", "convex/"];
+    for (const path of appPaths.filter((path) => !notShipped.some((prefix) => path.startsWith(prefix)))) {
+      const file = path.replace("/**", "/Example.swift");
+      assert.equal(await phoneBuild(file, ...notInApp), "changed=true\n", `${path} is part of the app`);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("the lightweight classifier always runs the workflow contract tests", async () => {
@@ -703,7 +768,7 @@ test("a scheduled run skips commits that leave the app unchanged since the suite
   const notInSuite = ["LiftingLog.xcodeproj", "convex/auth.config.ts", "convex/syncSim/merge-vectors.json"];
   assert.deepEqual(
     [...gatePaths].sort(),
-    appPaths
+    [...appPaths, "ci_scripts/report_failed_tests.py"]
       .map((path) => path.replace("/**", "").replace("app-ci.yml", "ios-ui-nightly.yml"))
       .filter((path) => !notInSuite.includes(path))
       .sort(),
