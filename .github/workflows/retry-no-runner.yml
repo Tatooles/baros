@@ -1,0 +1,94 @@
+name: Retry Missing Runner
+
+# When GitHub has no Mac free for about 15 minutes it gives up on the job, and the run fails without
+# testing anything. This re-runs such a run's unfinished jobs. A run whose Mac job started and didn't pass
+# is left alone.
+#
+# workflow_run always uses main's copy of this file, and nothing here runs code from the pull request.
+on:
+  workflow_run:
+    workflows: [App CI, iOS UI Nightly]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    name: retry-missing-runner
+    # Each attempt has already waited about 15 minutes for a Mac, so six cover about 90.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 6 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      pull-requests: read
+
+    steps:
+      - name: Re-run the jobs that never got a Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          jobs="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100")"
+
+          # A job that never got a Mac has no runner name. One that timed out can end as "timed_out" or
+          # "cancelled", so anything that started on a Mac and didn't pass counts as a real failure.
+          failed="$(
+            jq -r '.jobs[]
+              | select(any(.labels[]; startswith("macos")) and (.runner_name // "") != "")
+              | select(.conclusion != "success" and .conclusion != "skipped")
+              | .name' <<< "${jobs}"
+          )"
+          if [[ -n "${failed}" ]]; then
+            echo "Not retrying, because these jobs started on a Mac and didn't pass: ${failed//$'\n'/, }"
+            exit 0
+          fi
+
+          missing=""
+          for job in $(jq -r '.jobs[] | select(.conclusion == "cancelled") | .id' <<< "${jobs}"); do
+            messages="$(gh api "repos/${GH_REPO}/check-runs/${job}/annotations" --jq '.[].message')"
+            if [[ "${messages}" == *"not acquired by Runner"* ]]; then
+              missing="${job}"
+              break
+            fi
+          done
+          if [[ -z "${missing}" ]]; then
+            echo "Every job got a runner, so there is nothing to retry."
+            exit 0
+          fi
+
+          if [[ "${EVENT}" == "pull_request" ]]; then
+            open="$(
+              gh pr list --head "${HEAD_BRANCH}" --state open --json headRefOid \
+                --jq 'any(.[]; .headRefOid == env.HEAD_SHA)'
+            )"
+            if [[ "${open}" != "true" ]]; then
+              echo "The pull request is closed or has newer commits."
+              exit 0
+            fi
+          fi
+
+          # Re-running an old run could stop a newer one on the branch, or report over its result. The
+          # attempt and status show whether someone has already re-run this one by hand.
+          latest="$(
+            gh api --method GET "repos/${GH_REPO}/actions/workflows/${WORKFLOW_ID}/runs" \
+              -f branch="${HEAD_BRANCH}" -F per_page=1 \
+              --jq '.workflow_runs[0] | "\(.id) \(.run_attempt) \(.status)"'
+          )"
+          if [[ "${latest}" != "${RUN_ID} ${RUN_ATTEMPT} completed" ]]; then
+            echo "A newer run or attempt has replaced this one."
+            exit 0
+          fi
+
+          gh run rerun "${RUN_ID}" --failed
+          echo "GitHub had no Mac free on attempt ${RUN_ATTEMPT}, so the unfinished jobs are running again." | tee -a "${GITHUB_STEP_SUMMARY}"

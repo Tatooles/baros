@@ -15,11 +15,6 @@ Packages/
 Package.resolved
 !Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
-fastlane/report.xml
-fastlane/Preview.html
-fastlane/screenshots/**/*.png
-fastlane/test_output
-
 .env
 .env.*
 !.env.example
