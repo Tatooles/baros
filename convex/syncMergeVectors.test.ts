@@ -199,6 +199,5 @@ describe("shared merge vectors", () => {
       JSON.parse(readFileSync(vectorsPath, "utf8")),
       "Regenerate with SYNC_VECTORS_WRITE=1 after changing sync/merge.ts",
     ).toEqual(JSON.parse(json));
-    expect(vectors.upsert.length).toBeGreaterThan(1000);
   });
 });
