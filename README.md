@@ -72,7 +72,7 @@ armed; turn auto-merge off by hand on any PR already armed. GitHub Actions,
 root TypeScript, Swift packages, root npm runtime dependencies such as `convex`, and
 every major update wait for review.
 
-GitHub sometimes has no Mac free and gives up on a job after about 15 minutes, which fails the run without testing anything. `.github/workflows/retry-no-runner.yml` re-runs those jobs, for App CI and the nightly UI suite, up to six attempts in all. It never re-runs a test that failed.
+GitHub sometimes has no Mac free and gives up on a job after about 15 minutes, which fails the run without testing or uploading anything. `.github/workflows/retry-no-runner.yml` re-runs those jobs, for App CI, the nightly UI suite and phone build uploads, up to six attempts in all. It never re-runs a test or an upload that failed.
 
 The iOS job uses two caches. `main` pushes save the Swift packages and Xcode's compile cache, and pull requests restore them, so a pull request recompiles only what it changed. `main` never restores compiled code, so it still builds everything from scratch. If a pull request build looks wrong in a way a clean build doesn't, delete the `xcode-compile-v1-` caches under Actions → Caches and rerun it.
 

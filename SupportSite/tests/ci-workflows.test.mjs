@@ -992,7 +992,7 @@ test("a run is retried only when GitHub never gave one of its jobs a Mac", async
   const workflow = await readWorkflow("retry-no-runner.yml");
   const { retry } = workflow.jobs;
   assert.deepEqual(workflow.on, {
-    workflow_run: { workflows: ["App CI", "iOS UI Nightly"], types: ["completed"] },
+    workflow_run: { workflows: ["App CI", "iOS UI Nightly", "Phone Build"], types: ["completed"] },
   });
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(retry.permissions, { actions: "write", checks: "read", "pull-requests": "read" });
@@ -1013,6 +1013,7 @@ test("a run is retried only when GitHub never gave one of its jobs a Mac", async
         '  */attempts/2/jobs*) json="$FAKE_JOBS" ;;',
         '  */annotations*) json="$FAKE_ANNOTATIONS" ;;',
         '  */workflows/5/runs*) json="$FAKE_RUNS" ;;',
+        '  "api repos/owner/repo/actions/runs/7 "*) json="$FAKE_RUN" ;;',
         '  "pr list "*) json="$FAKE_PULLS" ;;',
         "  *) exit 1 ;;",
         "esac",
@@ -1024,7 +1025,14 @@ test("a run is retried only when GitHub never gave one of its jobs a Mac", async
     await chmod(join(bin, "gh"), 0o755);
 
     const noRunner = "The job was not acquired by Runner of type hosted even after multiple attempts";
-    const run = async ({ core = "success", message = noRunner, latest = {}, pullSha = "abc" }) => {
+    const run = async ({
+      core = "success",
+      message = noRunner,
+      latest = {},
+      pullSha = "abc",
+      event = "pull_request",
+      current = {},
+    }) => {
       const reruns = join(bin, "reruns");
       await writeFile(reruns, "");
       const result = spawnSync("bash", ["-e", "-c", retry.steps[0].run], {
@@ -1038,7 +1046,7 @@ test("a run is retried only when GitHub never gave one of its jobs a Mac", async
           WORKFLOW_ID: "5",
           HEAD_BRANCH: "feature",
           HEAD_SHA: "abc",
-          EVENT: "pull_request",
+          EVENT: event,
           FAKE_PULLS: JSON.stringify(pullSha ? [{ headRefOid: pullSha }] : []),
           FAKE_RERUNS: reruns,
           FAKE_JOBS: JSON.stringify({
@@ -1052,6 +1060,7 @@ test("a run is retried only when GitHub never gave one of its jobs a Mac", async
           FAKE_RUNS: JSON.stringify({
             workflow_runs: [{ id: 7, run_attempt: 2, status: "completed", ...latest }],
           }),
+          FAKE_RUN: JSON.stringify({ id: 7, run_attempt: 2, status: "completed", ...current }),
           GITHUB_STEP_SUMMARY: join(bin, "summary"),
         },
       });
@@ -1071,6 +1080,16 @@ test("a run is retried only when GitHub never gave one of its jobs a Mac", async
       "someone already re-ran it by hand",
     );
     assert.equal(await run({ pullSha: null }), "", "the pull request is closed");
+
+    // A phone build's own first job checks the pull request, so the whole run starts again.
+    const upload = { event: "workflow_run", latest: { id: 8 }, pullSha: null };
+    assert.equal(await run(upload), "run rerun 7\n", "another pull request's upload doesn't replace this one");
+    assert.equal(await run({ ...upload, core: "failure" }), "", "an upload that started on a Mac stays failed");
+    assert.equal(
+      await run({ ...upload, current: { run_attempt: 3, status: "in_progress" } }),
+      "",
+      "someone already re-ran the upload by hand",
+    );
   } finally {
     await rm(bin, { recursive: true, force: true });
   }
