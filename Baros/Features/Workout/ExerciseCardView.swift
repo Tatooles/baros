@@ -179,9 +179,10 @@ struct ExerciseCardView: View {
 
                 if !isCollapsed {
                     let previousSetsForRows = previousSets
-                    let suggestions = ActiveWorkoutSetSuggestions.resolve(for: sortedSets.map {
-                        setPreviews[$0.id] ?? .init($0)
-                    })
+                    let suggestions = ActiveWorkoutSetSuggestions.resolve(
+                        for: sortedSets.map { setPreviews[$0.id] ?? .init($0) },
+                        previous: previousSetsForRows
+                    )
                     VStack(spacing: 14) {
                         if !dynamicTypeSize.isAccessibilitySize {
                             HStack(spacing: 10) {
