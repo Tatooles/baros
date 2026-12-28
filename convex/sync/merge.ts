@@ -354,14 +354,13 @@ export function decideUpsert(
   }
 
   if (requestedDeletedAt !== null) {
-    const inherited = uploaderHoldsLive;
     return {
       action: "patch",
       takeIncomingFields: fieldsWin,
       updatedAt: Math.max(stored.updatedAt + versionStepSeconds, deletionVersion(incoming.updatedAt)),
       deletedAt: clampToServerTime(requestedDeletedAt, nowSeconds),
       syncOrder: fieldsWin ? syncOrder : undefined,
-      accepted: !inherited && fieldsWin,
+      accepted: !uploaderHoldsLive && fieldsWin,
     };
   }
 

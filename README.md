@@ -45,7 +45,7 @@ up to date. If another change landed first, or the lookup fails, the push runs
 them. The checks are:
 
 - `baros-core-tests`: runs `swift test --package-path BarosCore` on macOS, with no simulator. It does not retry failed tests: without a simulator, a failure is almost always real.
-- `ios-tests`: builds the app and both test targets once, then runs the hosted `BarosTests` and the four UI smoke tests on the same simulator. Two required checks report its parts:
+- `ios-tests`: builds the app and both test targets once, then runs the hosted `BarosTests` and the four UI smoke tests on the same simulator. `ci_scripts/slim_simulator.sh` first turns off simulator services Baros doesn't use. If a new test needs one, add it to `keep` in `ci_scripts/simulator-services.json`. Two required checks report its parts:
   - `ios-unit-tests`: the hosted `BarosTests`.
   - `ios-ui-smoke`: four deterministic UI tests covering completed workout logging, workout/tab navigation, a settings-triggered sync request, and signed-out local-data reset.
 - `convex-checks`: runs Convex Vitest coverage and Convex typecheck.
@@ -100,22 +100,22 @@ Before adding a UI test, read the UI-test policy in `AGENTS.md` → "UI tests"; 
 
 ### Nightly full UI suite
 
-`.github/workflows/ios-ui-nightly.yml` runs the whole `BarosUITests` target (`-only-testing:BarosUITests`) every night at 12:23 AM Central (`timezone: "America/Chicago"`, so it follows daylight saving) on `main`, unless the suite has already run on `main`'s current commit (see below). It has no `pull_request` or `push` trigger, so it is never a PR check. Its `ios-ui-full` job uses the smoke job's Xcode 26.5 / iOS 26.5 simulator setup and runs on one simulator with parallel testing disabled. It retries a test that fails an assertion once, like the smoke gate.
+`.github/workflows/ios-ui-nightly.yml` runs the whole `BarosUITests` target (`-only-testing:BarosUITests`) every night at 12:23 AM Central (`timezone: "America/Chicago"`, so it follows daylight saving) on `main`, unless the suite has already run on `main`'s current commit (see below). It has no `pull_request` or `push` trigger, so it is never a PR check. Three `ios-ui-shard` jobs each build the app and run a third of the tests, using the smoke job's Xcode 26.5 / iOS 26.5 simulator setup on one simulator with parallel testing disabled. `ci_scripts/ui_test_shard.py` picks each shard's tests from the source; the last shard runs whatever the others don't, so a new test always runs. `ios-ui-full` then reports the shards as one result. A shard retries a test that fails an assertion once, like the smoke gate.
 
 - **Per-test limit:** each test attempt gets at most 30 minutes. A test that exceeds it fails without a retry, and the suite continues, so one stuck test can't use up the run. The limit guards against hangs, not slowness: the slowest healthy test, `testLinkModeKeepsScrolledCardsInPlaceInBothLists`, takes about 8 minutes locally and is projected to take 19–28 minutes on the hosted runner.
-- **Step and job limits:** the test step has 240 minutes and the job 255. The hosted runner ran the first nightly's tests about 2.5 times slower than a local Mac, so the whole target projects to roughly 130 minutes there, plus a 9-minute build. Sharding by test class is the next step if it outgrows that.
+- **Step and job limits:** each shard's test step has 180 minutes and its job 195. The whole target takes about 112 minutes of testing on hosted runners, so a healthy shard runs about 40, plus the build.
 
-The run log and step summary list:
+Each shard's log and step summary list:
 
 - the executed, passed, failed, and skipped test counts from the `.xcresult`
 - tests that passed only on retry, from `ci_scripts/report_retried_tests.py`
 - tests that still failed, from `ci_scripts/report_failed_tests.py`. If the run was cut off before the `.xcresult` was finished, the script reads the names from the log instead. From the log it also reports tests that exceeded their time limit, crashed the test runner, or were still running when the log ended.
 
-A failed run uploads its `.xcresult` and log as the `BarosUIFull-xcresult` artifact.
+A failed run uploads each failed shard's `.xcresult` and log as `BarosUIFull-xcresult-<shard>`.
 
 GitHub starts scheduled runs on a best-effort basis and can delay them by hours when it is busy, so a "nightly" failure email may arrive in the afternoon.
 
-Before any macOS job, a cheap `nightly-change-detection` job on `ubuntu-latest` checks whether an `ios-ui-full` job has already run the suite on `main`'s HEAD commit, meaning its check run ended `success`, `failure`, or `timed_out`. If one has, the scheduled run skips `ios-ui-full` and never reserves a macOS runner, and the tracking issue is left as it is. A job that no macOS runner picked up ends `cancelled` (its run still reports `failure`), and a gated-off job ends `skipped` (its run reports `success`). Neither counts, so the next night retries the same commit. The check runs belong to the commit, not a branch, so a manual run of the suite on that exact commit, from any branch, also counts. A manual `workflow_dispatch` always runs the suite. A re-run of a scheduled run also always runs it. If the check runs can't be read, the gate runs the suite rather than skipping it.
+Before any macOS job, a cheap `nightly-change-detection` job on `ubuntu-latest` checks whether an `ios-ui-full` job has already run the suite on `main`'s HEAD commit, meaning its check run ended `success`, `failure`, or `timed_out`. If one has, the scheduled run skips the shards and never reserves a macOS runner, and the tracking issue is left as it is. A job that no macOS runner picked up ends `cancelled` (its run still reports `failure`), and a gated-off job ends `skipped` (its run reports `success`). Neither counts, so the next night retries the same commit. The check runs belong to the commit, not a branch, so a manual run of the suite on that exact commit, from any branch, also counts. A manual `workflow_dispatch` always runs the suite. A re-run of a scheduled run also always runs it. If the check runs can't be read, the gate runs the suite rather than skipping it.
 
 The gate also skips a scheduled run when the suite passed on the last commit it ran on and no app file has changed since, so a night of only docs, site or Convex commits costs no macOS time. If that last run failed, the suite runs again.
 
@@ -129,7 +129,7 @@ gh workflow run ios-ui-nightly.yml --ref main
 
 Use `--ref <branch>` to test a branch. GitHub only dispatches workflows whose file already exists on `main`.
 
-Repeated green nightly runs are the evidence issue #63 needs before a 15–20 test tier is promoted into the PR gate. If the suite outgrows the timeout, shard it across 2–3 jobs by test class. Most tests are currently in the `BarosUITests` class, so that class would have to be split first for the shards to be balanced.
+Repeated green nightly runs are the evidence issue #63 needs before a 15–20 test tier is promoted into the PR gate. To change the number of shards, edit the matrix and the `failed-<shard>` outputs in the workflow. Each shard holds one of the account's five macOS runners.
 
 Local equivalents:
 
@@ -140,6 +140,16 @@ pnpm install --frozen-lockfile
 pnpm run convex:test
 pnpm run convex:typecheck
 ```
+
+### Phone builds for pull requests
+
+Every pull request that changes the app gets a TestFlight build you can install from anywhere. When its App CI checks pass, the pull request gets a comment with the build number and a link that opens **Baros Dev** in TestFlight. Baros Dev is a separate app in App Store Connect (`com.kevintatooles.LiftingLog.dev`), so these builds never mix with production Baros, and Apple marks them internal-only.
+
+- Build numbers end with the pull request's number: `29713546.669` is #669. The first part is the upload time, so newer uploads always sort first. To try another pull request, install its build from the earlier builds in TestFlight. Only one Baros Dev is installed at a time. Turn off automatic updates for Baros Dev in TestFlight, or it replaces the build you chose.
+- A phone build is the Debug app Xcode installs: dev Convex and Clerk, and developer diagnostics. It uses the shared dev Convex deployment, so push a pull request's backend changes there before testing them.
+- `phone-build` in `app-ci.yml` archives the app without any secrets. `phone-build.yml` then signs and uploads it from `main`'s code, so pull request code never runs beside the signing certificate. Dependabot and fork pull requests get no build.
+- Apple stops an app's uploads for a day after about 20. When that happens, `upload-phone-build` fails; re-run it the next day. It isn't a required check.
+- The `testflight` GitHub environment, which only `main` can use, holds `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY` (the .p8 file's text), `DISTRIBUTION_CERTIFICATE` (a base64 .p12) and `DISTRIBUTION_CERTIFICATE_PASSWORD`. The certificate lasts a year. A new entitlement or app extension must also be set up under Identifiers in the Apple developer account.
 
 ## Convex Setup
 
