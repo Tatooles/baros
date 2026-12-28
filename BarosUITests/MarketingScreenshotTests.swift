@@ -30,7 +30,7 @@ final class MarketingScreenshotTests: XCTestCase {
             XCTAssertTrue(complete.waitToExist(timeout: timeout))
             complete.tap()
         }
-        waitForRestTick(app.buttons["RestControlsTimeButton"])
+        waitForRestTick(app.descendants(matching: .any)["RestTimerValue"])
         capture("active-rest")
     }
 
@@ -56,11 +56,10 @@ final class MarketingScreenshotTests: XCTestCase {
         XCTAssertTrue(partner.waitToExist(timeout: timeout))
         partner.tap()
         XCTAssertTrue(waitUntil(timeout: timeout) { partner.label == "Mark set incomplete" })
-        waitForRestTick(app.buttons.matching(identifier: "RestTimerBadge").firstMatch)
+        waitForRestTick(app.descendants(matching: .any)["RestTimerValue"])
         capture("superset")
     }
 
-    // The controls collapse after three seconds. Capture each state after its first tick.
     @MainActor
     private func waitForRestTick(_ timer: XCUIElement) {
         XCTAssertTrue(timer.waitToExist(timeout: timeout))

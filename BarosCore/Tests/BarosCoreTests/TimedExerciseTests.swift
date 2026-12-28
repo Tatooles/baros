@@ -38,26 +38,23 @@ final class TimedExerciseTests: XCTestCase {
         XCTAssertEqual(input.text(for: .duration, values: stored, weightUnit: .pounds), "1:30")
     }
 
-    func testCompletingAnEmptyTimedSetFillsFromTheSetAboveThenLastTime() {
-        let previous = PreviousSetPerformance(weight: 25, reps: nil, durationSeconds: 60, trackingMethod: .duration)
+    func testCompletingAnEmptyTimedSetRecordsTheSuggestedTime() {
+        let suggestions = ActiveWorkoutSetInput.Values(weight: 25, durationSeconds: 75)
         var input = ActiveWorkoutSetInput()
-        XCTAssertEqual(
-            input.preparedValuesForSetAction(
-                current: .init(), weightUnit: .pounds, completesSet: true, isCompleted: false,
-                previous: previous, suggestions: .init(durationSeconds: 75)
-            ),
-            .init(weight: 25, durationSeconds: 75)
-        )
-        XCTAssertEqual(input.suggestionText(for: .duration, current: .init(), suggestions: .init(durationSeconds: 75),
+        XCTAssertEqual(input.suggestionText(for: .duration, current: .init(), suggestions: suggestions,
                                             weightUnit: .pounds), "1:15")
+        XCTAssertEqual(input.preparedValuesForSetAction(
+            current: .init(), weightUnit: .pounds, completesSet: true, isCompleted: false, suggestions: suggestions
+        ), suggestions)
     }
 
-    func testSuggestionsCarryTimeDownTheSets() {
+    func testTimedSuggestionsStartFromLastTimeThenCarryDownTheSets() {
+        let previous = PreviousSetPerformance(weight: 25, reps: nil, durationSeconds: 60, trackingMethod: .duration)
         XCTAssertEqual(ActiveWorkoutSetSuggestions.resolve(for: [
-            .init(weight: 25, durationSeconds: 60), .init(), .init(durationSeconds: 45), .init(),
-        ]), [
-            .init(), .init(weight: 25, durationSeconds: 60),
-            .init(weight: 25, durationSeconds: 60), .init(weight: 25, durationSeconds: 45),
+            .init(), .init(durationSeconds: 45), .init(),
+        ], previous: [previous, previous]), [
+            .init(weight: 25, durationSeconds: 60), .init(weight: 25, durationSeconds: 60),
+            .init(durationSeconds: 45),
         ])
     }
 

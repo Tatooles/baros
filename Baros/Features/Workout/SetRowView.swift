@@ -102,6 +102,14 @@ struct SetRowView: View, @MainActor Equatable {
                 standardRowContent
             }
         }
+        .background {
+            if isSelected {
+                let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+                shape.fill(AppTheme.brandAccentMuted.opacity(0.68))
+                    .overlay { shape.strokeBorder(AppTheme.brandAccentForeground.opacity(0.55), lineWidth: 1) }
+                    .padding(.horizontal, -8)
+            }
+        }
         .onAppear {
             guard commitRegistrationID == nil else { return }
             commitRegistrationID = setInputRegistry.register(
@@ -109,9 +117,6 @@ struct SetRowView: View, @MainActor Equatable {
                 commit: { commitDraftsIfNeeded() },
                 prepareForRPESelection: prepareValuesForSetAction
             )
-        }
-        .onChange(of: previous) { _, _ in
-            refreshSetInputRegistration()
         }
         .onChange(of: suggestions) { _, _ in
             refreshSetInputRegistration()
@@ -132,12 +137,25 @@ struct SetRowView: View, @MainActor Equatable {
         }
     }
 
+    private var isSelected: Bool { isWeightFocused || isRepsFocused || isTimeEditing }
+
+    private var setNumber: some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        return Text(large ? "Set \(index + 1)" : "\(index + 1)")
+            .font((large ? Font.headline : .subheadline.weight(.semibold)).monospacedDigit())
+            .foregroundStyle(isSelected ? AppTheme.onBrandAccent : (large ? AppTheme.textPrimary : AppTheme.textSecondary))
+            .padding(.horizontal, large ? 6 : 0)
+            .frame(width: large ? nil : 28)
+            .frame(minHeight: large ? 44 : 28)
+            .background(isSelected ? AppTheme.brandAccentFill : .clear, in: Capsule())
+            .accessibilityLabel("Set \(index + 1)")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityIdentifier("SetNumber-\(exerciseIndex)-\(index)")
+    }
+
     private var standardRowContent: some View {
         HStack(spacing: 10) {
-            Text("\(index + 1)")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(AppTheme.textSecondary)
-                .frame(width: 28)
+            setNumber
 
             previousColumn()
 
@@ -160,16 +178,14 @@ struct SetRowView: View, @MainActor Equatable {
                 .fill(AppTheme.completedSetFill)
                 .padding(.horizontal, -8)
                 .padding(.vertical, 3)
-                .opacity(set.isCompleted ? 1 : 0)
+                .opacity(set.isCompleted && !isSelected ? 1 : 0)
         }
     }
 
     private var accessibilityRowContent: some View {
         VStack(spacing: 4) {
             HStack(spacing: 12) {
-                Text("Set \(index + 1)")
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(AppTheme.textPrimary)
+                setNumber
 
                 labeledColumn(
                     label: "PREVIOUS",
@@ -330,7 +346,7 @@ struct SetRowView: View, @MainActor Equatable {
         let suggestion = seconds == nil ? suggestionText(for: .duration) : nil
         let placeholder = trackingMethod.fieldLabel
         let spokenSuggestion = suggestion == nil ? nil : WorkoutFormatters.setDurationAccessibilityDescription(
-            inputValues.timePickerStart(suggestions: suggestions, previous: nil)
+            inputValues.timePickerStart(suggestions: suggestions)
         )
         let spokenTime = seconds.map(WorkoutFormatters.setDurationAccessibilityDescription)
         return Button {
@@ -388,7 +404,7 @@ struct SetRowView: View, @MainActor Equatable {
 
     private func editTime() {
         guard !engine.hasPendingSetSave, canEditSet else { return }
-        onEditTime(set, .open(inputValues.timePickerStart(suggestions: suggestions, previous: previous)))
+        onEditTime(set, .open(inputValues.timePickerStart(suggestions: suggestions)))
     }
 
     @ViewBuilder
@@ -551,7 +567,6 @@ struct SetRowView: View, @MainActor Equatable {
             weightUnit: weightUnit,
             completesSet: completesSet,
             isCompleted: set.isCompleted,
-            previous: previous,
             suggestions: suggestions
         )
     }
@@ -573,7 +588,7 @@ struct SetRowView: View, @MainActor Equatable {
             onEditTime(set, .change(WorkoutNumericInputPolicy.validatedDuration(set.durationSeconds) ?? 0))
             onEditTime(set, .close)
         }
-        input.clearRejectionsSatisfiedByPreviousFill(inputValues)
+        input.clearRejectionsSatisfiedByFill(inputValues)
         if didFill {
             onExerciseInteraction()
         }

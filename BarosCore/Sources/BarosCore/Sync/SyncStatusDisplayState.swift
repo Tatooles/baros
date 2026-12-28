@@ -391,6 +391,45 @@ public struct SyncFailureNoticePresentation {
     ) -> String? {
         currentFailureSignature ?? dismissedFailureSignature
     }
+
+    /// The entries the notice reports: this account's, and those not yet tied to one.
+    public func reportedEntries(
+        in entries: [SyncOutboxEntry],
+        ownerTokenIdentifier: String?
+    ) -> [SyncOutboxEntry] {
+        guard let ownerTokenIdentifier else { return [] }
+        return entries.filter { entry in
+            (entry.status == .failed || entry.status == .blocked)
+                && entry.entityKind?.isV1Synced == true
+                && (entry.ownerTokenIdentifier == ownerTokenIdentifier || entry.ownerTokenIdentifier == nil)
+        }
+    }
+
+    /// Changes with each new failure, so a dismissal hides only the failure it was made for.
+    public func failureSignature(
+        lastFailure: SyncScheduler.Failure?,
+        failedEntries: [SyncOutboxEntry]
+    ) -> String? {
+        var components: [String] = []
+        if let lastFailure {
+            components.append("scheduler:\(lastFailure.occurredAt.timeIntervalSince1970):\(lastFailure.reason):\(lastFailure.message)")
+        }
+        for entry in failedEntries.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
+            components.append(
+                [
+                    entry.id.uuidString,
+                    entry.entityKindRaw,
+                    entry.operationRaw,
+                    entry.statusRaw,
+                    String(entry.attemptCount),
+                    String(entry.updatedAt.timeIntervalSince1970),
+                    entry.lastErrorMessage ?? "",
+                ].joined(separator: "|")
+            )
+        }
+        guard !components.isEmpty else { return nil }
+        return components.joined(separator: "\n")
+    }
 }
 
 public struct SyncDiagnosticsEntry {

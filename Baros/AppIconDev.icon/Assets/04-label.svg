@@ -1,0 +1,10 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>Baros Dev Icon Label Layer</title>
+  <desc>Transparent full-canvas layer containing the letters DEV, drawn as shapes so no font is needed.</desc>
+
+  <g id="label" fill="#09121D">
+    <path id="d" fill-rule="evenodd" d="M264 698H330C388 698 423 730 423 784C423 838 388 870 330 870H264V698ZM307 736V832H328C361 832 378 815 378 784C378 753 361 736 328 736H307Z"/>
+    <path id="e" d="M454 698H575V736H497V765H568V802H497V832H575V870H454V698Z"/>
+    <path id="v" d="M593 698H640L677 820L714 698H760L702 870H651L593 698Z"/>
+  </g>
+</svg>

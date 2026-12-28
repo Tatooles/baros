@@ -20,11 +20,13 @@ final class RestTimerTests: XCTestCase {
         var now = Date(timeIntervalSince1970: 1000)
         var persisted: WorkoutRest?
         var alerts = 0
+        var voiceOverRunning = false
         let notifications = Notifications()
         lazy var timer = RestTimerCoordinator(
             clock: { [unowned self] in self.now },
             persist: { [unowned self] in self.persisted = $0 }, notifications: notifications,
-            foregroundAlert: { [unowned self] in self.alerts += 1 }, schedulesTasks: false)
+            foregroundAlert: { [unowned self] in self.alerts += 1 },
+            voiceOverRunning: { [unowned self] in self.voiceOverRunning }, schedulesTasks: false)
     }
 
     func testStartReplaceAndIgnoreStaleVisibilityIncludingSameSet() throws {
@@ -36,20 +38,19 @@ final class RestTimerTests: XCTestCase {
         let secondSlot = h.timer.slot(for: second)
         h.timer.start(sessionID: session, setID: first, duration: 90)
         let old = try XCTUnwrap(h.timer.current)
-        XCTAssertTrue(old.controlsExpanded)
-        XCTAssertFalse(h.timer.showsHeaderFallback)
+        XCTAssertNil(h.timer.headerPeriod)
         XCTAssertEqual(old.rest.remainingSeconds(at: h.now), 90)
         h.timer.reportInlineVisibility(false, restID: old.rest.id)
-        XCTAssertTrue(h.timer.showsHeaderFallback)
+        XCTAssertTrue(h.timer.headerPeriod === old)
         h.timer.start(sessionID: session, setID: second, duration: 120)
         let replacement = try XCTUnwrap(h.timer.current)
         XCTAssertNil(firstSlot.period)
         XCTAssertTrue(secondSlot.period === replacement)
-        XCTAssertFalse(h.timer.showsHeaderFallback)
+        XCTAssertNil(h.timer.headerPeriod)
         h.timer.reportInlineVisibility(false, restID: old.rest.id)
         XCTAssertNil(h.timer.inlineIsVisible)
         h.timer.reportInlineVisibility(true, restID: replacement.rest.id)
-        XCTAssertFalse(h.timer.showsHeaderFallback)
+        XCTAssertNil(h.timer.headerPeriod)
         h.timer.start(sessionID: session, setID: second, duration: 120)
         h.timer.reportInlineVisibility(false, restID: replacement.rest.id)
         XCTAssertNil(h.timer.inlineIsVisible)
@@ -94,9 +95,89 @@ final class RestTimerTests: XCTestCase {
         XCTAssertNil(h.timer.current)
         XCTAssertEqual(h.persisted?.wasSkipped, true)
         XCTAssertEqual(h.notifications.removals, 1)
+        h.timer.setScenePhase(.background)
         h.now = h.now.addingTimeInterval(200)
-        h.timer.expireIfNeeded()
+        h.timer.setScenePhase(.foreground)
+        XCTAssertNil(h.timer.slot(for: rest.setID).period)
         XCTAssertEqual(h.alerts, 0)
+    }
+
+    func testUndoSkipKeepsTheAdjustedDeadlineAndTheCompletedSet() throws {
+        let h = Harness()
+        let (context, engine, session, exercise) = try fixture(timer: h.timer)
+        let set = exercise.sortedSets[0]
+        try engine.toggleSetCompletion(set, context: context)
+        h.timer.adjust(by: 15)
+        let rest = try XCTUnwrap(h.timer.current?.rest)
+        h.timer.skip()
+        h.timer.reconcile(with: session)
+        XCTAssertNil(h.timer.current)
+        XCTAssertTrue(set.isCompleted)
+        let slot = h.timer.slot(for: set.id)
+        XCTAssertEqual(slot.period?.rest.wasSkipped, true)
+        h.timer.reportInlineVisibility(false, restID: rest.id)
+        XCTAssertEqual(h.timer.headerPeriod?.rest.wasSkipped, true)
+
+        h.now.addTimeInterval(3)
+        h.timer.undoSkip(restID: rest.id)
+        XCTAssertEqual(h.timer.current?.rest, rest)
+        XCTAssertEqual(h.timer.current?.rest.remainingSeconds(at: h.now), 102)
+        XCTAssertEqual(h.persisted, rest)
+        XCTAssertTrue(set.isCompleted)
+        XCTAssertEqual(h.notifications.scheduled.last, rest)
+        XCTAssertEqual(h.notifications.authorizationRequests, [true, false, false])
+        XCTAssertEqual(WatchRestSnapshot(workoutID: session.id, period: h.timer.current)
+            .countdown(at: h.now)?.seconds, 102)
+        h.timer.undoSkip(restID: rest.id)
+        XCTAssertEqual(h.notifications.scheduled.count, 3)
+        h.now = rest.endsAt
+        h.timer.expireIfNeeded()
+        XCTAssertEqual(h.alerts, 1)
+    }
+
+    func testUndoWindowIsLongerWithVoiceOverAndNeverOutlastsRest() throws {
+        for (duration, voiceOver, window) in [(90, false, 4.0), (90, true, 10.0), (2, false, 2.0), (2, true, 2.0)] {
+            let h = Harness()
+            h.voiceOverRunning = voiceOver
+            let set = UUID()
+            h.timer.start(sessionID: UUID(), setID: set, duration: duration)
+            let rest = try XCTUnwrap(h.timer.current?.rest)
+            let slot = h.timer.slot(for: set)
+            h.timer.skip()
+            h.now.addTimeInterval(window - 0.1)
+            h.timer.expireIfNeeded()
+            XCTAssertEqual(slot.period?.rest.wasSkipped, true)
+            h.now = rest.startedAt.addingTimeInterval(window)
+            h.timer.undoSkip(restID: rest.id)
+            XCTAssertNil(h.timer.current)
+            XCTAssertNil(slot.period)
+            XCTAssertEqual(h.notifications.scheduled.count, 1)
+            XCTAssertEqual(h.alerts, 0)
+        }
+    }
+
+    func testReplacementOrUncheckingTheSetInvalidatesUndo() throws {
+        let h = Harness()
+        let (context, engine, session, exercise) = try fixture(timer: h.timer)
+        let first = exercise.sortedSets[0]
+        let second = try engine.addSet(to: exercise, context: context)
+        try engine.toggleSetCompletion(first, context: context)
+        let old = try XCTUnwrap(h.timer.current?.rest)
+        h.timer.skip()
+        try engine.toggleSetCompletion(second, context: context)
+        let latest = try XCTUnwrap(h.timer.current?.rest)
+        h.timer.skip()
+        h.timer.undoSkip(restID: old.id)
+        XCTAssertNil(h.timer.current)
+        XCTAssertNil(h.timer.slot(for: first.id).period)
+        XCTAssertEqual(h.timer.slot(for: second.id).period?.rest.id, latest.id)
+        try engine.toggleSetCompletion(second, context: context)
+        h.timer.reconcile(with: session)
+        h.timer.undoSkip(restID: latest.id)
+        XCTAssertNil(h.timer.current)
+        XCTAssertNil(h.timer.slot(for: second.id).period)
+        XCTAssertNil(h.persisted)
+        XCTAssertTrue(first.isCompleted)
     }
 
     func testExpiryOnlyAlertsOnceInForegroundAndClearsPersistedState() throws {
@@ -168,27 +249,20 @@ final class RestTimerTests: XCTestCase {
         XCTAssertEqual(h.timer.liveSlotCount, 1)
     }
 
-    func testVoiceOverDoesNotAutoOpenControls() {
-        let timer = RestTimerCoordinator(voiceOverRunning: { true }, schedulesTasks: false)
-        timer.start(sessionID: UUID(), setID: UUID(), duration: 90)
-        XCTAssertEqual(timer.current?.controlsExpanded, false)
-        timer.toggleControls()
-        XCTAssertEqual(timer.current?.controlsExpanded, true)
-        timer.collapseControls()
-        XCTAssertEqual(timer.current?.controlsExpanded, false)
-    }
-
-    func testOpenedControlsCloseThemselvesUnlessKeptOpen() {
-        for keepsOpened in [false, true] {
-            let timer = RestTimerCoordinator(keepsOpenedControls: keepsOpened)
+    func testOnlyHeaderControlsAutoCloseAndStayOpenForVoiceOver() throws {
+        for voiceOver in [false, true] {
+            let timer = RestTimerCoordinator(voiceOverRunning: { voiceOver })
             timer.start(sessionID: UUID(), setID: UUID(), duration: 90)
-            XCTAssertTrue(timer.isCollapseScheduled)
-            timer.collapseControls()
+            XCTAssertFalse(timer.isCollapseScheduled)
+            let rest = try XCTUnwrap(timer.current?.rest)
+            timer.reportInlineVisibility(false, restID: rest.id)
             timer.toggleControls()
-            XCTAssertEqual(timer.current?.controlsExpanded, true)
-            XCTAssertEqual(timer.isCollapseScheduled, !keepsOpened)
+            XCTAssertEqual(timer.headerPeriod?.controlsExpanded, true)
+            XCTAssertEqual(timer.isCollapseScheduled, !voiceOver)
             timer.adjust(by: 15)
-            XCTAssertEqual(timer.isCollapseScheduled, !keepsOpened)
+            XCTAssertEqual(timer.isCollapseScheduled, !voiceOver)
+            timer.reportInlineVisibility(true, restID: rest.id)
+            XCTAssertFalse(timer.isCollapseScheduled)
             timer.cancel()
         }
     }
@@ -343,11 +417,11 @@ final class RestTimerTests: XCTestCase {
         try engine.toggleSetCompletion(set, context: context)
         let rest = try XCTUnwrap(h.timer.current?.rest)
         h.timer.reportInlineVisibility(false, restID: rest.id)
-        XCTAssertTrue(h.timer.showsHeaderFallback)
+        XCTAssertNotNil(h.timer.headerPeriod)
         h.timer.setEnabled(false)
         XCTAssertNil(h.timer.current)
         XCTAssertNil(slot.period)
-        XCTAssertFalse(h.timer.showsHeaderFallback)
+        XCTAssertNil(h.timer.headerPeriod)
         XCTAssertNil(h.timer.restForReconciliation)
         XCTAssertNil(h.persisted)
         XCTAssertEqual(h.notifications.removals, 1)
