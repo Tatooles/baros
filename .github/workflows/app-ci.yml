@@ -141,7 +141,8 @@ jobs:
     name: baros-core-tests
     needs: app-changes
     if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
-    runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26' || 'ubuntu-latest' }}
+    # An Intel Mac: GitHub often has none of its Apple silicon Macs free.
+    runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26-intel' || 'ubuntu-latest' }}
     timeout-minutes: 15
 
     steps:
@@ -172,6 +173,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Needs Apple silicon: ConvexMobile ships no Intel simulator library.
   # Builds the app once and runs both iOS test targets on one booted simulator. The two required
   # checks below, ios-unit-tests and ios-ui-smoke, each report their own part of this job.
   ios-tests:
@@ -401,7 +403,8 @@ jobs:
       needs.app-changes.outputs.changed == 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: macos-26
+    # An Intel Mac, as for baros-core-tests. It still builds the phone's arm64 app.
+    runs-on: macos-26-intel
     timeout-minutes: 45
 
     steps:
@@ -420,11 +423,12 @@ jobs:
       - name: Select Xcode 26.5
         run: sudo xcode-select -s /Applications/Xcode_26.5.app
 
+      # ios-tests saves these on an Apple silicon Mac. They're the same files on Intel.
       - name: Restore Swift packages
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/SourcePackages
-          key: xcode-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: xcode-packages-v1-${{ runner.os }}-ARM64-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
       - name: Archive the dev app
         run: |
