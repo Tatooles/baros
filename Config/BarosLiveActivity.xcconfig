@@ -1,6 +1,5 @@
 // The Live Activity widget extension, embedded in the iPhone app.
 
-PRODUCT_NAME = BarosLiveActivity
 SDKROOT = iphoneos
 TARGETED_DEVICE_FAMILY = 1
 INFOPLIST_FILE = BarosLiveActivity/Info.plist
