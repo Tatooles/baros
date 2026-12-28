@@ -312,7 +312,7 @@ async function prepare(versionString, opts) {
         type: "appStoreVersionLocalizations",
         attributes: { locale: LOCALE, whatsNew },
         relationships: {
-          appStoreVersion: { data: { type: "appStoreVersions", id: version?.id ?? "<new version>" } },
+          appStoreVersion: { data: { type: "appStoreVersions", id: version.id } },
         },
       },
     });
@@ -472,7 +472,7 @@ async function compareSlot({ displayType, approvedKey, directory }, sets, approv
     .map((name) => {
       const path = `${source}/${name}`;
       const bytes = readFileSync(path);
-      return { name, path, bytes, size: statSync(path).size, md5: createHash("md5").update(bytes).digest("hex") };
+      return { name, bytes, size: statSync(path).size, md5: createHash("md5").update(bytes).digest("hex") };
     });
   const { files } = slot;
   const unapproved = files.filter((f) => approved[f.name] !== f.md5).map((f) => f.name);
