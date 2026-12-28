@@ -387,7 +387,7 @@ final class WorkoutTemplateTests: XCTestCase {
         XCTAssertTrue(draft.canSave)
         XCTAssertEqual(draft.trimmedName, "Push Day")
 
-        draft.remove([draft.entries[0].id])
+        draft.list.remove([draft.entries[0].id])
         XCTAssertFalse(draft.canSave)
     }
 
@@ -401,7 +401,7 @@ final class WorkoutTemplateTests: XCTestCase {
         }
         var draft = WorkoutTemplateDraft(template: WorkoutTemplate(name: "T", entries: entries))
 
-        draft.reorder([entries[2].id, entries[0].id, entries[1].id])
+        draft.list.reorder([entries[2].id, entries[0].id, entries[1].id])
 
         XCTAssertEqual(draft.entries, [entries[2], entries[0], entries[1]])
     }
@@ -416,21 +416,33 @@ final class WorkoutTemplateTests: XCTestCase {
         XCTAssertNotNil(draft.entries[1].supersetGroupID)
         XCTAssertEqual(draft.entries[1].supersetGroupID, draft.entries[2].supersetGroupID)
 
-        draft.regroup(SupersetGrouping.togglingLink(draft.entries.map(\.supersetGroupID), below: 0))
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.entries.map(\.supersetGroupID), below: 0))
         XCTAssertEqual(Set(draft.entries.map(\.supersetGroupID)).count, 1, "A joins B and C")
         XCTAssertNotNil(draft.entries[0].supersetGroupID)
+    }
+
+    func testDraftDropsASupersetOfOneAndSkipsExercisesAlreadyListed() {
+        let exercises = ["A", "B", "C"].map { makeExercise($0, owner: owner) }
+        var draft = WorkoutTemplateDraft(template: nil)
+        draft.append(Array(exercises[..<2]), asSuperset: true)
+
+        draft.append([exercises[0], exercises[2], exercises[2]])
+        XCTAssertEqual(draft.entries.map(\.exerciseID), exercises.map(\.id), "Each exercise is listed once")
+
+        draft.list.remove([draft.entries[0].id])
+        XCTAssertEqual(draft.entries.map(\.supersetGroupID), [nil, nil], "A pair cut to one is no superset")
     }
 
     func testDraftRefreshesSnapshotsFromTheLibraryAndKeepsMissingExercises() {
         let bench = makeExercise("Bench Press", owner: owner)
         let group = UUID()
-        var draft = WorkoutTemplateDraft(template: nil)
-        draft.append([bench])
-        draft.entries[0].supersetGroupID = group
-        draft.entries.append(WorkoutTemplateEntry(
-            exerciseID: UUID(), exerciseSnapshotName: "Deleted Lift",
-            exerciseSnapshotEquipmentRaw: "cable", exerciseSnapshotPrimaryMuscleGroupRaw: "lats"
-        ))
+        let draft = WorkoutTemplateDraft(name: "Push", entries: [
+            WorkoutTemplateEntry(exercise: bench, supersetGroupID: group),
+            WorkoutTemplateEntry(
+                exerciseID: UUID(), exerciseSnapshotName: "Deleted Lift",
+                exerciseSnapshotEquipmentRaw: "cable", exerciseSnapshotPrimaryMuscleGroupRaw: "lats"
+            )
+        ])
         bench.name = "Paused Bench Press"
 
         let refreshed = draft.refreshedEntries(exercisesByID: [bench.id: bench])

@@ -36,8 +36,8 @@ struct ReorderExercisesSheet: View {
                 exercises: draft.exercises,
                 rearrange: { order, groups in
                     edit {
-                        draft.orderedIDs = order
-                        draft.regroup(groups)
+                        draft.list.reorder(order)
+                        draft.list.regroup(groups)
                     }
                 },
                 remove: remove,
@@ -57,7 +57,7 @@ struct ReorderExercisesSheet: View {
             }
             .navigationDestination(isPresented: $showsPicker) {
                 ExercisePickerView(
-                    mode: .add(existingExerciseIDs: existingExerciseIDs),
+                    mode: .add(existingExerciseIDs: draft.list.exerciseIDs),
                     showsCancel: false,
                     onSelect: append
                 )
@@ -126,31 +126,24 @@ struct ReorderExercisesSheet: View {
 
     private func append(_ exercises: [Exercise], asSuperset: Bool) {
         edit {
-            draft.append(exercises, asSuperset: asSuperset) {
-                engine.initialSetKinds(for: $0,
-                    ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
-                    sessions: sessions)
-            }
+            draft.append(exercises, asSuperset: asSuperset, history: WorkoutExerciseListHistory(
+                sessions, ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
+            ))
         }
         showsPicker = false
-    }
-
-    private var existingExerciseIDs: Set<UUID> {
-        let remaining = Set(draft.orderedIDs)
-        return Set(session.sortedLoggedExercises.filter { remaining.contains($0.id) }.compactMap { $0.exercise?.id }
-            + draft.additions.filter { remaining.contains($0.id) }.map { $0.exercise.id })
     }
 
     /// Removes at once. The notice names it, the warning keeps any entered sets it
     /// takes in view, and Undo lasts until Save.
     private func remove(_ id: UUID) {
         guard let removed = draft.exercises.first(where: { $0.id == id }) else { return }
-        edit { draft.orderedIDs.removeAll { $0 == id } }
+        let lossBefore = draft.pendingSetLoss.sets
+        edit { draft.list.remove([id]) }
         let title = "Removed \(removed.name)"
         // Entered sets it takes show in the lasting warning above the bar. When that
         // warning names this exercise, a notice would only repeat it, so VoiceOver hears
         // the removal and the loss together instead.
-        if removed.loggedSetCount > 0, let warning = pendingLossWarning {
+        if draft.pendingSetLoss.sets > lossBefore, let warning = pendingLossWarning {
             if draft.pendingSetLoss.exercises == 1 {
                 notice = nil
                 AccessibilityNotification.Announcement("\(title). \(warning)").post()

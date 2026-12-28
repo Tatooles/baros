@@ -116,7 +116,7 @@ final class WorkoutDeleteSyncTests: XCTestCase {
 
         time += 60
         var draft = CompletedWorkoutEditDraft(session: workout)
-        draft.removeExercises([removed.id])
+        draft.list.remove([removed.id])
         try save(draft, for: workout, on: phone)
         try await sync(phone)
         try await sync(otherPhone)
@@ -272,7 +272,7 @@ final class WorkoutDeleteSyncTests: XCTestCase {
         let keptIDs = [workout.id, kept.id] + kept.sets.map(\.id)
         time += 60
         var draft = CompletedWorkoutEditDraft(session: workout)
-        draft.removeExercises([removed.id])
+        draft.list.remove([removed.id])
         try save(draft, for: workout, on: phone, owner: owner)
         XCTAssertEqual(entries(on: phone).count, waitingAfterwards, "\(phone.outboxSummary())")
 

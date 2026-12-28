@@ -227,8 +227,8 @@ final class SupersetWorkoutTests: XCTestCase {
         XCTAssertEqual(draft.exercises.map(\.supersetGroupID), session.sortedLoggedExercises.map(\.supersetGroupID))
         draft.append([library])
         let addition = draft.additions[0].id
-        draft.orderedIDs = [ids[3], ids[4], ids[0], ids[1], ids[2], addition]
-        draft.orderedIDs.removeAll { $0 == ids[4] }
+        draft.list.reorder([ids[3], ids[4], ids[0], ids[1], ids[2], addition])
+        draft.list.remove([ids[4]])
         try engine.applyExerciseListChanges(
             in: session, orderedIDs: draft.orderedIDs, baseline: draft.baseline,
             additions: draft.additions, context: context
@@ -364,16 +364,31 @@ final class SupersetWorkoutTests: XCTestCase {
 
     func testDraftHasChangesOnlyWhenSavingWouldChangeTheWorkout() throws {
         let (_, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, nil])
+        let ids = session.sortedLoggedExercises.map(\.id)
         var draft = WorkoutExerciseListDraft(session: session)
         XCTAssertFalse(draft.hasChanges)
         let groups = draft.exercises.map(\.supersetGroupID)
         // Splitting and rejoining gives the superset a new id but the same shape.
-        draft.regroup(SupersetGrouping.togglingLink(groups, below: 0))
+        draft.list.regroup(SupersetGrouping.togglingLink(groups, below: 0))
         XCTAssertTrue(draft.hasChanges)
-        draft.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
         XCTAssertFalse(draft.hasChanges)
-        draft.orderedIDs.removeLast()
+        draft.list.remove([ids[2]])
         XCTAssertTrue(draft.hasChanges)
+    }
+
+    func testDraftDropsASupersetOfOneAndSkipsExercisesAlreadyListed() throws {
+        let (_, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, nil])
+        let ids = session.sortedLoggedExercises.map(\.id)
+        let listed = try XCTUnwrap(session.sortedLoggedExercises[0].exercise)
+        var draft = WorkoutExerciseListDraft(session: session)
+
+        draft.append([listed, listed])
+        XCTAssertEqual(draft.orderedIDs, ids, "An exercise already in the workout isn't added again")
+
+        // The sheet shows what Save will write, so a pair cut to one is no superset.
+        draft.list.remove([ids[1]])
+        XCTAssertEqual(draft.exercises.map(\.supersetGroupID), [nil, nil])
     }
 
     func testSheetSavesLinksWithAdditionsOrderAndRemovalsInOneChange() throws {
@@ -390,10 +405,10 @@ final class SupersetWorkoutTests: XCTestCase {
         draft.append([curl, raise], asSuperset: true)
         XCTAssertEqual(draft.exercises[4].supersetGroupID, draft.exercises[5].supersetGroupID)
         XCTAssertNotNil(draft.exercises[4].supersetGroupID)
-        draft.orderedIDs.removeAll { $0 == ids[3] }
-        draft.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
+        draft.list.remove([ids[3]])
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
         XCTAssertNil(draft.exercises[0].supersetGroupID)
-        draft.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 2))
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 2))
         XCTAssertEqual(WorkoutExerciseListSnapshot(session: session), draft.baseline, "Linking only touches the draft")
 
         try engine.applyExerciseListChanges(
@@ -430,7 +445,7 @@ final class SupersetWorkoutTests: XCTestCase {
         let (context, session) = try makeWorkout(names: ["A", "B", "C"])
         let engine = ActiveWorkoutEngine()
         var draft = WorkoutExerciseListDraft(session: session)
-        draft.regroup(SupersetGrouping.togglingLink([nil, nil, nil], below: 0))
+        draft.list.regroup(SupersetGrouping.togglingLink([nil, nil, nil], below: 0))
 
         XCTAssertThrowsError(try engine.applyExerciseListChanges(
             in: session, orderedIDs: draft.orderedIDs, baseline: draft.baseline,
