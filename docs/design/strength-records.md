@@ -2,14 +2,6 @@
 
 Issue: [#175](https://github.com/Tatooles/baros/issues/175)
 
-Status: design approved on 2026-09-06, including the calculation and comparison rules, informational Records card, and inline gold source-set badges. The final visual review confirmed “Heaviest Rep” naming and badge placement immediately to the left of the weight and reps. Ready for implementation when requested.
-
-> **2026-11 redesign.** The calculation, equipment, tie-breaking, and lifecycle
-> rules below still apply unchanged. The presentation was reworked after a
-> design council review; see [Revised presentation](#revised-presentation-2026-11),
-> which supersedes "Presentation elaboration", "Source set badges", and
-> "Information text" where they conflict.
-
 ## Outcome and scope
 
 Exercise History should show the heaviest weight actually recorded and the best estimated one-repetition maximum, with enough source context to understand each. Add one restrained Records card below the exercise heading and above the existing workout cards.
@@ -44,49 +36,6 @@ Equipment means the resolved historical equipment used by the existing history p
 
 Keep the full chronological history visible. If it contains equipment different from the record scope, show a short scope caption, such as “Barbell records,” so the smaller comparison set is understandable.
 
-## Presentation elaboration
-
-Use the existing card treatment and typography. Place “Records” and an accessible information button in the card header. Following the 2026-09-07 refinement, use a quiet gold uppercase section label, a subtle one-point gold border, and two equal-width record columns separated by generous space. Align labels and values at the top; put weight/reps, set/date, and workout title on separate lines. Fall back to vertically stacked records with a divider at accessibility text sizes or when the columns cannot fit, allowing long source titles to wrap. Following visual review, the record rows have no tap action or disclosure chevron. Show the record sources directly in the history below using set badges.
-
-Illustrative content, not real user data:
-
-```text
-Records                                   ⓘ
-
-Heaviest Rep
-225 lb
-225 lb × 1 rep · Set 3
-Upper Body · Sep 4, 2026
-───────────────────────────────────────────
-Estimated 1RM
-≈ 245 lb
-210 lb × 5 reps · Set 2
-Upper Body · Sep 2, 2026
-```
-
-Show the source set's original history set number, including gaps left by incomplete sets, and the source workout's displayed date. The history below preserves its existing exercise occurrence groups. Both record rows remain visible when they share a source workout or set.
-
-Use the approximate marker for Estimated 1RM, including when its winning source is a single. The information view explains that a single contributes its recorded load unchanged. Accessible labels should speak the metric, value and unit, source weight and reps, workout, and date; label the info button “About strength records.”
-
-### Source set badges
-
-Mark the actual winning set rows in the existing Exercise History workout cards. Place a small, noninteractive gold “Heaviest rep” or “Est. 1RM” badge inline, immediately to the left of the set's weight and reps. Use legible gold surfaces and contrasting text in both appearances. If one set holds both records, show both badges in the area to the left of the value; that badge group may wrap when needed without truncating labels or the weight and reps. The summary and information sheet also use “Heaviest Rep.” This naming change preserves the agreed maximum-load calculation; it does not require a one-rep set.
-
-Badges mark the exact sources of the two current all-time records at the top. They do not mark every past personal record or every tied set. Use the same winning set identities and equipment scope as the summary; edits, deletion, completion changes, or a new winner update both presentations together. No badge appears for an unavailable record or excluded equipment. VoiceOver should include the full record name when reading the set.
-
-Existing workout-header navigation is outside this change; no new record-specific destination, jump-to-set interaction, or tap behavior is introduced.
-
-## Information text
-
-Present a small native sheet titled “About strength records” with a Done action and these short explanations:
-
-- **Heaviest Rep:** “Your heaviest recorded weight for at least one completed rep in a finished workout. Includes warmup, working, drop, and failure sets.”
-- **Estimated 1RM:** “An estimate from completed working and failure sets, using the Epley formula: weight × (1 + reps ÷ 30). A single rep uses its recorded weight. The formula is less reliable past 10 reps, so a longer set counts as 10. The estimate does not account for effort.”
-- **Comparison:** “Records use matching equipment. Bodyweight and resistance-band exercises are not included. Weight means the load you recorded.”
-- **Source badges and updates:** “Badges mark the sets behind your current records. One set can hold both. For equal records, the set with more reps is shown, then the most recent workout. Records and badges update when your saved workouts change.”
-
-Do not present the value as a recommended training load or a measurement of current ability.
-
 ## Sparse history and lifecycle elaboration
 
 | Situation | Presentation or behavior |
@@ -105,11 +54,7 @@ Do not present the value as a recommended training load or a measurement of curr
 
 Do not retain a deleted record as a historical achievement. Derive records from the full matching history, not only a recent-workout preview or visible scroll region. Avoid a new persistence, migration, or sync contract.
 
-## Revised presentation (2026-11)
-
-The first version answered "what are my two highest numbers?" but not "how is
-my lifting going?", and it asked people to match set numbers and dates by hand.
-The revision keeps the calculation and changes how the screen tells the story.
+## Presentation
 
 - **Records surface.** One full-width card below the heading, with
   "Records" and the information button as its section header. When the history
@@ -121,13 +66,13 @@ The revision keeps the calculation and changes how the screen tells the story.
   rounds to a whole pound or half kilogram after the winner is chosen, so it
   never reads more exact than the inference behind it. Its source reads
   `From weight × reps · date · workout`, or "From the same set" when one set
-  holds both records. The card ends with "Estimates come from logged sets and
+  holds both records. A single keeps the `≈` marker too. The card ends with "Estimates come from logged sets and
   don't account for effort."
 - **Records reveal their source.** Each record row is a button. Tapping it
   scrolls the source workout into view in the log below, washes that row with
   `brandAccentMuted` for about 1.6 seconds, and moves VoiceOver focus to it.
-  Scrolling is not animated with Reduce Motion. This replaces the original "no
-  tap action" rule; there is still no separate record destination.
+  Scrolling is not animated with Reduce Motion. There is no separate
+  record destination.
 - **Progression chart.** With at least three workouts that have an eligible
   estimate, the card shows "Estimated 1RM by workout": the best eligible
   estimate from each workout as points joined by a line, on a real date axis.
@@ -148,7 +93,8 @@ The revision keeps the calculation and changes how the screen tells the story.
   fits its content: `weight × reps`, then `@RPE` only when logged. No box
   reserves space for a missing RPE or has a fixed width, so no box shows empty
   space inside it. At accessibility sizes each set takes its own line.
-- **Source markers.** Each record has its own glyph and color: Heaviest Rep is
+- **Source markers.** Only the exact source sets of the two current records are
+  marked, never tied sets, past records, or excluded equipment. Each record has its own glyph and color: Heaviest Rep is
   a trophy in ochre (`recordHeaviestForeground`), and Estimated 1RM is a
   trend-line glyph in violet (`recordEstimateForeground`). The same glyph and
   color label the record in the Records card, in the workout's subtitle, and
@@ -171,15 +117,12 @@ The revision keeps the calculation and changes how the screen tells the story.
 - **Information sheet.** Opens at a medium detent. It leads with "Records
   describe sets you've saved. They aren't a measure of what you can lift
   today.", explains both records, notes that warmup and drop sets don't count
-  toward the estimate, and says that tapping a record shows its set.
+  toward the estimate, and says that tapping a record shows its set. Never
+  present the value as a recommended training load.
 - **Accessibility.** Numbers never wrap between digits: the unit moves to its
   own line first, then the number scales down. At accessibility sizes the row's
   trailing arrow becomes a "Show set" label below the source. Record labels
   speak "about" for the estimate and full unit names.
-
-## Implementation verification targets
-
-When implementation is authorized, verify calculation boundaries (one, ten, and more than ten reps), each set kind, invalid/missing/zero values, and the independent winners. Cover equipment changes under one exercise ID, ambiguous snapshot identities, owner isolation, exact ties, unit changes, and record-source edits/deletions. Confirm presentation with sparse history, long workout names, larger accessibility text, two badges on one set, and exact agreement between summary sources and badge placement. Verify record rows are informational and existing workout-header navigation still works. Keep simulator and physical-device evidence separate.
 
 ## Evidence and implementation entry points
 
@@ -190,5 +133,3 @@ When implementation is authorized, verify calculation boundaries (one, ten, and 
 - `BarosCore/Sources/BarosCore/Models/LoggedSet.swift`, `BarosCore/Sources/BarosCore/Domain/WorkoutNumericInputPolicy.swift`, and `BarosCore/Sources/BarosCore/Domain/MeasurementUnit.swift`: stored values, numeric validation, and unit conversion.
 
 The ten-rep limit on counted reps is a product boundary, not a guarantee of accuracy across exercises. [Reynolds, Gordon, and Robergs (2006)](https://www.unm.edu/~rrobergs/478RMStrengthPrediction.pdf) studied chest press and leg press, found better prediction from lower-repetition tests, and recommended no more than ten repetitions for linear prediction in those exercises. Their tests used repetition maximum effort; ordinary logged sets need the effort limitation stated above.
-
-No ADR is needed: these derived calculations and presentation choices remain inexpensive to revise and do not introduce a new durable data contract.

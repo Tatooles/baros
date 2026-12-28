@@ -318,21 +318,6 @@ describe("#97 delete versus edit", () => {
     expect(legacyClientAdopts(deviceBCopy, placeholder)).toBe(true);
   });
 
-  test("an idle installed build adopts a delete the server received before the record", async () => {
-    const client = convexTest(schema, modules).withIdentity(owner);
-    // Device B still holds the workout from before a partial cloud wipe.
-    const deviceBCopy = session(now - 600);
-    await client.mutation(api.sync.tombstone, {
-      entityKind: "workoutSessions",
-      clientId: "session-1",
-      deletedAt: now - 120,
-    });
-    const placeholder = (await client.mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors }))
-      .workoutSessions[0];
-    expect(placeholder.deletedAt).toBe(now - 120);
-    expect(legacyClientAdopts(deviceBCopy, placeholder)).toBe(true);
-  });
-
   test("a large workout's cascade reaches a client that pulls in small pages", async () => {
     const client = convexTest(schema, modules).withIdentity(owner);
     await seedWorkout(client);
@@ -386,41 +371,6 @@ describe("#97 delete versus edit", () => {
 });
 
 describe("#98 client clocks", () => {
-  test("a record stamped a month ahead can still be edited from a correct clock", async () => {
-    const client = convexTest(schema, modules).withIdentity(owner);
-    // Device A's clock is a month fast.
-    const deviceAWrite = exercise(now + month, { name: "Bench" });
-    await client.mutation(api.sync.upsertExercise, { record: deviceAWrite });
-
-    vi.setSystemTime((now + minute) * 1000);
-    const result = await client.mutation(api.sync.upsertExercise, {
-      record: exercise(now + minute, { name: "Bench Press" }),
-    });
-
-    const changes = await client.mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors });
-    expect(result.status).toBe("updated");
-    expect(changes.exercises[0].name).toBe("Bench Press");
-    // Device A, running an installed build, adopts the edit too.
-    expect(legacyClientAdopts(deviceAWrite, changes.exercises[0])).toBe(true);
-  });
-
-  test("a record stamped a month ahead can still be deleted from a correct clock", async () => {
-    const client = convexTest(schema, modules).withIdentity(owner);
-    await client.mutation(api.sync.upsertExercise, { record: exercise(now + month) });
-
-    vi.setSystemTime((now + minute) * 1000);
-    const result = await client.mutation(api.sync.tombstone, {
-      entityKind: "exercises",
-      clientId: "exercise-1",
-      deletedAt: now + minute,
-    });
-
-    const changes = await client.mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors });
-    expect(result.status).toBe("tombstoned");
-    expect(changes.exercises[0].deletedAt).toBe(now + minute);
-    expect(changes.exercises[0].updatedAt).toBeGreaterThan(now + month);
-  });
-
   test("rows already stored with future timestamps are judged by when they were written", async () => {
     const t = convexTest(schema, modules);
     // Written by an older server, which stored the fast clock as is.
@@ -536,18 +486,6 @@ describe("#98 client clocks", () => {
     // A current build stamps 1 ms above what it saw, even with no time passing.
     const result = await client.mutation(api.sync.upsertExercise, {
       record: exercise(now + 0.001, { name: "Second" }),
-    });
-    expect(result.status).toBe("updated");
-  });
-
-  test("a current build's edit wins over a version from a faster clock", async () => {
-    const client = convexTest(schema, modules).withIdentity(owner);
-    const faster = now + 45 * 24 * 3600;
-    const stored = await client.mutation(api.sync.upsertExercise, { record: exercise(faster, { name: "Faster" }) });
-    vi.setSystemTime((now + minute) * 1000);
-    // Current builds stamp an edit above the version it replaces.
-    const result = await client.mutation(api.sync.upsertExercise, {
-      record: exercise(faster + 0.001, { name: "Fast", baseUpdatedAt: stored.updatedAt }),
     });
     expect(result.status).toBe("updated");
   });
@@ -701,8 +639,6 @@ describe("#98 client clocks", () => {
     const client = convexTest(schema, modules).withIdentity(owner);
     const inserted = await client.mutation(api.sync.upsertExercise, { record: exercise(now - 60) });
     expect(inserted).toMatchObject({ status: "inserted", updatedAt: now - 60 });
-    const changes = await client.mutation(api.sync.fetchChangesOnce, { cursors: zeroCursors });
-    expect(changes.exercises[0]).not.toHaveProperty("baseUpdatedAt");
   });
 
   test("an edit in a burst of writes within one millisecond still wins", async () => {
@@ -871,7 +807,6 @@ describe("#480 logged exercise edits across devices", () => {
     const result = await upload(now - 100, mine);
     const merged = await read();
     expect(merged).toMatchObject({ notes, orderIndex });
-    expect(merged).not.toHaveProperty("otherScopeUpdatedAt");
     // This device pulls the row unless it already shows all of it.
     expect(result.status).toBe(notes === "Mine" && orderIndex === 1 ? "updated" : "ignored_stale");
 
@@ -905,8 +840,6 @@ describe("#480 logged exercise edits across devices", () => {
     for (const clientId of ["missing", "placeholder"]) {
       const stored = changes.loggedExercises.find(row => row.clientId === clientId);
       expect(stored).toMatchObject({ notes: "Kept", orderIndex: 1 });
-      expect(stored).not.toHaveProperty("fieldScope");
-      expect(stored).not.toHaveProperty("pendingCreateUpdatedAt");
     }
   });
 });

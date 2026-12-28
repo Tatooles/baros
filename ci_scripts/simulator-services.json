@@ -1,0 +1,17 @@
+{
+  "name": "ci",
+  "description": "Turns off simulator services Baros and its tests never use. Keeps Apple Health, Live Activities, Sign in with Apple, StoreKit, Spotlight and the photo picker.",
+  "except": ["health"],
+  "keep": [
+    "com.apple.chronod",
+    "com.apple.liveactivitiesd",
+    "com.apple.akd",
+    "com.apple.appleaccountd",
+    "com.apple.swcd",
+    "com.apple.storekitd",
+    "com.apple.searchd",
+    "com.apple.corespotlightservice",
+    "com.apple.assetsd",
+    "com.apple.mobileassetd"
+  ]
+}
