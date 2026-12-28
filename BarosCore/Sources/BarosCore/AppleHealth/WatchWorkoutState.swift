@@ -329,17 +329,19 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case let .rest(snapshot, updatedAt):
             // A mirror can deliver the current rest before its claim. Keep it on this session only,
             // and never show it until the recording's workout ID matches.
-            guard let restUpdatedAt = phase.session?.restUpdatedAt, updatedAt > restUpdatedAt,
+            guard var session = phase.session, updatedAt > session.restUpdatedAt,
                   phase.claim == nil || phase.claim?.workoutID == snapshot.workoutID else { return }
-            // An open iPhone clears a rest the moment it ends, which can arrive just before the Watch's own
-            // alert is due. A skip clears it before the end, so it stays silent.
-            alertIfRestEnded(by: updatedAt, &effects)
-            guard var session = phase.session else { return }
             session.rest = snapshot
             session.restUpdatedAt = updatedAt
-            session.restAlertAt = snapshot.interval.map(\.end).flatMap { $0 > updatedAt ? $0 : nil }
+            if let end = snapshot.interval?.end {
+                session.restAlertAt = end
+                effects.append(.armRestAlert(at: end))
+            } else if let end = session.restAlertAt, updatedAt < end {
+                // Skipped. An open iPhone also clears a rest the moment it ends, which can arrive just before
+                // the Watch's own alert is due, so that alert stays armed.
+                session.restAlertAt = nil
+            }
             phase = phase.replacing(session)
-            if let restAlertAt = session.restAlertAt { effects.append(.armRestAlert(at: restAlertAt)) }
         case let .continueRecording(workoutID):
             guard phase.claim?.workoutID == workoutID else { return }
             effects.append(.cancelTimers([.endReply]))

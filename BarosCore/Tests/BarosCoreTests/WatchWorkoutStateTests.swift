@@ -511,7 +511,10 @@ final class WatchWorkoutStateTests: XCTestCase {
     }
 
     func testRestAlertStaysSilentWhenItDoesNotApply() {
-        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(300)]), 0, "ended long before the Watch heard of it")
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(300)]), 0, "the Watch app was held up")
+        XCTAssertEqual(
+            alerts([rest(until: 90, sentAt: 0), rest(until: nil, sentAt: 90.1), due(300)]), 0, "held up, iPhone's clear first"
+        )
         XCTAssertEqual(
             alerts([rest(until: 90, sentAt: 0), .received(.command(finish)), due(90)]), 0, "workout already finished"
         )
