@@ -24,6 +24,7 @@ struct BarosApp: App {
     @State private var navigationState = AppNavigationState()
     @State private var activeWorkoutEngine = ActiveWorkoutEngine(
         restTimer: .live(),
+        exerciseCollapseStore: WorkoutExerciseCollapseStore(defaults: .standard),
         reportSetSaveFailure: { SentrySetSaveFailureReporter.capture($0) }
     )
     @State private var workoutLiveActivityCoordinator = WorkoutLiveActivityCoordinator()
@@ -212,7 +213,8 @@ struct BarosApp: App {
                 \.accountDeletionFactory,
                 AccountDeletionFactory.live(
                     syncClient: ConvexSyncClient(client: convexClient),
-                    localDataResetObserver: appleHealthController
+                    localDataResetObserver: appleHealthController,
+                    exerciseCollapseStore: activeWorkoutEngine.exerciseCollapseStore
                 )
             )
             .overlay(alignment: .bottom) {

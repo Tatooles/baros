@@ -13,9 +13,10 @@ public struct WorkoutExerciseCollapseStore {
         let state: WorkoutExerciseCollapseState
     }
 
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
 
-    public init(defaults: UserDefaults = .standard) {
+    /// Without `defaults`, the store remembers nothing.
+    public init(defaults: UserDefaults?) {
         self.defaults = defaults
     }
 
@@ -25,8 +26,10 @@ public struct WorkoutExerciseCollapseStore {
     }
 
     public func save(_ state: WorkoutExerciseCollapseState, for sessionID: UUID) {
+        // Nothing to remember must not replace another workout's record.
+        guard state != WorkoutExerciseCollapseState() else { return clear(sessionID: sessionID) }
         guard let data = try? JSONEncoder().encode(Record(sessionID: sessionID, state: state)) else { return }
-        defaults.set(data, forKey: Self.standardKey)
+        defaults?.set(data, forKey: Self.standardKey)
     }
 
     func clear(sessionID: UUID) {
@@ -34,7 +37,7 @@ public struct WorkoutExerciseCollapseStore {
     }
 
     func clear() {
-        defaults.removeObject(forKey: Self.standardKey)
+        defaults?.removeObject(forKey: Self.standardKey)
     }
 
     /// An emptied log has no earlier workout to restore, but seeded fixtures reuse their session IDs.
@@ -48,6 +51,6 @@ public struct WorkoutExerciseCollapseStore {
     }
 
     private var record: Record? {
-        defaults.data(forKey: Self.standardKey).flatMap { try? JSONDecoder().decode(Record.self, from: $0) }
+        defaults?.data(forKey: Self.standardKey).flatMap { try? JSONDecoder().decode(Record.self, from: $0) }
     }
 }

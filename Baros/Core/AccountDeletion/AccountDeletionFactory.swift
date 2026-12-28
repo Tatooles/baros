@@ -13,9 +13,14 @@ struct AccountDeletionFactory {
     @MainActor
     static func live(
         syncClient: any SyncClient & Sendable,
-        localDataResetObserver: any LocalDataResetObserving
+        localDataResetObserver: any LocalDataResetObserving,
+        exerciseCollapseStore: WorkoutExerciseCollapseStore
     ) -> AccountDeletionFactory {
         AccountDeletionFactory { modelContext, syncScheduler, clerk in
+            let localDataResetService = LocalDataResetService(
+                observer: localDataResetObserver,
+                exerciseCollapseStore: exerciseCollapseStore
+            )
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--uitest-in-memory-store"),
                ProcessInfo.processInfo.arguments.contains("--uitest-fail-cloud-deletion-once") {
@@ -23,7 +28,7 @@ struct AccountDeletionFactory {
                     syncClient: CloudDeletionUITestClient(),
                     accountDeleter: CloudDeletionUITestAccountDeleter(),
                     attemptStore: CloudDeletionUITestAttemptStore(),
-                    localDataResetService: LocalDataResetService(observer: localDataResetObserver),
+                    localDataResetService: localDataResetService,
                     syncScheduler: syncScheduler,
                     modelContext: modelContext
                 )
@@ -33,7 +38,7 @@ struct AccountDeletionFactory {
                 syncClient: syncClient,
                 accountDeleter: ClerkAccountDeleter(clerk: clerk),
                 attemptStore: UserDefaultsAccountDeletionAttemptStore(),
-                localDataResetService: LocalDataResetService(observer: localDataResetObserver),
+                localDataResetService: localDataResetService,
                 syncScheduler: syncScheduler,
                 modelContext: modelContext
             )

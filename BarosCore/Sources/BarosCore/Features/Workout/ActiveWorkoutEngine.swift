@@ -51,7 +51,7 @@ public final class ActiveWorkoutEngine {
 
     public init(
         restTimer: RestTimerCoordinator = RestTimerCoordinator(),
-        exerciseCollapseStore: WorkoutExerciseCollapseStore = WorkoutExerciseCollapseStore(),
+        exerciseCollapseStore: WorkoutExerciseCollapseStore = WorkoutExerciseCollapseStore(defaults: nil),
         reportSetSaveFailure: @escaping (ActiveWorkoutSetSaveFailure) -> Void = { _ in }
     ) {
         self.restTimer = restTimer

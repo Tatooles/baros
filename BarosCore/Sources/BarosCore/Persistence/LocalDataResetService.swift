@@ -17,7 +17,7 @@ public struct LocalDataResetService {
 
     public init(
         observer: (any LocalDataResetObserving)? = nil,
-        exerciseCollapseStore: WorkoutExerciseCollapseStore = WorkoutExerciseCollapseStore()
+        exerciseCollapseStore: WorkoutExerciseCollapseStore = WorkoutExerciseCollapseStore(defaults: nil)
     ) {
         self.observer = observer
         self.exerciseCollapseStore = exerciseCollapseStore

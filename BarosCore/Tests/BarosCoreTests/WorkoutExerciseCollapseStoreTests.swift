@@ -47,6 +47,7 @@ final class WorkoutExerciseCollapseStoreTests: XCTestCase {
         store.save(state, for: sessionID)
 
         XCTAssertEqual(store.state(for: UUID()), WorkoutExerciseCollapseState())
+        store.save(WorkoutExerciseCollapseState(), for: UUID())
         store.clear(sessionID: UUID())
         XCTAssertEqual(store.state(for: sessionID), state)
     }
