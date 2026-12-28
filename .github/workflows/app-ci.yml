@@ -1,13 +1,14 @@
 name: App CI
 
-# These checks need Macs, which GitHub often runs short of, so they run only when the app, its tests
-# or a file those tests read changes.
+# GitHub often runs short of Macs, so the Mac tests run only when something they build, read or run
+# changes. The list below names each ci_scripts file they use.
 on:
   pull_request:
   push:
     branches:
       - main
     paths:
+      - ".github/workflows/app-ci.yml"
       - "Baros/**"
       - "BarosCore/**"
       - "BarosLiveActivity/**"
@@ -16,6 +17,9 @@ on:
       - "BarosUITests/**"
       - "Baros.xcodeproj/**"
       - "LiftingLog.xcodeproj/**"
+      - "ci_scripts/report_retried_tests.py"
+      - "ci_scripts/simulator-services.json"
+      - "ci_scripts/slim_simulator.sh"
       - "Config/**"
       - "scripts/xcode/**"
       - "convex/auth.config.ts"
@@ -78,6 +82,7 @@ jobs:
           fi
 
           if git diff --quiet "${diff_range}" -- \
+            .github/workflows/app-ci.yml \
             'Baros/**' \
             'BarosCore/**' \
             'BarosLiveActivity/**' \
@@ -86,6 +91,9 @@ jobs:
             'BarosUITests/**' \
             'Baros.xcodeproj/**' \
             'LiftingLog.xcodeproj/**' \
+            ci_scripts/report_retried_tests.py \
+            ci_scripts/simulator-services.json \
+            ci_scripts/slim_simulator.sh \
             'Config/**' \
             'scripts/xcode/**' \
             convex/auth.config.ts \
@@ -95,7 +103,7 @@ jobs:
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
 
-      # A change to only the tests would build the same phone app as main.
+      # A change to only the tests or CI would build the same phone app as main.
       - name: Detect changes to the app itself
         id: phone
         if: github.event_name == 'pull_request' && steps.detect.outputs.changed == 'true'
@@ -106,7 +114,8 @@ jobs:
           changed=true
           if git diff --quiet "${BASE_SHA}...${HEAD_SHA}" -- \
             Baros BarosCore BarosLiveActivity BarosWatch Baros.xcodeproj Config scripts/xcode \
-            ':(exclude)BarosCore/Tests'; then
+            ':(exclude)BarosCore/Tests' ':(exclude)Config/BarosTests.xcconfig' \
+            ':(exclude)Config/BarosUITests.xcconfig'; then
             changed=false
           fi
           echo "changed=${changed}" >> "${GITHUB_OUTPUT}"
