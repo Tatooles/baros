@@ -2,22 +2,16 @@ import BarosCore
 import SwiftData
 import SwiftUI
 
-/// Edits the workout's exercises as a draft: reorder, remove, add and link.
-/// Every edit can be undone until Save, and Cancel asks before it discards any.
+/// The Active Workout's exercise list sheet. Save writes the draft through the
+/// engine in one change, and a workout changed underneath starts the sheet over.
 struct ReorderExercisesSheet: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     let session: WorkoutSession
     @Bindable var engine: ActiveWorkoutEngine
     @Query private var sessions: [WorkoutSession]
-    @State private var draft: WorkoutExerciseListDraft
-    /// The draft before each edit, latest last.
-    @State private var history: [WorkoutExerciseListDraft] = []
-    @State private var notice: ReorderNotice?
-    @State private var showsPicker = false
-    @State private var confirmsDiscard = false
     @State private var alert: SaveAlert?
+    private let draft: WorkoutExerciseListDraft
 
     private enum SaveAlert: String, Identifiable {
         case failure, conflict
@@ -27,67 +21,28 @@ struct ReorderExercisesSheet: View {
     init(session: WorkoutSession, engine: ActiveWorkoutEngine) {
         self.session = session
         self.engine = engine
-        _draft = State(initialValue: WorkoutExerciseListDraft(session: session))
+        draft = WorkoutExerciseListDraft(session: session)
     }
 
     var body: some View {
-        NavigationStack {
-            ReorderExercisesList(
-                exercises: draft.exercises,
-                rearrange: { order, groups in
-                    edit {
-                        draft.list.reorder(order)
-                        draft.list.regroup(groups)
-                    }
-                },
-                remove: remove,
-                add: { showsPicker = true },
-                undo: history.isEmpty ? nil : { undo() },
-                notice: $notice,
-                warning: pendingLossWarning
+        ExerciseListSheet(
+            title: "Edit Workout",
+            draft: draft,
+            items: \.exercises,
+            append: { draft, exercises, asSuperset in
+                draft.append(exercises, asSuperset: asSuperset, history: WorkoutExerciseListHistory(
+                    sessions, ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
+                ))
+            },
+            warning: Self.pendingLossWarning,
+            confirm: ExerciseListConfirmAction(
+                title: "Save",
+                accessibilityIdentifier: "SaveReorderExercisesButton",
+                // Nothing to save until something changes.
+                isEnabled: \.hasChanges,
+                perform: save
             )
-            .background(AppTheme.canvasBackground.ignoresSafeArea())
-            .overlay {
-                if draft.orderedIDs.isEmpty {
-                    Text("No exercises")
-                        .font(.body)
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .accessibilityIdentifier("ReorderExercisesEmptyState")
-                }
-            }
-            .navigationDestination(isPresented: $showsPicker) {
-                ExercisePickerView(
-                    mode: .add(existingExerciseIDs: draft.list.exerciseIDs),
-                    showsCancel: false,
-                    onSelect: append
-                )
-            }
-            .navigationTitle("Edit Workout")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: cancel)
-                        .accessibilityIdentifier("CancelReorderExercisesButton")
-                        .confirmationDialog("Discard your changes?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
-                            Button("Discard Changes", role: .destructive) { dismiss() }
-                            Button("Keep Editing", role: .cancel) {}
-                        }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(action: save) {
-                        Text("Save").foregroundStyle(draft.hasChanges ? AppTheme.onBrandAccent : AppTheme.textTertiary)
-                    }
-                        .accessibilityHint(pendingLossWarning ?? "")
-                        .buttonStyle(.glassProminent)
-                        .tint(AppTheme.brandAccentFill)
-                        // Nothing to save until something changes.
-                        .disabled(!draft.hasChanges)
-                        .accessibilityIdentifier("SaveReorderExercisesButton")
-                }
-            }
-        }
-        // A swipe down would discard edits without asking; Cancel asks instead.
-        .interactiveDismissDisabled(draft.hasChanges)
+        )
         .alert(item: $alert) { alert in
             switch alert {
             case .failure:
@@ -104,60 +59,11 @@ struct ReorderExercisesSheet: View {
                 )
             }
         }
-        .presentationDragIndicator(.visible)
-    }
-
-    /// Keeps the draft from before an edit, for Undo.
-    private func edit(_ change: () -> Void) {
-        history.append(draft)
-        change()
-    }
-
-    private func undo() {
-        guard let previous = history.popLast() else { return }
-        notice = nil
-        // Instant when only the grouping changed, as linking is.
-        if previous.orderedIDs == draft.orderedIDs {
-            withoutAnimation { draft = previous }
-        } else {
-            withAnimation(.snappy(duration: 0.3)) { draft = previous }
-        }
-    }
-
-    private func append(_ exercises: [Exercise], asSuperset: Bool) {
-        edit {
-            draft.append(exercises, asSuperset: asSuperset, history: WorkoutExerciseListHistory(
-                sessions, ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-            ))
-        }
-        showsPicker = false
-    }
-
-    /// Removes at once. The notice names it, the warning keeps any entered sets it
-    /// takes in view, and Undo lasts until Save.
-    private func remove(_ id: UUID) {
-        guard let removed = draft.exercises.first(where: { $0.id == id }) else { return }
-        let lossBefore = draft.pendingSetLoss.sets
-        edit { draft.list.remove([id]) }
-        let title = "Removed \(removed.name)"
-        // Entered sets it takes show in the lasting warning above the bar. When that
-        // warning names this exercise, a notice would only repeat it, so VoiceOver hears
-        // the removal and the loss together instead.
-        if draft.pendingSetLoss.sets > lossBefore, let warning = pendingLossWarning {
-            if draft.pendingSetLoss.exercises == 1 {
-                notice = nil
-                AccessibilityNotification.Announcement("\(title). \(warning)").post()
-            } else {
-                notice = ReorderNotice(title: title, spoken: warning)
-            }
-        } else {
-            notice = ReorderNotice(title: title)
-        }
     }
 
     /// Stays above the bar while saving would delete entered sets, from every removal
     /// still in the draft, so the loss is in view right up to Save.
-    private var pendingLossWarning: String? {
+    private static func pendingLossWarning(_ draft: WorkoutExerciseListDraft) -> ExerciseListWarning? {
         let loss = draft.pendingSetLoss
         guard loss.sets > 0 else { return nil }
         let sets = loss.sets == 1 ? "1 set" : "\(loss.sets) sets"
@@ -165,22 +71,14 @@ struct ReorderExercisesSheet: View {
         let source = loss.exercises == 1
             ? draft.lossyRemovedExerciseNames.first.map { " from \($0)" } ?? ""
             : " from \(loss.exercises) exercises"
-        return "Save deletes \(sets) with entered values\(source)"
+        return ExerciseListWarning(
+            text: "Save deletes \(sets) with entered values\(source)",
+            namesOneExercise: loss.exercises == 1
+        )
     }
 
-    private func cancel() {
-        if draft.hasChanges { confirmsDiscard = true } else { dismiss() }
-    }
-
-    private func save() {
-        if let failure = saveChanges() { alert = failure }
-    }
-
-    private func saveChanges() -> SaveAlert? {
-        guard draft.baseline == WorkoutExerciseListSnapshot(session: session) else {
-            reload()
-            return .conflict
-        }
+    private func save(_ draft: WorkoutExerciseListDraft) -> ExerciseListConfirmAction<WorkoutExerciseListDraft>.Result {
+        guard draft.baseline == WorkoutExerciseListSnapshot(session: session) else { return reload() }
         do {
             try engine.applyExerciseListChanges(
                 in: session, orderedIDs: draft.orderedIDs, baseline: draft.baseline,
@@ -188,20 +86,18 @@ struct ReorderExercisesSheet: View {
                 ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
                 context: modelContext
             )
-            dismiss()
-            return nil
+            return .saved
         } catch ActiveWorkoutEngineError.invalidExerciseReorder {
-            reload()
-            return .conflict
+            return reload()
         } catch {
-            return .failure
+            alert = .failure
+            return .kept
         }
     }
 
     /// Starts over from the saved workout, whose history no longer applies.
-    private func reload() {
-        draft = WorkoutExerciseListDraft(session: session)
-        history = []
-        notice = nil
+    private func reload() -> ExerciseListConfirmAction<WorkoutExerciseListDraft>.Result {
+        alert = .conflict
+        return .startOver(WorkoutExerciseListDraft(session: session))
     }
 }

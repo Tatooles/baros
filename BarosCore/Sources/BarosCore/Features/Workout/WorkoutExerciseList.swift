@@ -103,6 +103,32 @@ public struct WorkoutExerciseList<Member: WorkoutExerciseListMember> {
 
 extension WorkoutExerciseList: Equatable where Member: Equatable {}
 
+/// A draft one exercise list sheet edits: the Active Workout's, a past workout's, or a template's.
+public protocol ExerciseListDraft {
+    associatedtype Member: WorkoutExerciseListMember
+    var list: WorkoutExerciseList<Member> { get set }
+    /// Whether the draft holds edits the opened one doesn't, so closing the sheet asks first.
+    func differs(from opened: Self) -> Bool
+}
+
+extension ExerciseListDraft {
+    /// An edit that was undone, or a superset split and rejoined under a new id,
+    /// leaves the same structure, so there is nothing to discard.
+    public func differs(from opened: Self) -> Bool {
+        list.structure != opened.list.structure
+    }
+}
+
+extension WorkoutExerciseListDraft: ExerciseListDraft {}
+extension CompletedWorkoutEditDraft: ExerciseListDraft {}
+
+extension WorkoutTemplateDraft: ExerciseListDraft {
+    /// A template's name is one of its edits.
+    public func differs(from opened: Self) -> Bool {
+        name != opened.name || list.structure != opened.list.structure
+    }
+}
+
 /// The finished workouts a newly added exercise takes its starting sets from. Each
 /// editor passes its own window: an active workout looks at every finished
 /// workout, and a past workout only at the ones before it.
