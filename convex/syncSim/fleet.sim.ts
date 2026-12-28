@@ -6,10 +6,10 @@
 // pull cursors, and a clock that can run fast, slow or jump. A device runs
 // one of two client rules:
 //
-// - "legacy": a port of the client rule shipped in installed builds today
-//   (SyncConflictResolver, SyncCoordinator push and pull loops). The server
+// - "legacy": a port of the client rule in builds 1.0 to 1.5.1 (their sync
+//   conflict check, and their push and pull loops). The server
 //   must keep these devices convergent, because users update late or never.
-// - "current": the rule new builds run. The server decides conflicts, and an
+// - "current": the rule builds from 1.6 on run. The server decides conflicts, and an
 //   idle device copies the server's version. Edits stamp hybrid-logical
 //   timestamps. A server-rejected entry is retried with backoff and later
 //   dead-lettered without blocking the rest of the queue.
@@ -116,12 +116,7 @@ export type ConvexHarness = {
   ): Promise<T>;
 };
 
-export class TransientNetworkError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "TransientNetworkError";
-  }
-}
+export class TransientNetworkError extends Error {}
 
 const millisecond = 0.001;
 const pullPageLimit = 4;
@@ -132,7 +127,7 @@ const rejectionWindowBeforeDeadLetterSeconds = 24 * 60 * 60;
 const maxBackoffSeconds = 6 * 60 * 60;
 
 // How the current build reads a server error (sync/errors.ts).
-type RejectionKind = "record" | "accountWide" | "unknown";
+type RejectionKind = "record" | "unknown";
 
 function rejectionCode(error: unknown): unknown {
   return error instanceof ConvexError && typeof error.data === "object" && error.data !== null
@@ -146,9 +141,6 @@ function rejectionKind(error: unknown): RejectionKind {
     case "missingParent":
     case "missingExerciseReference":
       return "record";
-    case "unauthenticated":
-    case "accountDeletionInProgress":
-      return "accountWide";
     default:
       return "unknown";
   }
@@ -340,14 +332,9 @@ export function visibleState(records: Iterable<LocalRecord>): VisibleState {
   return visible;
 }
 
-export type ServerFault = {
-  // Records whose upserts the server permanently rejects, to model a poison entry.
-  poisonIds: Set<string>;
-};
-
 export class SimServer {
-  readonly fault: ServerFault = { poisonIds: new Set() };
-  readonly acceptedWrites: { kind: Kind; id: string; status: string; at: number; detail?: string }[] = [];
+  // Records whose upserts the server permanently rejects, to model a poison entry.
+  readonly poisonIds = new Set<string>();
 
   constructor(
     readonly t: ConvexHarness,
@@ -361,29 +348,19 @@ export class SimServer {
 
   async upsert(kind: Kind, payload: Record<string, unknown>): Promise<MutationResult> {
     this.setServerTime();
-    if (this.fault.poisonIds.has(String(payload.clientId))) {
+    if (this.poisonIds.has(String(payload.clientId))) {
       throw new ConvexError({ code: "invalidPayload", message: "Simulated server validation rejection" });
     }
-    const result = (await this.t
+    return (await this.t
       .withIdentity(owner)
       .mutation(upsertFunction(kind), { record: payload })) as MutationResult;
-    this.acceptedWrites.push({
-      kind,
-      id: String(payload.clientId),
-      status: result.status,
-      at: this.clock(),
-      detail: `${String(payload[valueField(kind)])} raw=${Number(payload.updatedAt).toFixed(3)}`,
-    });
-    return result;
   }
 
   async tombstone(kind: Kind, id: string, deletedAt: number): Promise<MutationResult> {
     this.setServerTime();
-    const result = (await this.t
+    return (await this.t
       .withIdentity(owner)
       .mutation(api.sync.tombstone, { entityKind: kind, clientId: id, deletedAt })) as MutationResult;
-    this.acceptedWrites.push({ kind, id, status: result.status, at: this.clock() });
-    return result;
   }
 
   async fetch(cursors: Cursors, limit: number): Promise<FetchResponse> {
@@ -453,8 +430,7 @@ export class OperationLog {
     this.writtenValues.set(key, values);
   }
 
-  noteSupersede(key: string, previousTag: string, next: string): void {
-    const previous = previousTag;
+  noteSupersede(key: string, previous: string, next: string): void {
     if (previous === next) {
       return;
     }
@@ -464,9 +440,13 @@ export class OperationLog {
   }
 
   isDeletedByPolicy(key: string): boolean {
+    return this.selfOrAncestor(key, (candidate) => this.deleted.has(candidate));
+  }
+
+  selfOrAncestor(key: string, matches: (key: string) => boolean): boolean {
     let current: string | null = key;
     while (current !== null) {
-      if (this.deleted.has(current)) {
+      if (matches(current)) {
         return true;
       }
       current = this.created.get(current)?.parentKey ?? null;
@@ -668,7 +648,7 @@ export class SimDevice {
   // The one-time step a current build runs after updating: send every local
   // delete again. The server ignores ones it already has, and applies the
   // ones an older server rejected or later undid.
-  reassertLocalDeletions(): number {
+  reassertLocalDeletions(): void {
     let count = 0;
     for (const record of this.records.values()) {
       if (record.deletedAt !== null && !this.hasActiveEntry(record.kind, record.id)) {
@@ -677,7 +657,6 @@ export class SimDevice {
       }
     }
     this.log.trace.push(`${this.name} re-sends ${count} local deletes after updating`);
-    return count;
   }
 
   // MARK: User operations
@@ -992,9 +971,6 @@ export class SimDevice {
       if (error instanceof TransientNetworkError) {
         return;
       }
-      if (error instanceof ConvexError) {
-        return;
-      }
       throw error;
     }
   }
@@ -1199,12 +1175,8 @@ export class SimDevice {
       })
       .slice(0, pushBatchLimit);
     const hasMore = eligible.length > pushBatchLimit;
-    const rejectedThisRun = new Set<string>();
 
     for (const entry of entries) {
-      if (this.rule === "current" && this.dependsOnRejected(entry, rejectedThisRun)) {
-        continue;
-      }
       const record = this.get(entry.kind, entry.id);
       if (record === undefined) {
         this.outbox.delete(keyOf(entry.kind, entry.id));
@@ -1232,18 +1204,11 @@ export class SimDevice {
           return { completed: false, didPush: true, hasMore };
         }
         const kind = rejectionKind(error);
-        if (kind === "accountWide") {
-          // Nothing will succeed for this account right now; this record is fine.
-          if (entry.status === "inFlight") entry.status = wasFailed ? "failed" : "pending";
-          return { completed: false, didPush: true, hasMore };
-        }
-        rejectedThisRun.add(keyOf(entry.kind, entry.id));
         if (entry.status === "inFlight") {
           const now = this.now();
           if (kind === "record") {
             entry.rejectionCount += 1;
             entry.firstRejectedAt ??= now;
-            if (rejectionCode(error) === "missingParent") this.requeueMissingParent(record);
           }
           const isDeadLetter =
             entry.rejectionCount >= rejectionsBeforeDeadLetter &&
@@ -1275,36 +1240,6 @@ export class SimDevice {
       }
     }
     return { completed: true, didPush: entries.length > 0, hasMore };
-  }
-
-  // A parent the server never received holds this record back. Upload it
-  // again if this device still has it and nothing is queued for it.
-  private requeueMissingParent(record: LocalRecord): void {
-    const parentKind: Kind | null =
-      record.kind === "loggedExercises" ? "workoutSessions" : record.kind === "loggedSets" ? "loggedExercises" : null;
-    const parent = parentKind === null ? undefined : this.get(parentKind, record.parentId);
-    if (parent !== undefined && !this.hasActiveEntry(parent.kind, parent.id)) {
-      this.recordUpdate(parent.kind, parent.id);
-    }
-  }
-
-  private dependsOnRejected(entry: OutboxEntry, rejected: Set<string>): boolean {
-    const record = this.get(entry.kind, entry.id);
-    if (record === undefined || entry.operation === "delete") return false;
-    let parentKind: Kind | null =
-      record.kind === "loggedExercises" ? "workoutSessions" : record.kind === "loggedSets" ? "loggedExercises" : null;
-    let parentId = record.parentId;
-    while (parentKind !== null && parentId !== null) {
-      const parentKey = keyOf(parentKind, parentId);
-      const parentEntry = this.outbox.get(parentKey);
-      if (rejected.has(parentKey) || (parentEntry !== undefined && parentEntry.status !== "pending" && parentEntry.status !== "inFlight")) {
-        return true;
-      }
-      const parent = this.get(parentKind, parentId);
-      parentKind = parentKind === "loggedExercises" ? "workoutSessions" : null;
-      parentId = parent?.parentId ?? null;
-    }
-    return false;
   }
 
   async finishRun(maxSteps = 10_000): Promise<void> {
@@ -1384,7 +1319,6 @@ export type FleetReport = {
   seed: number;
   failures: string[];
   trace: string[];
-  stats: { steps: number; serverWrites: number; records: number };
 };
 
 export class Fleet {
@@ -1445,7 +1379,7 @@ export class Fleet {
         sync: 3,
         toggleOnline: this.config.offlineRate,
         clockJump: profile === "jumpy" ? 1 : 0,
-        poison: this.config.poison === true && this.server.fault.poisonIds.size === 0 ? 0.3 : 0,
+        poison: this.config.poison === true && this.server.poisonIds.size === 0 ? 0.3 : 0,
       });
       switch (action) {
         case "userOperation":
@@ -1469,7 +1403,7 @@ export class Fleet {
           );
           if (candidates.length > 0) {
             const poisoned = this.rng.pick(candidates);
-            this.server.fault.poisonIds.add(poisoned.id);
+            this.server.poisonIds.add(poisoned.id);
             this.log.trace.push(`server poisons ${poisoned.kind}:${poisoned.id}`);
           }
           break;
@@ -1509,16 +1443,9 @@ export class Fleet {
     const failures: string[] = [];
     const serverRecords = await this.server.records();
     const serverVisible = visibleState(serverRecords);
-    const poisoned = this.server.fault.poisonIds;
-    const isPoisonRelated = (key: string): boolean => {
-      let current: string | null = key;
-      while (current !== null) {
-        const id = current.slice(current.indexOf(":") + 1);
-        if (poisoned.has(id)) return true;
-        current = this.log.created.get(current)?.parentKey ?? null;
-      }
-      return false;
-    };
+    const poisoned = this.server.poisonIds;
+    const isPoisonRelated = (key: string): boolean =>
+      this.log.selfOrAncestor(key, (candidate) => poisoned.has(candidate.slice(candidate.indexOf(":") + 1)));
 
     // I1: every device sees exactly what the server holds.
     for (const device of this.devices) {
@@ -1599,7 +1526,7 @@ export class Fleet {
       (device.rule === "current" ||
         (!hasCurrentBuild && device.clockOffset <= fastClockThresholdSeconds) ||
         record.updatedAt < device.now());
-    const poisoned = this.server.fault.poisonIds;
+    const poisoned = this.server.poisonIds;
     for (const editor of editors) {
       const visibleKeys = [...editor.visible().keys()].filter((key) => {
         const id = key.slice(key.indexOf(":") + 1);
@@ -1662,7 +1589,7 @@ function diffVisible(
 export async function runFleet(
   t: ConvexHarness,
   config: FleetConfig,
-  options: { editability?: boolean; hooks?: FleetHooks; onFinish?: (fleet: Fleet) => void } = {},
+  options: { hooks?: FleetHooks; onFinish?: (fleet: Fleet) => void } = {},
 ): Promise<FleetReport> {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
@@ -1682,7 +1609,7 @@ export async function runFleet(
     const settled = await fleet.quiesce();
     const failures = settled ? [] : ["Q devices did not reach a stable state within the round limit"];
     failures.push(...(await fleet.check()));
-    if (failures.length === 0 && options.editability !== false) {
+    if (failures.length === 0) {
       failures.push(...(await fleet.checkEditability()));
       failures.push(...(await fleet.check()));
     }
@@ -1691,11 +1618,6 @@ export async function runFleet(
       seed: config.seed,
       failures,
       trace: fleet.log.trace,
-      stats: {
-        steps: config.steps,
-        serverWrites: fleet.server.acceptedWrites.length,
-        records: fleet.log.created.size,
-      },
     };
   } finally {
     vi.useRealTimers();
