@@ -29,6 +29,7 @@
 	<key>WKBackgroundModes</key>
 	<array>
 		<string>workout-processing</string>
+		<string>audio</string>
 	</array>
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>$(BAROS_COMPANION_BUNDLE_ID)</string>

@@ -440,7 +440,7 @@ final class WatchWorkoutStateTests: XCTestCase {
         let data = try XCTUnwrap(WatchWorkoutMessage.rest(rest, updatedAt: now).encoded())
         let message = try WatchWorkoutMessage(data: data)
         XCTAssertFalse(message.isDurable)
-        XCTAssertTrue(state.handle(.received(message)).isEmpty)
+        XCTAssertEqual(state.handle(.received(message)), [.armRestAlert(at: now.addingTimeInterval(90))])
         XCTAssertNil(state.rest)
         _ = state.handle(.received(.claim(
             workoutID: claim.workoutID, startedAt: workoutStart, token: claim.token, syncVersion: 1, sessionID: sessionID
@@ -458,7 +458,7 @@ final class WatchWorkoutStateTests: XCTestCase {
         func receive(_ start: Date?, revision: TimeInterval, workoutID: UUID? = nil) {
             let snapshot = WatchRestSnapshot(workoutID: workoutID ?? claim.workoutID,
                                              interval: start.map { DateInterval(start: $0, duration: 90) })
-            XCTAssertTrue(state.handle(.received(.rest(snapshot, updatedAt: now.addingTimeInterval(revision)))).isEmpty)
+            _ = state.handle(.received(.rest(snapshot, updatedAt: now.addingTimeInterval(revision))))
         }
         receive(now, revision: 0)
         receive(now.addingTimeInterval(10), revision: 10)
@@ -474,6 +474,49 @@ final class WatchWorkoutStateTests: XCTestCase {
         XCTAssertNil(state.rest)
         receive(now, revision: 13)
         XCTAssertNil(state.rest)
+    }
+
+    // MARK: Rest alert
+
+    /// Seconds after `now`: a rest message sent at `sentAt`, for a rest that ends at `end` or is cleared.
+    private func rest(until end: TimeInterval?, sentAt: TimeInterval, workoutID: UUID? = nil) -> WatchWorkoutEvent {
+        let interval = end.map { DateInterval(start: now, end: now.addingTimeInterval($0)) }
+        let snapshot = WatchRestSnapshot(workoutID: workoutID ?? claim.workoutID, interval: interval)
+        return .received(.rest(snapshot, updatedAt: now.addingTimeInterval(sentAt)))
+    }
+
+    private func due(_ seconds: TimeInterval) -> WatchWorkoutEvent { .restAlertDue(at: now.addingTimeInterval(seconds)) }
+
+    /// How many times the wrist buzzes.
+    private func alerts(_ events: [WatchWorkoutEvent], from start: State? = nil) -> Int {
+        var state = start ?? recording
+        return events.flatMap { state.handle($0) }.count { $0 == .playRestAlert }
+    }
+
+    func testRestAlertPlaysOnceWhenRestEnds() {
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(90)]), 1)
+        // The iPhone clears a rest as it ends; its message can land on either side of the Watch's own alert.
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(90), rest(until: nil, sentAt: 90.1)]), 1)
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), rest(until: nil, sentAt: 90.1), due(90)]), 1)
+    }
+
+    func testRestAlertFollowsChangesToTheRest() {
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), rest(until: nil, sentAt: 40), due(90)]), 0, "skipped")
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), rest(until: 105, sentAt: 40), due(90)]), 0, "extended")
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), rest(until: 105, sentAt: 40), due(105)]), 1, "extended")
+        XCTAssertEqual(
+            alerts([rest(until: 90, sentAt: 0), rest(until: nil, sentAt: 40), rest(until: 90, sentAt: 42), due(90)]), 1,
+            "skip undone"
+        )
+    }
+
+    func testRestAlertStaysSilentWhenItDoesNotApply() {
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(300)]), 0, "ended long before the Watch heard of it")
+        XCTAssertEqual(
+            alerts([rest(until: 90, sentAt: 0), .received(.command(finish)), due(90)]), 0, "workout already finished"
+        )
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0, workoutID: otherWorkoutID), due(90)]), 0, "another workout")
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(90)], from: waiting), 0, "not recording yet")
     }
 
     func testHeartRate() {
