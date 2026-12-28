@@ -73,6 +73,7 @@ struct BarosApp: App {
         AppAppearancePreferenceStore.resetForUITestingIfRequested(arguments: arguments)
         HomeRingPeriod.resetForUITestingIfRequested(arguments: arguments)
         SignedOutReminderStore.resetForUITestingIfRequested(arguments: arguments)
+        WorkoutExerciseCollapseStore.resetForUITestingIfRequested(arguments: arguments)
         _appAppearanceStore = State(initialValue: AppAppearancePreferenceStore())
 
         do {

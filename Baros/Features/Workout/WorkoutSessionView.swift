@@ -228,6 +228,14 @@ struct WorkoutSessionView: View {
                 resignFocus()
             }
         }
+        .onChange(of: session.id, initial: true) { _, sessionID in
+            // Minimizing destroys this view, so its collapsed exercises come back from the store.
+            exerciseCollapseState = engine.exerciseCollapseStore.state(for: sessionID)
+            reconcileExerciseCollapseState()
+        }
+        .onChange(of: exerciseCollapseState) { _, state in
+            engine.exerciseCollapseStore.save(state, for: session.id)
+        }
         .onChange(of: loggedExerciseStructureKey, initial: true) { _, _ in
             cachedSortedLoggedExercises = session.sortedLoggedExercises
             reconcileExerciseCollapseState()

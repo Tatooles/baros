@@ -46,10 +46,16 @@ public final class ActiveWorkoutEngine {
     @ObservationIgnored private let reportSetSaveFailure: (ActiveWorkoutSetSaveFailure) -> Void
 
     @ObservationIgnored public let restTimer: RestTimerCoordinator
+    @ObservationIgnored public let exerciseCollapseStore: WorkoutExerciseCollapseStore
     @ObservationIgnored public var restSettingsOwnerTokenIdentifier: String?
 
-    public init(restTimer: RestTimerCoordinator = RestTimerCoordinator(), reportSetSaveFailure: @escaping (ActiveWorkoutSetSaveFailure) -> Void = { _ in }) {
+    public init(
+        restTimer: RestTimerCoordinator = RestTimerCoordinator(),
+        exerciseCollapseStore: WorkoutExerciseCollapseStore = WorkoutExerciseCollapseStore(),
+        reportSetSaveFailure: @escaping (ActiveWorkoutSetSaveFailure) -> Void = { _ in }
+    ) {
         self.restTimer = restTimer
+        self.exerciseCollapseStore = exerciseCollapseStore
         self.reportSetSaveFailure = reportSetSaveFailure
     }
 
@@ -1071,6 +1077,7 @@ public final class ActiveWorkoutEngine {
         }
         for session in sessions {
             restTimer.cancel(sessionID: session.id)
+            exerciseCollapseStore.clear(sessionID: session.id)
             if activeSessionID == session.id { activeSessionID = nil }
         }
     }
