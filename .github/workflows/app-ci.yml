@@ -405,13 +405,13 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Check out the pull request's branch
+      # The pull request merged into main, as the tests use, so a branch older than this job works.
+      - name: Check out the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
-      # Developer diagnostics shows the checked-out branch and commit.
+      # Developer diagnostics shows the branch. TestFlight's notes have the pull request's commit.
       - name: Name the branch
         env:
           HEAD_REF: ${{ github.head_ref }}
