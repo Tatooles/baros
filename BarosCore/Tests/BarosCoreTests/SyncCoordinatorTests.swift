@@ -4306,6 +4306,7 @@ final class FakeSyncClient: SyncClient, @unchecked Sendable {
     /// local edit can.
     var whileExerciseUploadInFlight: (@MainActor @Sendable () -> Void)?
     var whileLoggedExerciseUploadInFlight: (@MainActor @Sendable () -> Void)?
+    var whileFetchInFlight: (@MainActor @Sendable () -> Void)?
     var onTombstone: ((SyncEntityKind, UUID) throws -> Void)?
     var error: Error?
     var fetchError: Error?
@@ -4390,6 +4391,7 @@ final class FakeSyncClient: SyncClient, @unchecked Sendable {
 
     func fetchChanges(cursors: SyncChangeCursors, limit: Int) async throws -> SyncFetchChangesResponse {
         if let fetchError { throw fetchError }
+        await whileFetchInFlight?()
         fetchRequests.append((cursors, limit))
         onFetchChanges?()
         if !fetchResponses.isEmpty {

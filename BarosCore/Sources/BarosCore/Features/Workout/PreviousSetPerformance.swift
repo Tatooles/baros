@@ -59,15 +59,13 @@ public struct PreviousSetPerformance: Equatable {
     ) throws -> [UUID: [PreviousSetPerformance]] {
         let loggedExercises = session.sortedLoggedExercises
         let sourceSessionID = session.source == .pastWorkout ? session.sourceSessionID : nil
-        // The store picks workouts by their saved values, so unsaved history needs the full lookup.
-        let sessions = hasUnsavedHistory(besides: session, in: context)
-            ? try context.fetch(FetchDescriptor<WorkoutSession>())
-            : try decidingSessions(
-                for: loggedExercises.map(ExerciseHistoryRoute.init(loggedExercise:)),
-                sourceSessionID: sourceSessionID,
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                context: context
-            )
+        let sessions = try decidingSessions(
+            for: loggedExercises.map(ExerciseHistoryRoute.init(loggedExercise:)),
+            activeSession: session,
+            sourceSessionID: sourceSessionID,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            context: context
+        )
         return lastCompletedSetsByExerciseID(
             for: loggedExercises,
             in: sessions,
@@ -79,12 +77,20 @@ public struct PreviousSetPerformance: Equatable {
     /// The source workout, and for each route the newest visible workout with a completed set of it.
     /// Most exercises turn up in the last few workouts. The rest are looked up by exercise, so one
     /// that was never done doesn't walk every workout.
-    private static func decidingSessions(
+    ///
+    /// The lookups that take `sessions` give the same answer for these routes with this list as with
+    /// every workout. The store picks workouts by their saved values, so with unsaved history outside
+    /// `activeSession` this is every workout.
+    static func decidingSessions(
         for routes: [ExerciseHistoryRoute],
-        sourceSessionID: UUID?,
+        activeSession: WorkoutSession? = nil,
+        sourceSessionID: UUID? = nil,
         ownerTokenIdentifier: String?,
         context: ModelContext
     ) throws -> [WorkoutSession] {
+        if hasUnsavedHistory(besides: activeSession, in: context) {
+            return try context.fetch(FetchDescriptor<WorkoutSession>())
+        }
         var missing = Set(routes.map(\.id))
         var found: [UUID: WorkoutSession] = [:]
         let completed = WorkoutSessionStatus.completed.rawValue
@@ -133,7 +139,7 @@ public struct PreviousSetPerformance: Equatable {
         return Array(found.values)
     }
 
-    private static func hasUnsavedHistory(besides session: WorkoutSession, in context: ModelContext) -> Bool {
+    private static func hasUnsavedHistory(besides session: WorkoutSession?, in context: ModelContext) -> Bool {
         guard context.hasChanges else { return false }
         let changed = context.insertedModelsArray + context.changedModelsArray + context.deletedModelsArray
         return changed.contains { model in
