@@ -9,7 +9,7 @@ struct WorkoutRecoveryNotice: View {
     @Environment(\.accountSignOutAction) private var signOut
     @Environment(ActiveWorkoutEngine.self) private var engine
     @Environment(CurrentOwnerCoordinator.self) private var currentOwner
-    @Query private var sessions: [WorkoutSession]
+    @Query(filter: WorkoutSession.activeRows) private var sessions: [WorkoutSession]
     @State private var showsSignIn = false
     @State private var showsDiscard = false
     @State private var targetID: UUID?

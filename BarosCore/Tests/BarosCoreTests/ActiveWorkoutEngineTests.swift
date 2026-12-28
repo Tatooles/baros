@@ -426,7 +426,7 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         func suggestions(_ exercise: LoggedExercise) -> [ActiveWorkoutSetInput.Values] {
             ActiveWorkoutSetSuggestions.resolve(for: exercise.sortedSets.map {
                 .init(weight: $0.weight, reps: $0.reps)
-            })
+            }, previous: [])
         }
         XCTAssertEqual(suggestions(loggedExercise).last, .init(weight: 90, reps: 10))
         XCTAssertNil(third.weight)
@@ -462,7 +462,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
                 weightUnit: .pounds,
                 completesSet: true,
                 isCompleted: false,
-                previous: .init(weight: 185, reps: 5),
                 suggestions: .init(weight: 90, reps: 12)
             )
             var saves = 0
@@ -1560,7 +1559,7 @@ final class ActiveWorkoutEngineTests: XCTestCase {
             weightUnit: .pounds,
             completesSet: !set.isCompleted,
             isCompleted: set.isCompleted,
-            previous: .init(weight: 185, reps: 5)
+            suggestions: .init(weight: 185, reps: 5)
         )
         var saveCount = 0
 
@@ -1734,7 +1733,7 @@ final class ActiveWorkoutEngineTests: XCTestCase {
             weightUnit: .pounds,
             completesSet: !set.isCompleted,
             isCompleted: set.isCompleted,
-            previous: .init(weight: 185, reps: 5)
+            suggestions: .init(weight: 185, reps: 5)
         )
         let uncheckDate = afterFixtureCreation(360)
         var saveCount = 0
@@ -1781,7 +1780,7 @@ final class ActiveWorkoutEngineTests: XCTestCase {
                 weightUnit: .pounds,
                 completesSet: true,
                 isCompleted: false,
-                previous: usesPrevious ? .init(weight: 185, reps: 5) : nil
+                suggestions: usesPrevious ? .init(weight: 185, reps: 5) : .init()
             )
             var saveCount = 0
 

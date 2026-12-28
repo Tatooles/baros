@@ -8,12 +8,16 @@ struct WorkoutHeaderView: View {
     let totalSets: Int
     let restTimer: RestTimerCoordinator
     let onFinish: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 WorkoutHeaderMetrics(workoutID: workoutID, startedAt: startedAt, completedSets: completedSets,
                                      totalSets: totalSets, timer: restTimer)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .layoutPriority(dynamicTypeSize.isAccessibilitySize ? 1 : 0)
 
                 Button(action: onFinish) {
                     ViewThatFits(in: .horizontal) {
@@ -57,21 +61,14 @@ private struct WorkoutHeaderMetrics: View {
 
     var body: some View {
         Group {
-            if timer.showsHeaderFallback, let period = timer.current, period.controlsExpanded {
+            if let period = timer.headerPeriod, period.controlsExpanded || period.rest.wasSkipped {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) {
-                        RestTimerBadge(period: period, timer: timer, showsHourglass: true)
-                        RestExpandedControls(period: period, timer: timer, usesGlass: true)
+                        RestHeaderControls(period: period, timer: timer)
                         heartRate
                     }
                     .fixedSize()
-                    HStack(spacing: 10) {
-                        RestTimerBadge(period: period, timer: timer, showsHourglass: true)
-                        RestExpandedControls(period: period, timer: timer, usesGlass: true)
-                    }
-                    .fixedSize()
-                    RestExpandedControls(period: period, timer: timer, usesGlass: true)
-                        .fixedSize()
+                    RestHeaderControls(period: period, timer: timer)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
@@ -84,16 +81,17 @@ private struct WorkoutHeaderMetrics: View {
                 }
             }
         }
-        .animation(.easeOut(duration: reducesMotion ? 0.15 : 0.2), value: timer.showsHeaderFallback)
-        .animation(reducesMotion ? nil : restControlsAnimation(reducesMotion: false), value: timer.current?.controlsExpanded)
+        .animation(.easeOut(duration: reducesMotion ? 0.15 : 0.2), value: timer.headerPeriod?.rest.id)
+        .animation(reducesMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: timer.current?.controlsExpanded)
     }
 
     private var reducesMotion: Bool { restTimerReducesMotion(reduceMotion) }
 
     private func collapsedRow(showsHeartRate: Bool) -> some View {
         HStack(spacing: 10) {
-            if timer.showsHeaderFallback, let period = timer.current {
-                RestTimerBadge(period: period, timer: timer, showsHourglass: true)
+            if let period = timer.headerPeriod {
+                RestTimerBadge(period: period, timer: timer)
+                    .fixedSize()
                     .transition(.opacity)
             } else {
                 elapsedTime
@@ -102,7 +100,7 @@ private struct WorkoutHeaderMetrics: View {
             if showsHeartRate {
                 heartRate
             }
-            setProgress(keepsCountOnOneLine: showsHeartRate)
+            setProgress(reservesCountWidth: showsHeartRate)
         }
     }
 
@@ -154,8 +152,8 @@ private struct WorkoutHeaderMetrics: View {
         }
     }
 
-    /// The heart-rate row keeps "12/20" on one line; without heart rate the row is unchanged.
-    private func setProgress(keepsCountOnOneLine: Bool) -> some View {
+    /// Let the heart rate give way before shrinking the set count.
+    private func setProgress(reservesCountWidth: Bool) -> some View {
         HStack(spacing: 10) {
             ProgressView(value: totalSets > 0 ? Double(completedSets) / Double(totalSets) : 0)
                 .progressViewStyle(.linear)
@@ -164,8 +162,7 @@ private struct WorkoutHeaderMetrics: View {
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(AppTheme.textSecondary)
                 .contentTransition(.numericText())
-                .lineLimit(keepsCountOnOneLine ? 1 : nil)
-                .fixedSize(horizontal: keepsCountOnOneLine, vertical: false)
+                .fixedSize(horizontal: reservesCountWidth, vertical: false)
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, minHeight: 44)

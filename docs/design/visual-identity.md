@@ -203,6 +203,11 @@ background or enclosure. Keep those references linked to `Baros/AppIcon.icon`;
 do not copy the paths, flatten a substitute, or reproduce Icon Composer's
 materials outside the icon package.
 
+Dev builds use `Baros/AppIconDev.icon`, the same icon with an amber DEV band, so
+Baros Dev and Baros are easy to tell apart on the iPhone and the Watch. Icon
+Composer can't link to another icon's layers, so it holds copies of both SVGs;
+`scripts/dev-app-icon.test.mjs` fails if they stop matching.
+
 Default, Dark, and Mono use identical, optically centered geometry. The
 foreground bounds and optical offset remain as documented in the
 [#169 production handoff](brand/issue-169/README.md). App-wide color changes

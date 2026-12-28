@@ -162,6 +162,15 @@ jobs:
           done
           exit 1
 
+      # Must come before the test step, which starts the simulator.
+      - name: Turn off simulator services the tests never use
+        run: |
+          udid="$(
+            xcrun simctl list devices available --json |
+              jq -er '.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"] | map(select(.name == "iPhone 17"))[0].udid'
+          )"
+          ci_scripts/slim_simulator.sh "${udid}"
+
       - name: Run this shard of the Baros UI test target
         timeout-minutes: 180
         run: |

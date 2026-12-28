@@ -8,8 +8,12 @@ struct HomeView: View {
     @Bindable var navigationState: AppNavigationState
     @Bindable var activeWorkoutEngine: ActiveWorkoutEngine
     let activeSession: WorkoutSession?
-    let presentWorkout: () -> Void
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @Query(filter: WorkoutSession.completedRows, sort: \.startedAt, order: .reverse)
+    private var sessions: [WorkoutSession]
+    @Query(filter: WorkoutSession.activeRows) private var activeSessions: [WorkoutSession]
+    @Environment(\.modelContext) private var modelContext
+    @State private var contentCache = HomeContentCache()
+    @State private var savedHistoryChangeCount = 0
     @State private var startSheetPresentation: HomeStartSheetPresentation?
     @State private var quickStartSelection: HomeQuickStartSelection?
     @State private var presentsWorkoutAfterStart = false
@@ -26,12 +30,15 @@ struct HomeView: View {
 
     var body: some View {
         let snapshotNow = Date.now
-        let content = HomeContent(
+        let derived = contentCache.value(
             sessions: sessions,
             ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
-            now: snapshotNow
+            savedHistoryChangeCount: savedHistoryChangeCount,
+            now: snapshotNow,
+            ringWorkouts: { ringWorkouts(content: $0, now: snapshotNow) }
         )
-        let ringInput = HomeRingInput(workouts: ringWorkouts(content: content, now: snapshotNow),
+        let content = derived.content
+        let ringInput = HomeRingInput(workouts: derived.ringWorkouts,
                                       day: Calendar.current.startOfDay(for: snapshotNow), calendar: .current)
         let primary = HomePrimaryWorkoutPresentation(
             activeSession: activeSession,
@@ -93,6 +100,10 @@ struct HomeView: View {
                 onWorkoutStarted: handOffStartedWorkout
             )
         }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { notification in
+            let changes = ExerciseHistorySaveChanges(PreviousSetsCacheSaveChanges(notification: notification))
+            if changes.affectsCompletedHistory(in: modelContext) { savedHistoryChangeCount += 1 }
+        }
         .onChange(of: ringInput, initial: true) { previousInput, input in
             now = .now
             ring = HomeRingModel(workouts: input.workouts, now: now, calendar: input.calendar)
@@ -132,7 +143,7 @@ struct HomeView: View {
             Text(now.formatted(.dateTime.month(.wide).day()))
                 .font(.headline.weight(.medium))
                 .foregroundStyle(AppTheme.textSecondary)
-            if WorkoutRecovery.hiddenSessions(in: sessions,
+            if WorkoutRecovery.hiddenSessions(in: activeSessions,
                 owner: currentOwnerCoordinator.localDataOwnerTokenIdentifier).isEmpty {
                 SignedOutReminderBanner(bottomSpacing: 0)
                     .padding(.top, 12)
@@ -231,7 +242,7 @@ struct HomeView: View {
 
     private func primaryWorkoutAction() {
         if activeSession != nil {
-            presentWorkout()
+            navigationState.presentActiveWorkout()
         } else {
             startSheetPresentation = HomeStartSheetPresentation()
         }
@@ -246,7 +257,19 @@ struct HomeView: View {
         guard presentsWorkoutAfterStart else { return }
         presentsWorkoutAfterStart = false
         navigationState.selectedTab = .home
-        presentWorkout()
+        navigationState.presentActiveWorkout()
+    }
+}
+
+/// Without this, every redraw of the shell redraws Home, which reads every workout. It compares all
+/// that the shell passes in, so compare any property added to that. The rest is Home's own state,
+/// query and environment, whose changes still redraw it, as do changes inside these three objects.
+/// A workout that ends, or changes account, is no longer the shell's `activeSession`.
+extension HomeView: @MainActor Equatable {
+    static func == (lhs: HomeView, rhs: HomeView) -> Bool {
+        lhs.navigationState === rhs.navigationState
+            && lhs.activeWorkoutEngine === rhs.activeWorkoutEngine
+            && lhs.activeSession === rhs.activeSession
     }
 }
 
