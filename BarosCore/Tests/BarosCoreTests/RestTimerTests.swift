@@ -56,6 +56,29 @@ final class RestTimerTests: XCTestCase {
         XCTAssertEqual(h.notifications.authorizationRequests, [true, true, true])
     }
 
+    func testWatchUsesCurrentWorkoutRestDatesAndClearsOnSkipUndoOrDisable() {
+        let h = Harness()
+        let session = UUID()
+        let set = UUID()
+        func snapshot() -> WatchRestSnapshot {
+            WatchRestSnapshot(workoutID: session, period: h.timer.current)
+        }
+        let clear = snapshot()
+        h.timer.start(sessionID: session, setID: set, duration: 90)
+        XCTAssertNil(WatchRestSnapshot(workoutID: UUID(), period: h.timer.current).interval)
+        h.now.addTimeInterval(10)
+        h.timer.adjust(by: 15)
+        XCTAssertEqual(snapshot().countdown(at: h.now)?.seconds, 95)
+        h.timer.skip()
+        XCTAssertEqual(snapshot(), clear)
+        h.timer.start(sessionID: session, setID: set, duration: 60)
+        h.timer.cancel(ifStartedBy: set)
+        XCTAssertEqual(snapshot(), clear)
+        h.timer.start(sessionID: session, setID: set, duration: 60)
+        h.timer.setEnabled(false)
+        XCTAssertEqual(snapshot(), clear)
+    }
+
     func testAdjustFloorSkipAndNoAlert() throws {
         let h = Harness()
         h.timer.start(sessionID: UUID(), setID: UUID(), duration: 90)

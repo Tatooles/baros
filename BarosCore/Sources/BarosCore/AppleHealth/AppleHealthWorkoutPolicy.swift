@@ -33,6 +33,7 @@ public enum AppleHealthWorkoutPolicy {
         snapshot: AppleHealthWorkoutSnapshot?,
         entry existingEntry: AppleHealthLedgerEntry?,
         hasLiveSession: Bool,
+        isWatchLaunchPending: Bool = false,
         environment: AppleHealthEnvironment
     ) -> AppleHealthWorkoutDecision {
         let discardLive: AppleHealthWorkoutAction? = hasLiveSession ? .discardSession(workoutID: workoutID) : nil
@@ -44,6 +45,10 @@ public enum AppleHealthWorkoutPolicy {
         }
 
         switch entry.state {
+        case .launchingPairedDevice where isWatchLaunchPending:
+            // The launch's result decides the writer; until it comes back, nothing changes. A workout that
+            // ended meanwhile has already cut the launch short.
+            return AppleHealthWorkoutDecision(entry: entry, action: nil)
         case .removedInHealth, .abandoned:
             // A terminal entry matters only while its workout is active: it stops a later pass from recording
             // it. Once the workout has ended or is gone, a pass leaves it alone without one, so it's dropped.
@@ -252,8 +257,8 @@ public enum AppleHealthWorkoutPolicy {
             }
             let version = AppleHealthSyncVersion.next(updatedAt: snapshot.updatedAt, lastWritten: entry.lastWrittenVersion)
             let started = AppleHealthLedgerEntry.Session(startedAt: environment.now, syncVersion: version)
-            if environment.isWatchAvailable {
-                // Try the Watch first. There is no writer until the Watch is ready for a claim.
+            if let availability = environment.watchAvailability, availability.skipReason == nil {
+                // While connectivity activates, keep the first-start opportunity without choosing a writer.
                 entry.state = .launchingPairedDevice(started)
                 return AppleHealthWorkoutDecision(
                     entry: entry,

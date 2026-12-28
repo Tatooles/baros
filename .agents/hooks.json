@@ -1,0 +1,16 @@
+{
+  "simulator-storage-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "^run_command$|^call_mcp_tool$|^mcp_.*device_|^mcp_.*tool_call$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook=\"$HOME/.claude/hooks/simulator-storage-guard.py\"; [ ! -f \"$hook\" ] || /usr/bin/python3 \"$hook\" --client antigravity",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

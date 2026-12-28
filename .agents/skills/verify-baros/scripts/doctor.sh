@@ -20,7 +20,7 @@ done_checks() {
   exit "$fails"
 }
 
-pool="$HOME/.claude/simulator-pool.json"
+pool="$HOME/.agents/simulators/simulator-pool.json"
 if [ -f "$pool" ]; then
   grep -q "\"$udid\"" "$pool" && ok "simulator $udid is in the shared pool" \
     || fail "simulator $udid is not in $pool; pick a pool device, never a new one"
@@ -91,7 +91,7 @@ elif pid in ancestors:
 else:
     print("FAIL  leased by session %s (pid %s, idle %d min); pick another pool slot. Never install over its app." % (session, pid, idle_min))
     sys.exit(1)
-' "$lease_file" "$udid" "$ancestors" "$HOME/.claude/simulator-pool.json"
+' "$lease_file" "$udid" "$ancestors" "$HOME/.agents/simulators/simulator-pool.json"
   fails=$((fails + $?))
 fi
 

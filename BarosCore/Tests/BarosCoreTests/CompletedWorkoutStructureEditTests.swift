@@ -132,7 +132,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
 
         let entries = try outbox(context)
         XCTAssertEqual(entries[row.id], .delete)
-        for id in rowSetIDs { XCTAssertEqual(entries[id], .delete) }
+        for id in rowSetIDs { XCTAssertNil(entries[id], "The server deletes the sets of a deleted exercise.") }
         XCTAssertEqual(entries[session.sortedLoggedExercises[1].id], .update)
         XCTAssertNil(entries[session.sortedLoggedExercises[0].id])
     }
@@ -170,6 +170,30 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertEqual(entries[session.id], .update)
     }
 
+    func testHistoryScopesExerciseUploadsToTheFieldsEdited() throws {
+        let (context, session) = try makeWorkout(names: ["Bench", "Row", "Squat"])
+        let ids = session.sortedLoggedExercises.map(\.id)
+        // An older build could lose the create reply without saving the attempt.
+        let pending = SyncOutboxEntry(entityKind: .loggedExercise, entityID: ids[1], operation: .create,
+                                      ownerTokenIdentifier: owner, now: start)
+        context.insert(pending)
+        var draft = CompletedWorkoutEditDraft(session: session)
+        draft.exercises[0].notes = "Moved and noted"
+        draft.exercises[2].notes = "Only noted"
+        draft.reorderExercises([ids[1], ids[0], ids[2]])
+        try save(draft, session, context)
+
+        let entries = try context.fetch(FetchDescriptor<SyncOutboxEntry>())
+        let mixed = try XCTUnwrap(entries.first { $0.entityID == ids[0] })
+        XCTAssertEqual(mixed.fieldScope, .content)
+        let noted = try XCTUnwrap(session.loggedExercises.first { $0.id == ids[0] }).updatedAt.timeIntervalSince1970
+        XCTAssertEqual(try XCTUnwrap(mixed.otherScopeUpdatedAt), noted - SyncEditClock.step, accuracy: 1e-6,
+                       "The reorder keeps its own time, just before the note.")
+        XCTAssertEqual(pending.fieldScope, .layout)
+        XCTAssertEqual(pending.pendingCreateUpdatedAt, start.timeIntervalSince1970)
+        XCTAssertEqual(entries.first { $0.entityID == ids[2] }?.fieldScope, .content)
+    }
+
     func testReorderIgnoresAnIncompleteOrder() throws {
         let (_, session) = try makeWorkout(names: ["Bench", "Row"])
         var draft = CompletedWorkoutEditDraft(session: session)
@@ -201,6 +225,8 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertEqual(entries[ids[0]], .update)
         XCTAssertEqual(entries[ids[1]], .update)
         XCTAssertNil(entries[ids[2]])
+        let updates = try context.fetch(FetchDescriptor<SyncOutboxEntry>()).filter { $0.entityKind == .loggedExercise }
+        XCTAssertEqual(updates.map(\.fieldScope), [.layout, .layout])
     }
 
     func testSplitAndRejoinedSupersetIsNotAChange() throws {

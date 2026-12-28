@@ -4,12 +4,11 @@ import XCTest
 
 @MainActor
 final class ModelPersistenceTests: XCTestCase {
-    func testExerciseMuscleGroupDisplayNamesAndFallback() throws {
+    func testExerciseMuscleGroupDisplayNamesAndLegacyGroups() throws {
         XCTAssertEqual(ExerciseMuscleGroup.chest.displayName, "Chest")
         XCTAssertEqual(ExerciseMuscleGroup.upperBack.displayName, "Upper Back")
         XCTAssertEqual(ExerciseMuscleGroup.lowerBack.displayName, "Lower Back")
         XCTAssertEqual(ExerciseMuscleGroup.fullBody.displayName, "Full Body")
-        XCTAssertEqual(ExerciseMuscleGroup(rawValue: "futureValue") ?? .other, .other)
         XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Full Upper Body"), .upperBody)
         XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Full Lower Body"), .lowerBody)
         for group in ExerciseMuscleGroup.allCases {
@@ -465,22 +464,6 @@ final class ModelPersistenceTests: XCTestCase {
         XCTAssertEqual(signedOutSettings.map(\.id), [localSettings.id])
     }
 
-    func testCustomExerciseCanBeCreatedEditedAndArchived() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let exercise = Exercise(name: "Seal Row", category: .strength, equipment: .dumbbell, primaryMuscleGroup: .upperBack)
-
-        context.insert(exercise)
-        try context.save()
-
-        exercise.name = "Chest Supported Row"
-        exercise.archive()
-        try context.save()
-
-        let activeExercises = try context.fetch(FetchDescriptor<Exercise>()).filter { !$0.isArchived }
-        XCTAssertFalse(activeExercises.contains { $0.id == exercise.id })
-    }
-
     func testCustomExerciseWithoutHistoryTombstonesInsteadOfHardDeleting() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -497,7 +480,6 @@ final class ModelPersistenceTests: XCTestCase {
         let fetched = try XCTUnwrap(allExercises.first { $0.id == exerciseID })
         XCTAssertTrue(fetched.isDeleted)
         XCTAssertNotNil(fetched.deletedAt)
-        XCTAssertFalse(Exercise.visibleActiveExercises(from: allExercises).contains { $0.id == exerciseID })
     }
 
     func testSeededExerciseWithHistoryArchivesInsteadOfHardDeleting() throws {

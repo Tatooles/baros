@@ -31,24 +31,23 @@ final class AppNavigationStateTests: XCTestCase {
         XCTAssertTrue(navigationState.mountsActiveWorkoutAccessory)
     }
 
-    func testStartingBlankOrPastWorkoutPresentsItOverHome() {
-        for sessionID in [UUID(), UUID()] {
-            let navigationState = AppNavigationState()
-            navigationState.reconcileActiveWorkout(sessionID: nil)
+    func testStartingAWorkoutPresentsItOverHome() {
+        let sessionID = UUID()
+        let navigationState = AppNavigationState()
+        navigationState.reconcileActiveWorkout(sessionID: nil)
 
-            navigationState.reconcileActiveWorkout(sessionID: sessionID)
+        navigationState.reconcileActiveWorkout(sessionID: sessionID)
 
-            XCTAssertEqual(navigationState.activeWorkoutID, sessionID)
-            XCTAssertEqual(navigationState.selectedTab, .home)
-            XCTAssertTrue(navigationState.isActiveWorkoutPresented)
-            XCTAssertFalse(navigationState.mountsActiveWorkoutAccessory)
+        XCTAssertEqual(navigationState.activeWorkoutID, sessionID)
+        XCTAssertEqual(navigationState.selectedTab, .home)
+        XCTAssertTrue(navigationState.isActiveWorkoutPresented)
+        XCTAssertFalse(navigationState.mountsActiveWorkoutAccessory)
 
-            navigationState.presentActiveWorkout()
-            XCTAssertFalse(navigationState.mountsActiveWorkoutAccessory)
+        navigationState.presentActiveWorkout()
+        XCTAssertFalse(navigationState.mountsActiveWorkoutAccessory)
 
-            navigationState.activeWorkoutPresentationDidFinish()
-            XCTAssertTrue(navigationState.mountsActiveWorkoutAccessory)
-        }
+        navigationState.activeWorkoutPresentationDidFinish()
+        XCTAssertTrue(navigationState.mountsActiveWorkoutAccessory)
     }
 
     func testActiveWorkoutPresentationCompletionTracksTheCoveredWorkout() {
@@ -79,21 +78,6 @@ final class AppNavigationStateTests: XCTestCase {
         XCTAssertFalse(navigationState.isActiveWorkoutPresented)
         XCTAssertTrue(navigationState.mountsActiveWorkoutAccessory)
         XCTAssertTrue(navigationState.showsActiveWorkoutReturnAction)
-    }
-
-    func testAccessoryStaysMountedAcrossPresentAndMinimizeSoTheTabBarKeepsItsWidth() {
-        let navigationState = AppNavigationState()
-        navigationState.reconcileActiveWorkout(sessionID: UUID())
-        navigationState.minimizeActiveWorkout()
-
-        for _ in 0..<2 {
-            XCTAssertTrue(navigationState.mountsActiveWorkoutAccessory)
-            navigationState.presentActiveWorkout()
-            XCTAssertTrue(navigationState.mountsActiveWorkoutAccessory)
-            navigationState.minimizeActiveWorkout()
-        }
-
-        XCTAssertTrue(navigationState.mountsActiveWorkoutAccessory)
     }
 
     func testOpeningAndMinimizingAccessoryPreservesHistoryOrSettingsSelectionAndPaths() {

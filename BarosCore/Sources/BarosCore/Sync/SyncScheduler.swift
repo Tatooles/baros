@@ -89,7 +89,9 @@ public final class SyncScheduler {
         }
     }
     public private(set) var requestCount = 0
-    public private(set) var isSyncing = false
+    /// When the running sync started, or nil when no sync is running.
+    public private(set) var syncStartedAt: Date?
+    public var isSyncing: Bool { syncStartedAt != nil }
     public private(set) var hasQueuedSyncRequest = false
     public private(set) var lastSyncedAt: Date?
     public private(set) var lastFailure: Failure?
@@ -327,8 +329,7 @@ public final class SyncScheduler {
         signedOutOwnerData = modelContext.flatMap { modelContext in
             SignedOutOwnerData.find(
                 in: modelContext,
-                preferredOwnerTokenIdentifiers: signedOutOwnerCandidates,
-                localOwnerTokenIdentifiers: localOwnerTokenIdentifiers
+                preferredOwnerTokenIdentifiers: signedOutOwnerCandidates
             )
         }
         signedOutReminderStore.ownerTokenIdentifier = signedOutOwnerData?.ownerTokenIdentifier
@@ -358,35 +359,10 @@ public final class SyncScheduler {
     }
 
     private func inferSingleLocalOwnerTokenIdentifier() -> String? {
-        let owners = localOwnerTokenIdentifiers()
+        guard let modelContext else { return nil }
+        let owners = LocalOwnerInventory.visibleOwners(in: modelContext)
 
         return owners.count == 1 ? owners.first : nil
-    }
-
-    private func localOwnerTokenIdentifiers() -> Set<String> {
-        guard let modelContext else { return [] }
-
-        var owners = Set<String>()
-        if let cursorStates = try? modelContext.fetch(FetchDescriptor<SyncCursorState>()) {
-            owners.formUnion(cursorStates.map(\.ownerTokenIdentifier))
-        }
-        if let settings = try? modelContext.fetch(FetchDescriptor<UserSettings>()) {
-            owners.formUnion(settings.compactMap { settings in
-                settings.isDeleted ? nil : settings.syncOwnerTokenIdentifier
-            })
-        }
-        if let exercises = try? modelContext.fetch(FetchDescriptor<Exercise>()) {
-            owners.formUnion(exercises.compactMap { exercise in
-                exercise.isDeleted ? nil : exercise.syncOwnerTokenIdentifier
-            })
-        }
-        if let sessions = try? modelContext.fetch(FetchDescriptor<WorkoutSession>()) {
-            owners.formUnion(sessions.compactMap { session in
-                session.isDeleted ? nil : session.syncOwnerTokenIdentifier
-            })
-        }
-
-        return owners
     }
 
     private func activateOwnerTokenIdentifier(_ ownerTokenIdentifier: String) {
@@ -426,7 +402,7 @@ public final class SyncScheduler {
     private func clearRuntimeStateForOwnerChange() {
         needsSync = false
         hasQueuedSyncRequest = false
-        isSyncing = false
+        syncStartedAt = nil
         lastSyncedAt = nil
         lastFailure = nil
         lastTransientCondition = nil
@@ -435,8 +411,14 @@ public final class SyncScheduler {
     private func startSyncTask(coordinator: SyncCoordinator, modelContext: ModelContext) {
         lastTransientCondition = nil
         syncTask = Task { @MainActor in
-            isSyncing = true
+            var continuesBatchedSync = false
             while true {
+                // A pass queued by a new change restarts the clock, so a chain
+                // of quick syncs never reads as one long-running sync.
+                if !continuesBatchedSync {
+                    syncStartedAt = .now
+                }
+                continuesBatchedSync = false
                 needsSync = false
                 hasQueuedSyncRequest = false
                 let syncOwnerTokenIdentifier = currentOwnerTokenIdentifier
@@ -463,6 +445,7 @@ public final class SyncScheduler {
                             )
                         }
                         needsSync = true
+                        continuesBatchedSync = true
                     } else if hasFailedActiveV1OutboxEntries(
                         ownerTokenIdentifier: syncOwnerTokenIdentifier,
                         context: modelContext
@@ -588,7 +571,7 @@ public final class SyncScheduler {
                 && currentOwnerTokenIdentifier != nil
                 && !isDeletionModeEnabled
             let shouldStartQueuedSync = hasValidQueuedSync && isCloudSyncAuthorized
-            isSyncing = false
+            syncStartedAt = nil
             syncTask = nil
             if shouldStartQueuedSync {
                 needsSync = false

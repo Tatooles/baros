@@ -7,6 +7,7 @@ import SwiftUI
 private struct AppleHealthIntegrationModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
+    @Environment(RestTimerCoordinator.self) private var restTimer
     let controller: AppleHealthController
     let sessions: [WorkoutSession]
     let activeSessionID: UUID?
@@ -26,7 +27,11 @@ private struct AppleHealthIntegrationModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let rest = activeSessionID.map { WatchRestSnapshot(workoutID: $0, period: restTimer.current) }
         content
+            .onChange(of: rest, initial: true) { _, rest in
+                controller.updateWatchRest(rest)
+            }
             .onChange(of: fingerprint, initial: true) { _, _ in
                 controller.requestReconciliation()
             }
