@@ -5,10 +5,8 @@
    */
   "compilerOptions": {
     /* These settings are not required by Convex and can be modified. */
-    "allowJs": true,
     "strict": true,
     "moduleResolution": "Bundler",
-    "jsx": "react-jsx",
     "skipLibCheck": true,
     "allowSyntheticDefaultImports": true,
     /* Node runs syncRestore.plan.ts as it is, and needs the extension in its imports. */
