@@ -1,0 +1,13 @@
+#include "Baros.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.kevintatooles.LiftingLog
+APP_DISPLAY_NAME = Baros
+BAROS_ENVIRONMENT = Production
+
+SENTRY_ENABLED = YES
+SENTRY_DSN = https:/$()/7e078530be3bfc7c45aaeecc13fc5cab@o4511860701855744.ingest.us.sentry.io/4511860712210432
+CLERK_PUBLISHABLE_KEY = pk_live_Y2xlcmsuYmFyb3MuZml0JA
+CLERK_ASSOCIATED_DOMAIN = webcredentials:clerk.baros.fit
+CONVEX_DEPLOYMENT_URL = https:/$()/sensible-reindeer-16.convex.cloud
+
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64

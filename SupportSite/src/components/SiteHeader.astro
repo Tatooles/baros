@@ -1,6 +1,6 @@
 ---
 interface Props {
-  page: "marketing" | "privacy" | "support";
+  page: "privacy" | "support";
 }
 
 const { page } = Astro.props;
@@ -11,7 +11,7 @@ const linkClasses =
 <header class="bg-page">
   <nav
     class="mx-auto flex min-h-[68px] w-[calc(100%-2rem)] max-w-[76.25rem] items-center justify-between gap-4 min-[561px]:min-h-[72px] min-[561px]:w-[calc(100%-2.25rem)] min-[761px]:min-h-[86px] min-[761px]:w-[calc(100%-3.5rem)] min-[761px]:gap-6"
-    aria-label={page === "marketing" ? "Primary navigation" : "Support navigation"}
+    aria-label="Support navigation"
   >
     <a
       class="inline-flex items-center gap-2.5 text-[21px] font-semibold tracking-[-0.03em] text-ink no-underline hover:no-underline min-[761px]:gap-3.5 min-[761px]:text-2xl"
@@ -28,16 +28,6 @@ const linkClasses =
       <span>Baros</span>
     </a>
     <div class="flex items-center gap-3.5 min-[561px]:gap-[18px] min-[761px]:gap-[34px]">
-      {
-        page === "marketing" && (
-          <a
-            class:list={[linkClasses, "hidden min-[761px]:inline"]}
-            href="#features"
-          >
-            Features
-          </a>
-        )
-      }
       <a
         class:list={[
           linkClasses,

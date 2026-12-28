@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Release
 
-Takes the version in `project.yml` (`MARKETING_VERSION`) from merged work to **Pending Developer Release** in App Store Connect, releases it, and records the release.
+Takes the version in `Config/Base.xcconfig` (`MARKETING_VERSION`) from merged work to **Pending Developer Release** in App Store Connect, releases it, and records the release.
 
 `/release` ships from the newest `main`. `/release build <n>` ships the code of App Store Connect build `<n>` instead, so a release never has to wait for `main` to settle. `/release <x.y.z>` ships a patch to the live release; see [Patch releases](#patch-releases).
 
@@ -17,7 +17,8 @@ Every release keeps the **listing** (the App Store page and baros.fit) showing t
 Scripts are in `scripts/` beside this file:
 
 - `asc.mjs` — App Store Connect client (`check`, `runs`, `versions`, `status`, `prepare`, `listing`, `submit`, `release`). Writes print a plan and send only with `--apply`.
-- `capture-screens.sh` — captures the listing's app screens on a simulator.
+- `capture-screens.sh` — captures the iPhone listing screenshots and records the baros.fit workout loop.
+- `capture-watch.sh` — captures the baros.fit Watch image after the iPhone is released.
 - `release-diff.mjs` — merged PRs, changed areas, and regression signals between two refs.
 - `bump-version.sh`, `tag-release.sh` — mechanical edits; each prints what it changed.
 
@@ -25,7 +26,7 @@ Credentials live outside the repo in `~/.appstoreconnect/release.env` (Team key,
 
 ## 0. Locate the release
 
-`git fetch --tags origin`, then `node scripts/asc.mjs versions`. The **release version** is the patch version Kevin named, else the one it reports as active — the newest App Store version whose `"<version> release"` milestone is still open (step 13 closes it last) — or, when none is, `MARKETING_VERSION`. `project.yml` moves to the next version at step 9, before the release is recorded, so it identifies the release only when nothing is in flight. Then `node scripts/asc.mjs status <version>` and resume at:
+`git fetch --tags origin`, then `node scripts/asc.mjs versions`. The **release version** is the patch version Kevin named, else the one it reports as active — the newest App Store version whose `"<version> release"` milestone is still open (step 13 closes it last) — or, when none is, `MARKETING_VERSION`. `Config/Base.xcconfig` moves to the next version at step 9, before the release is recorded, so it identifies the release only when nothing is in flight. Then `node scripts/asc.mjs status <version>` and resume at:
 
 - no version, `PREPARE_FOR_SUBMISSION`, or `DEVELOPER_REJECTED` → the first Phase A step whose **Done when** fails
 - `WAITING_FOR_REVIEW` / `IN_REVIEW` → step 8
@@ -82,7 +83,7 @@ Follow [REGRESSION.md](REGRESSION.md) on the candidate commit. A blocker gets a 
 
 Copy this version's text from the submission pack into a scratch file, byte for byte. Run `node scripts/asc.mjs prepare <version> --build <n> --whats-new <file>`, read the plan, then rerun with `--apply`. This only edits the draft, so it needs no gate.
 
-Then, on `main`, run `node scripts/asc.mjs listing <version>`, adding `--screenshots .build/listing/<version>/app-store` when this release recaptured, read the plan, and rerun with `--apply`. A new version starts with the previous version's listing, so without `--screenshots` the current images stay. The command refuses images that differ from the approved MD5s; if the directory is gone, regenerate it (LISTING.md step 2) and show Kevin anything that changed.
+Then, on `main`, run `node scripts/asc.mjs listing <version>`, adding `--screenshots .build/listing/<version>/app-store` when this release recaptured, read the plan, and rerun with `--apply`. A new version starts with the previous version's listing, so without `--screenshots` the current images stay. The directory's `watch/` folder goes to the Apple Watch slot. The command refuses images that differ from the approved MD5s; if the directory is gone, regenerate it (LISTING.md step 2) and show Kevin anything that changed.
 
 **Done when** `status` shows the candidate build attached, `releaseType: MANUAL`, and What's New identical to the pack, and `listing` reports every field and the screenshots matching.
 
@@ -103,7 +104,7 @@ Review usually takes a day or two. End the turn; when Kevin says Apple emailed:
 
 `main` stays on this version until approval so a rejection can still ship a new build.
 
-1. ⛔ If `status` shows `PENDING_DEVELOPER_RELEASE`, `node scripts/asc.mjs release <version>`, check the plan, `--apply`. Then, whatever the status, merge the release's site PR if it is still open, so baros.fit changes with the App Store. One yes covers both.
+1. ⛔ If `status` shows `PENDING_DEVELOPER_RELEASE`, `node scripts/asc.mjs release <version>`, check the plan, `--apply`. Confirm `status` shows `READY_FOR_SALE` for this version before merging its site PR if still open, so baros.fit only advertises available features. One yes covers both.
 2. Next version = the lowest open milestone above this one (`gh api 'repos/Tatooles/baros/milestones?state=open' --jq '.[].title'`).
 3. On a branch from `main`, run `scripts/bump-version.sh <next>`. Of the tests it lists, update those asserting the current release or its upgrade path the way commit `2ddae398` (the 1.5 bump) did — the upgrade test now expects an upgrade into an unannounced release to skip What's New. Run both unit suites (`swift test --package-path BarosCore` and the `BarosUnitTests` scheme) and the edited UI tests.
 4. Open the PR with the `file-pr` skill. ⛔ Merge it once checks are green.

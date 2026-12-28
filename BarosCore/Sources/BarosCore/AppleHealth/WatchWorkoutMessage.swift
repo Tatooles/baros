@@ -15,11 +15,14 @@ public enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     /// WatchConnectivity `sendMessage`, since there's no mirrored session.
     case launchFailed(attemptedAt: Date)
     /// iPhone → Watch: the iPhone isn't waiting for this session; end it and save nothing.
-    case declineClaim(sessionID: UUID)
-    /// iPhone → Watch: the iPhone stopped waiting for the launch it requested at `requestedAt` and records
-    /// the workout itself. An unclaimed session that started between `requestedAt` and `abandonedAt` ends
-    /// and saves nothing. Sent when no readiness arrived, so the iPhone has no session ID to decline.
-    case abandonLaunch(requestedAt: Date, abandonedAt: Date)
+    /// `isIPhoneRecording` is true when the iPhone gave up on this launch and records the workout itself,
+    /// so the Watch says so instead of showing its idle screen. Builds before 1.6 send `nil`.
+    case declineClaim(sessionID: UUID, isIPhoneRecording: Bool? = nil)
+    /// iPhone → Watch: the iPhone stopped waiting for the launch it requested at `requestedAt`. An unclaimed
+    /// session that started between `requestedAt` and `abandonedAt` ends and saves nothing. Sent when no
+    /// readiness arrived, so the iPhone has no session ID to decline. `isIPhoneRecording` as for a decline:
+    /// false when the workout ended during the launch.
+    case abandonLaunch(requestedAt: Date, abandonedAt: Date, isIPhoneRecording: Bool? = nil)
     /// iPhone → Watch: the Watch may save this workout, and only on a `finish` naming `token`. It names
     /// the session that reported ready, so it can't land on another session.
     case claim(workoutID: UUID, startedAt: Date, token: UUID, syncVersion: Int64, sessionID: UUID)
@@ -27,8 +30,10 @@ public enum WatchWorkoutMessage: Codable, Equatable, Sendable {
     case command(AppleHealthWatchCommand)
     /// iPhone → Watch: the Baros workout is still active; keep recording.
     case continueRecording(workoutID: UUID)
-    /// Watch → iPhone: the result of a command.
-    case acknowledged(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome)
+    /// iPhone → Watch: display only. Older builds ignore this separate message.
+    case rest(WatchRestSnapshot, updatedAt: Date)
+    /// Watch → iPhone: the result for this claim. Older builds omit the diagnostic.
+    case acknowledged(workoutID: UUID, token: UUID, outcome: AppleHealthWatchOutcome, failure: AppleHealthWatchFailure? = nil)
     /// Watch → iPhone: what should happen to this session (after a relaunch, or from the End button).
     case statusRequest(workoutID: UUID, token: UUID, isEndRequest: Bool)
     /// Watch → iPhone: the latest heart rate for the workout header. Never stored.
@@ -76,7 +81,7 @@ public enum WatchWorkoutMessage: Codable, Equatable, Sendable {
         switch self {
         case .command, .acknowledged: true
         case .readyForClaim, .launchFailed, .declineClaim, .abandonLaunch, .claim, .continueRecording, .statusRequest,
-             .heartRate: false
+             .heartRate, .rest: false
         }
     }
 }

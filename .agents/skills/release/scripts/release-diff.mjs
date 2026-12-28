@@ -20,9 +20,9 @@ for (const record of records) {
   const squash = subject.match(/\(#(\d+)\)$/);
   if (merge) {
     const title = body.split("\n").map((l) => l.trim()).find(Boolean) ?? merge[2];
-    prs.push({ number: merge[1], title, sha });
+    prs.push({ number: merge[1], title });
   } else if (squash) {
-    prs.push({ number: squash[1], title: subject.replace(/\s*\(#\d+\)$/, ""), sha });
+    prs.push({ number: squash[1], title: subject.replace(/\s*\(#\d+\)$/, "") });
   } else {
     direct.push({ sha, subject });
   }
@@ -65,13 +65,14 @@ for (const f of numstat) {
 
 const paths = numstat.map((f) => f.path);
 const touched = (re) => paths.filter((p) => re.test(p));
-const projectYmlChanges = git("diff", "-U0", range, "--", "project.yml")
+// :(top) keeps these paths relative to the repo root wherever the script runs from.
+const buildConfigChanges = git("diff", "-U0", range, "--", ":(top)Config", ":(top)scripts/xcode", ":(top)Baros.xcodeproj/project.pbxproj")
   .split("\n")
   .filter((l) => /^[+-](?![+-])/.test(l) && !/MARKETING_VERSION|CURRENT_PROJECT_VERSION/.test(l));
 const signals = {
   "Device check (signing, entitlements, capabilities, privacy manifest)": [
     ...touched(/\.entitlements$|Info\.plist$|PrivacyInfo\.xcprivacy$/),
-    ...(projectYmlChanges.length ? [`project.yml (${projectYmlChanges.length} non-version lines)`] : []),
+    ...(buildConfigChanges.length ? [`Config/, scripts/xcode/ and project.pbxproj (${buildConfigChanges.length} non-version lines)`] : []),
   ],
   // A new @Model must be registered in Persistence/BarosSchema.swift, so only the existing ones outside Models/ need naming.
   "Upgrade test (persisted model or schema)": touched(
@@ -83,7 +84,7 @@ const signals = {
     ...touched(
       /\.entitlements$|Info\.plist$|PrivacyInfo\.xcprivacy$|Package\.resolved$|^convex\/schema\.ts$|^Baros\/Core\/Observability\/|Sentry|^BarosCore\/Sources\/BarosCore\/Privacy\/|^SupportSite\/(package\.json|astro\.config\.ts|vercel\.json|src\/layouts\/)/,
     ).filter((p) => !/Tests\//.test(p)),
-    ...(projectYmlChanges.length ? [`project.yml (${projectYmlChanges.length} non-version lines)`] : []),
+    ...(buildConfigChanges.length ? [`Config/, scripts/xcode/ and project.pbxproj (${buildConfigChanges.length} non-version lines)`] : []),
   ],
   "Backend contract (Convex schema/functions)": touched(/^convex\/(?!_generated\/).*\.ts$/).filter((p) => !p.includes(".test.")),
 };

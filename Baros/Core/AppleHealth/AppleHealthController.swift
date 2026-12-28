@@ -112,12 +112,16 @@ final class AppleHealthController {
         reconciler.copyDeletion(for: workoutID)
     }
 
+    func updateWatchRest(_ snapshot: WatchRestSnapshot?) {
+        watchLink.updateRest(snapshot)
+    }
+
     /// Messages from the Baros Watch app (ADR 0005, "Watch writer").
     private func handle(_ message: WatchWorkoutMessage) {
         switch message {
-        case let .acknowledged(workoutID, token, outcome):
+        case let .acknowledged(workoutID, token, outcome, failure):
             heartRates[workoutID] = nil
-            reconciler.handleWatchAcknowledgement(workoutID: workoutID, token: token, outcome: outcome)
+            reconciler.handleWatchAcknowledgement(workoutID: workoutID, token: token, outcome: outcome, failure: failure)
         case let .statusRequest(workoutID, token, isEndRequest):
             if let command = reconciler.watchCommand(forStatusOf: workoutID, token: token, isEndRequest: isEndRequest) {
                 watchLink.send(command)
@@ -128,7 +132,7 @@ final class AppleHealthController {
             heartRates[workoutID] = LiveHeartRate(beatsPerMinute: beatsPerMinute, measuredAt: measuredAt)
         case .readyForClaim, .launchFailed:
             break // The launch handshake, which `WatchWorkoutLink` handles.
-        case .declineClaim, .abandonLaunch, .claim, .command, .continueRecording:
+        case .declineClaim, .abandonLaunch, .claim, .command, .continueRecording, .rest:
             break // iPhone → Watch only.
         }
     }

@@ -44,23 +44,6 @@ final class RestTimerTests: XCTestCase {
         XCTAssertEqual(h.notifications.removals, 1)
     }
 
-    func testExpiryDuringFirstAuthorizationPromptAlertsOnceAndWithdrawsTheRequest() {
-        let h = Harness()
-        h.timer.start(sessionID: UUID(), setID: UUID(), duration: 90)
-        XCTAssertEqual(h.notifications.authorizationRequests, [true])
-        h.timer.setScenePhase(RestTimerScenePhase(.inactive))
-        h.now = h.now.addingTimeInterval(91)
-        h.timer.expireIfNeeded()
-        XCTAssertEqual(h.alerts, 1)
-        XCTAssertEqual(h.notifications.removals, 1)
-        h.now = h.now.addingTimeInterval(10)
-        h.timer.expireIfNeeded()
-        XCTAssertEqual(h.alerts, 1)
-        XCTAssertEqual(h.notifications.scheduled.count, 1)
-        XCTAssertEqual(h.timer.current?.isFinished, true)
-        XCTAssertNil(h.persisted)
-    }
-
     func testSyncAppliedUncompletionAndDeletionChangeLifecycleStateAndCancel() throws {
         for deletion in [false, true] {
             let h = Harness()

@@ -93,14 +93,18 @@ struct CompletedWorkoutEditView: View {
                 .padding(.bottom, 28)
             }
             .revealsSetTimeCell(editing: timeEdit?.id)
+            // A keyboard toolbar intercepts taps across the whole set row on iOS 26.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if timeEdit != nil, focusedField == nil {
+                if timeEdit != nil || focusedField != nil {
                     HStack {
                         Spacer()
-                        Button("Done") { endTimeEdit() }
-                            .font(.system(size: 16, weight: .semibold))
-                            .buttonStyle(.glass)
-                            .accessibilityIdentifier("DoneSetTimeButton")
+                        Button("Done") {
+                            focusedField = nil
+                            endTimeEdit()
+                        }
+                        .font(.system(size: 16, weight: .semibold))
+                        .buttonStyle(.glass)
+                        .accessibilityIdentifier(focusedField == nil ? "DoneSetTimeButton" : "DismissKeyboardButton")
                     }
                     .padding(.horizontal, AppTheme.shellPadding)
                     .padding(.top, 20)
@@ -122,13 +126,6 @@ struct CompletedWorkoutEditView: View {
                     }
                     .accessibilityIdentifier("SaveCompletedWorkoutEditButton")
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        focusedField = nil
-                    }
-                    .accessibilityIdentifier("DismissKeyboardButton")
-                }
             }
             .sheet(isPresented: $isDurationEditorPresented) {
                 CompletedWorkoutDurationEditor(
@@ -145,7 +142,7 @@ struct CompletedWorkoutEditView: View {
                             draft.appendExercises(
                                 exercises,
                                 asSuperset: asSuperset,
-                                history: exerciseHistory(),
+                                history: exerciseHistory(for: exercises),
                                 ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
                             )
                         }
@@ -825,7 +822,7 @@ struct CompletedWorkoutEditView: View {
         draft.swapExercise(
             id: exercise.id,
             with: replacement,
-            history: exerciseHistory(),
+            history: exerciseHistory(for: [replacement]),
             ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
         )
     }
@@ -835,9 +832,9 @@ struct CompletedWorkoutEditView: View {
         revealedExerciseNoteIDs.remove(exerciseID)
     }
 
-    /// Completed workouts for an added exercise's starting set kinds.
-    private func exerciseHistory() -> [WorkoutSession] {
-        (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
+    /// Workouts for the added exercises' starting set kinds.
+    private func exerciseHistory(for exercises: [Exercise]) -> [WorkoutSession] {
+        (try? WorkoutSession.sessions(logging: exercises, context: modelContext)) ?? []
     }
 
     private func save() {
@@ -897,7 +894,7 @@ private struct CompletedWorkoutReorderSheet: View {
                 draft.appendExercises(
                     exercises,
                     asSuperset: asSuperset,
-                    history: (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? [],
+                    history: (try? WorkoutSession.sessions(logging: exercises, context: modelContext)) ?? [],
                     ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
                 )
             },

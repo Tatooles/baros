@@ -1,6 +1,12 @@
 import Foundation
 import SwiftData
 
+/// The group of a logged exercise's fields that its latest edit changed. A nil
+/// scope sends the entire record, including updates from older builds.
+enum SyncFieldScope: String {
+    case layout, content
+}
+
 @Model
 public final class SyncOutboxEntry: Identifiable {
     @Attribute(.unique) public var id: UUID
@@ -23,6 +29,12 @@ public final class SyncOutboxEntry: Identifiable {
     var nextAttemptAt: Date?
     /// The server's error code for the last rejection, or nil when uncoded.
     var lastRejectionCode: String?
+    private var fieldScopeRaw: String?
+    /// When the group `fieldScope` leaves out was last edited, if that edit is
+    /// also waiting. The server judges each group at its own time.
+    var otherScopeUpdatedAt: Double?
+    /// A pending create on 1.5.1 could include a note edited before this reorder.
+    var pendingCreateUpdatedAt: Double?
 
     init(
         id: UUID = UUID(),
@@ -80,6 +92,11 @@ public final class SyncOutboxEntry: Identifiable {
         set { operationRaw = newValue?.rawValue ?? "" }
     }
 
+    var fieldScope: SyncFieldScope? {
+        get { operation == .update ? fieldScopeRaw.flatMap(SyncFieldScope.init(rawValue:)) : nil }
+        set { fieldScopeRaw = newValue?.rawValue }
+    }
+
     public var status: SyncOutboxStatus? {
         get { SyncOutboxStatus(rawValue: statusRaw) }
         set { statusRaw = newValue?.rawValue ?? "" }
@@ -120,5 +137,12 @@ struct SyncOutboxKey: Hashable {
 extension SyncOutboxEntry {
     var outboxKey: SyncOutboxKey? {
         entityKind.map { SyncOutboxKey(kind: $0, id: entityID) }
+    }
+
+    /// The only entries that can show the sync failure banner. A view that
+    /// queries the rest too loads the whole queue again for every upload.
+    public static var needsAttention: Predicate<SyncOutboxEntry> {
+        // Must match SyncOutboxStatus: a predicate can't read an enum's raw value.
+        #Predicate { $0.statusRaw == "failed" || $0.statusRaw == "blocked" }
     }
 }
