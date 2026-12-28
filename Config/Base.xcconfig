@@ -1,0 +1,16 @@
+// Project-wide settings shared by every target and configuration.
+// Target files in this folder override them; Base.Debug and Base.Release add per-configuration values.
+
+// Release version. The release skill's bump-version.sh edits MARKETING_VERSION here.
+MARKETING_VERSION = 1.7
+// Xcode Cloud overrides CFBundleVersion for archive uploads.
+CURRENT_PROJECT_VERSION = 1
+
+SWIFT_VERSION = 6.0
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+
+PRODUCT_NAME = $(TARGET_NAME)
+
+ALWAYS_SEARCH_USER_PATHS = NO
+CLANG_ENABLE_MODULES = YES
+COPY_PHASE_STRIP = NO

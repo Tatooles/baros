@@ -104,13 +104,48 @@ function artworkSvg({ screenshotDataUrl, iconDataUrl, headline, glowX, fadeBotto
   `;
 }
 
+// Check the site-only captures before replacing any assets.
+const watch = await readFile(path.join(rawDirectory, "watch.png"));
+const screenInfo = await sharp(watch).metadata();
+if (screenInfo.format !== "png" || screenInfo.width !== 416 || screenInfo.height !== 496) {
+  throw new Error("Expected a 416×496 Apple Watch PNG from capture-watch.sh");
+}
+const recording = await readFile(path.join(rawDirectory, "set.mp4"));
+const poster = await readFile(path.join(rawDirectory, "set.jpg"));
+const { width, height } = await sharp(poster).metadata();
+if (width !== 804 || height !== 1748) throw new Error(`Unexpected workout poster size ${width}x${height}`);
+if (recording.toString("ascii", 4, 8) !== "ftyp" || !recording.includes("avc1") || !recording.includes("mdat")) {
+  throw new Error("Expected an H.264 MP4 from capture-screens.sh");
+}
+
+// App Store Connect takes the Watch screens unframed. Without new captures, the approved ones stand.
+const watchNames = ["01-rest.png", "02-recording.png"];
+const watchDirectory = path.join(rawDirectory, "watch");
+const watchCaptures = (await readdir(watchDirectory).catch(() => [])).filter((n) => n.endsWith(".png"));
+const watchShots = [];
+for (const name of watchCaptures.length ? watchNames : []) {
+  const png = await readFile(path.join(watchDirectory, name));
+  const { format, width, height, hasAlpha } = await sharp(png).metadata();
+  if (format !== "png" || width !== 416 || height !== 496 || hasAlpha) {
+    throw new Error(`watch/${name} must be an opaque 416x496 PNG from the 46 mm Watch`);
+  }
+  watchShots.push({ name, png });
+}
+
 await mkdir(outputDirectory, { recursive: true });
 for (const name of (await readdir(outputDirectory)).filter((n) => n.endsWith(".png"))) {
   await rm(path.join(outputDirectory, name));
 }
 const iconDataUrl = pngDataUrl(await readFile(iconPath));
 const approvedAssets = JSON.parse(await readFile(approvedAssetsPath, "utf8"));
-const approvedListing = { appStore: {} };
+const { appStoreWatch } = JSON.parse(await readFile(approvedListingPath, "utf8"));
+const approvedListing = { appStore: {}, appStoreWatch };
+
+async function publishSiteAsset(name, data) {
+  await writeFile(path.join(siteRoot, "src/assets", name), data);
+  approvedAssets[`src/assets/${name}`] = createHash("sha256").update(data).digest("hex");
+  console.log(`baros.fit  src/assets/${name}`);
+}
 
 for (const [index, shot] of listing.shots.entries()) {
   const source = await readFile(path.join(rawDirectory, `${shot.id}.png`));
@@ -128,10 +163,22 @@ for (const [index, shot] of listing.shots.entries()) {
 
   if (shot.site) {
     const jpeg = await sharp(source).flatten({ background: "#000000" }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
-    await writeFile(path.join(siteRoot, "public/assets", shot.site), jpeg);
-    approvedAssets[`assets/${shot.site}`] = createHash("sha256").update(jpeg).digest("hex");
-    console.log(`baros.fit  public/assets/${shot.site}`);
+    await publishSiteAsset(shot.site, jpeg);
   }
 }
+if (watchShots.length) {
+  approvedListing.appStoreWatch = {};
+  // Start clean: asc.mjs refuses a folder that holds any other PNG.
+  await rm(path.join(outputDirectory, "watch"), { recursive: true, force: true });
+  await mkdir(path.join(outputDirectory, "watch"), { recursive: true });
+  for (const { name, png } of watchShots) {
+    await writeFile(path.join(outputDirectory, "watch", name), png);
+    approvedListing.appStoreWatch[name] = createHash("md5").update(png).digest("hex");
+    console.log(`App Store  ${path.join(outputDirectory, "watch", name)}`);
+  }
+}
+await publishSiteAsset(listing.siteVideo.file, recording);
+await publishSiteAsset(listing.siteVideo.poster, poster);
+await publishSiteAsset(listing.siteWatch, watch);
 await writeFile(approvedAssetsPath, `${JSON.stringify(approvedAssets, null, 2)}\n`);
 await writeFile(approvedListingPath, `${JSON.stringify(approvedListing, null, 2)}\n`);

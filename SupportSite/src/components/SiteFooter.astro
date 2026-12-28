@@ -1,60 +1,20 @@
 ---
 interface Props {
-  page: "marketing" | "privacy" | "support";
+  page: "privacy" | "support";
 }
 
 const { page } = Astro.props;
 ---
 
-{
-  page === "marketing" ? (
-    <footer class="bg-dark">
-      <div class="mx-auto flex w-[calc(100%-2.25rem)] max-w-[76.25rem] flex-col items-center gap-3.5 py-[26px] pb-[38px] text-center text-sm text-dark-muted min-[561px]:w-[calc(100%-3.5rem)] min-[561px]:flex-row min-[561px]:justify-between min-[561px]:gap-6 min-[561px]:text-left">
-        <p>
-          © 2026 Baros · Built by <a
-            class="text-dark-muted focus-visible:outline-focus-on-dark"
-            href="https://tatooles.dev">Kevin Tatooles</a
-          >
-        </p>
-        <nav
-          class="flex flex-wrap justify-center gap-x-6 gap-y-2 min-[561px]:justify-end"
-          aria-label="Footer navigation"
-        >
-          <a
-            class="text-dark-muted focus-visible:outline-focus-on-dark"
-            href="/privacy">Privacy</a
-          >
-          <a
-            class="text-dark-muted focus-visible:outline-focus-on-dark"
-            href="/support">Support</a
-          >
-          <a
-            class="text-dark-muted focus-visible:outline-focus-on-dark"
-            href="https://github.com/Tatooles/baros">GitHub</a
-          >
-          <a
-            class="text-dark-muted focus-visible:outline-focus-on-dark"
-            href="https://www.linkedin.com/in/kevin-tatooles">LinkedIn</a
-          >
-          <a
-            class="text-dark-muted focus-visible:outline-focus-on-dark"
-            href="mailto:support@tatooles.dev">Contact</a
-          >
-        </nav>
-      </div>
-    </footer>
-  ) : (
-    <footer class="border-t border-border bg-page">
-      <div class="mx-auto w-[calc(100%-2rem)] max-w-[42.5rem] pt-6 pb-9 text-sm text-muted min-[561px]:w-[calc(100%-2.5rem)]">
-        <p>
-          Baros - <a href="mailto:support@tatooles.dev"
-            >support@tatooles.dev</a
-          >
-        </p>
-        {page === "privacy" && (
-          <a class="mt-2 inline-block" href="/support">Back to support</a>
-        )}
-      </div>
-    </footer>
-  )
-}
+<footer class="border-t border-border bg-page">
+  <div class="mx-auto w-[calc(100%-2rem)] max-w-[42.5rem] pt-6 pb-9 text-sm text-muted min-[561px]:w-[calc(100%-2.5rem)]">
+    <p>
+      Baros - <a href="mailto:support@tatooles.dev">support@tatooles.dev</a>
+    </p>
+    {page === "privacy" && (
+      <a class="mt-2 inline-block" href="/support">
+        Back to support
+      </a>
+    )}
+  </div>
+</footer>

@@ -83,6 +83,12 @@ export const loggedExercisePayloadValidator = v.object({
   supersetGroupID: v.optional(nullableString),
   // Omitted by builds from before timed exercises; the stored value is kept.
   trackingMethodRaw: v.optional(v.string()),
+  // Omitted for whole-record uploads, including installed builds.
+  fieldScope: v.optional(v.union(v.literal("layout"), v.literal("content"))),
+  // When the group fieldScope leaves out was last edited, if that edit is unsent too.
+  otherScopeUpdatedAt: v.optional(v.number()),
+  // Timestamp before the first scoped edit of an unacknowledged create.
+  pendingCreateUpdatedAt: v.optional(v.number()),
 });
 
 export const loggedSetPayloadValidator = v.object({

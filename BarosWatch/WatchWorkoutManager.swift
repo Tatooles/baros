@@ -27,10 +27,17 @@ final class WatchWorkoutManager {
 
     private var state: WatchWorkoutState
     /// Debug builds' `--uitest-watch-recording` screen, shown until something happens.
-    private var uiTestRecording: (startDate: Date, heartRate: Int)?
+    private var uiTestRecording: (startDate: Date, heartRate: Int, rest: WatchRestSnapshot?)?
+    /// Debug builds' `--uitest-watch-recording-on-iphone` screen, shown until something happens.
+    private var isUITestRecordingOnIPhone = false
 
-    var phase: WatchWorkoutState.ScreenPhase { uiTestRecording == nil ? state.screenPhase : .recording }
+    var phase: WatchWorkoutState.ScreenPhase {
+        if uiTestRecording != nil { return .recording }
+        if isUITestRecordingOnIPhone { return .recordingOnIPhone }
+        return state.screenPhase
+    }
     var startDate: Date? { uiTestRecording?.startDate ?? state.startDate }
+    var rest: WatchRestSnapshot? { uiTestRecording?.rest ?? state.rest }
     var heartRate: Int? { uiTestRecording?.heartRate ?? state.heartRate }
 
     @ObservationIgnored private let store: WatchWorkoutStore
@@ -45,7 +52,7 @@ final class WatchWorkoutManager {
         let store = WatchWorkoutStore()
         self.store = store
         state = store.loadState()
-        health.onFailure = { [weak self] in self?.dispatch(.sessionFailed(at: .now)) }
+        health.onFailure = { [weak self] reason in self?.dispatch(.sessionFailed(at: .now, reason: reason)) }
         health.onHeartRate = { [weak self] beatsPerMinute, measuredAt in
             self?.dispatch(.heartRateCollected(beatsPerMinute: beatsPerMinute, measuredAt: measuredAt, at: .now))
         }
@@ -55,8 +62,13 @@ final class WatchWorkoutManager {
         // `--uitest-watch-recording` shows the recording screen with fixed values for screenshots,
         // since simulators can't run the paired iPhone and Watch together here.
         if ProcessInfo.processInfo.arguments.contains("--uitest-watch-recording") {
-            uiTestRecording = (startDate: .now.addingTimeInterval(-754), heartRate: 132)
+            let now = Date.now
+            let showsRest = ProcessInfo.processInfo.arguments.contains("--uitest-watch-rest")
+            let interval = DateInterval(start: now.addingTimeInterval(-6), duration: 18)
+            uiTestRecording = (now.addingTimeInterval(-754), 132,
+                               showsRest ? WatchRestSnapshot(workoutID: UUID(), interval: interval) : nil)
         }
+        isUITestRecordingOnIPhone = ProcessInfo.processInfo.arguments.contains("--uitest-watch-recording-on-iphone")
         #endif
     }
 
@@ -75,7 +87,7 @@ final class WatchWorkoutManager {
         #if DEBUG
         WatchDiagnostics.log("launch: start, phase \(phase), build \(Self.buildStamp), reachable \(messaging.isReachable)")
         #endif
-        uiTestRecording = nil
+        clearUITestScreens()
         // A session that's saving or setting up gets a moment to finish first.
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: Self.previousSessionTimeout)
@@ -105,9 +117,9 @@ final class WatchWorkoutManager {
     }
 
     private func recoverNow() async {
-        uiTestRecording = nil
+        clearUITestScreens()
         // A session already running here was started or recovered after the relaunch, which settled recovery.
-        guard state.phase == .idle else { return }
+        guard state.phase.session == nil else { return }
         guard let recovered = await health.recover() else {
             dispatch(.nothingRecovered)
             return
@@ -123,8 +135,19 @@ final class WatchWorkoutManager {
 
     /// The End button.
     func endFromWatch() {
-        uiTestRecording = nil
+        clearUITestScreens()
         dispatch(.endTapped(at: .now))
+    }
+
+    /// OK on the "Recording on your iPhone" screen.
+    func dismissNotice() {
+        clearUITestScreens()
+        dispatch(.noticeDismissed)
+    }
+
+    private func clearUITestScreens() {
+        uiTestRecording = nil
+        isUITestRecordingOnIPhone = false
     }
 
     private func afterLifecycle(_ work: @escaping @MainActor () async -> Void) async {
@@ -147,12 +170,11 @@ final class WatchWorkoutManager {
         switch effect {
         case let .setUp(sessionID, startedAt, workoutID, syncVersion):
             let setUp = health.setUp(startedAt: startedAt, workoutID: workoutID, syncVersion: syncVersion)
-            Task { dispatch(.setUpFinished(sessionID: sessionID, succeeded: await setUp.value)) }
+            Task { dispatch(.setUpFinished(sessionID: sessionID, failure: await setUp.value)) }
         case let .finish(claim, endedAt):
             Task {
-                // `nil` means no session was left to save, so nothing was saved. Reporting it still moves the
-                // state out of `.ending`; otherwise the Watch would refuse every later launch.
-                dispatch(.sessionFinished(claim, await health.finish(at: endedAt) ?? .failed))
+                // A missing session must also move the state out of `.ending` for the next launch.
+                dispatch(.sessionFinished(claim, await health.finish(at: endedAt)))
             }
         case .discardSession:
             health.discard()

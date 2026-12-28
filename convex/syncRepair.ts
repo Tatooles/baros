@@ -24,7 +24,7 @@
 // syncRepairLog entry. restoreWorkoutAsCopy brings a deleted workout back
 // under new ids, which every installed build downloads as a new workout.
 
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import {
   internalAction,
@@ -36,6 +36,7 @@ import {
 import { type Doc, type Id } from "./_generated/dataModel";
 import {
   cascadeDeletion,
+  findSyncedRecord,
   serverVersionAllocator,
   versionOf,
   type CascadeChange,
@@ -75,34 +76,16 @@ type Finding = {
   rowId: string;
   clientId: string;
   ownerTokenIdentifier: string;
-  // What the repair changes. Present only for repairable kinds.
-  plan:
-    | { action: "deleteChild"; parent: ParentVersion }
-    | null;
+  // The deletion the repair gives this row. Present only for repairable kinds.
+  deletedParent: ParentVersion | null;
 };
-
-type ReadCtx = Pick<QueryCtx | MutationCtx, "db">;
-
-async function findByClientId(
-  ctx: ReadCtx,
-  table: "workoutSessions" | "loggedExercises",
-  ownerTokenIdentifier: string,
-  clientId: string,
-): Promise<Doc<"workoutSessions"> | Doc<"loggedExercises"> | null> {
-  return await ctx.db
-    .query(table as "workoutSessions")
-    .withIndex("by_ownerTokenIdentifier_and_clientId", (q) =>
-      q.eq("ownerTokenIdentifier", ownerTokenIdentifier).eq("clientId", clientId),
-    )
-    .unique();
-}
 
 function deletedVersion(row: { updatedAt: number; deletedAt: number | null }): ParentVersion | null {
   return row.deletedAt === null ? null : { updatedAt: row.updatedAt, deletedAt: row.deletedAt };
 }
 
 async function inspectRow(
-  ctx: ReadCtx,
+  ctx: QueryCtx,
   tableName: ScanTable,
   row: Doc<ScanTable>,
 ): Promise<Finding[]> {
@@ -114,7 +97,7 @@ async function inspectRow(
     ownerTokenIdentifier: row.ownerTokenIdentifier,
   };
   if (row.updatedAt > row.serverUpdatedAt / 1000 + futureTimestampToleranceSeconds) {
-    findings.push({ ...base, kind: "futureTimestamp", plan: null });
+    findings.push({ ...base, kind: "futureTimestamp", deletedParent: null });
   }
   if (row.deletedAt !== null) {
     return findings;
@@ -142,11 +125,11 @@ async function inspectRow(
       }
     }
     if (loggedExerciseCount > 0 && allDeletedAfterFinish) {
-      findings.push({ ...base, kind: "suspectedResurrection", plan: null });
+      findings.push({ ...base, kind: "suspectedResurrection", deletedParent: null });
     }
   } else if (tableName === "loggedExercises") {
     const loggedExercise = row as Doc<"loggedExercises">;
-    const session = await findByClientId(
+    const session = await findSyncedRecord(
       ctx,
       "workoutSessions",
       loggedExercise.ownerTokenIdentifier,
@@ -155,16 +138,16 @@ async function inspectRow(
     findings.push(...childFindings(base, session === null ? [] : [session], session === null));
   } else if (tableName === "loggedSets") {
     const set = row as Doc<"loggedSets">;
-    const loggedExercise = (await findByClientId(
+    const loggedExercise = await findSyncedRecord(
       ctx,
       "loggedExercises",
       set.ownerTokenIdentifier,
       set.loggedExerciseClientId,
-    )) as Doc<"loggedExercises"> | null;
+    );
     const session =
       loggedExercise === null
         ? null
-        : await findByClientId(ctx, "workoutSessions", set.ownerTokenIdentifier, loggedExercise.sessionClientId);
+        : await findSyncedRecord(ctx, "workoutSessions", set.ownerTokenIdentifier, loggedExercise.sessionClientId);
     const ancestors = [loggedExercise, session].filter((ancestor) => ancestor !== null);
     findings.push(...childFindings(base, ancestors, loggedExercise === null || session === null));
   }
@@ -172,23 +155,23 @@ async function inspectRow(
 }
 
 function childFindings(
-  base: Omit<Finding, "kind" | "plan">,
+  base: Omit<Finding, "kind" | "deletedParent">,
   ancestors: { updatedAt: number; deletedAt: number | null }[],
   hasMissingAncestor: boolean,
 ): Finding[] {
   // The nearest deleted ancestor decides the deletion the child inherits.
   const deletedAncestor = ancestors.map(deletedVersion).find((version) => version !== null);
   if (deletedAncestor !== undefined && deletedAncestor !== null) {
-    return [{ ...base, kind: "liveChildUnderDeletedParent", plan: { action: "deleteChild", parent: deletedAncestor } }];
+    return [{ ...base, kind: "liveChildUnderDeletedParent", deletedParent: deletedAncestor }];
   }
   if (hasMissingAncestor) {
-    return [{ ...base, kind: "liveChildWithMissingParent", plan: null }];
+    return [{ ...base, kind: "liveChildWithMissingParent", deletedParent: null }];
   }
   return [];
 }
 
 function isRepairable(finding: Finding): boolean {
-  return finding.plan !== null;
+  return finding.deletedParent !== null;
 }
 
 function normalizePageSize(pageSize: number | undefined): number {
@@ -212,21 +195,13 @@ const findingValidator = v.object({
   changedRows: v.number(),
 });
 
-type PageResult = {
-  findings: {
-    kind: string;
-    tableName: string;
-    rowId: string;
-    clientId: string;
-    ownerTokenIdentifier: string;
-    repairable: boolean;
-    repaired: boolean;
-    changedRows: number;
-  }[];
-  scanned: number;
-  continueCursor: string;
-  isDone: boolean;
-};
+const pageResultValidator = v.object({
+  findings: v.array(findingValidator),
+  scanned: v.number(),
+  continueCursor: v.string(),
+  isDone: v.boolean(),
+});
+type PageResult = Infer<typeof pageResultValidator>;
 
 function reportedFinding(
   finding: Finding,
@@ -244,13 +219,6 @@ function reportedFinding(
     changedRows,
   };
 }
-
-const pageResultValidator = v.object({
-  findings: v.array(findingValidator),
-  scanned: v.number(),
-  continueCursor: v.string(),
-  isDone: v.boolean(),
-});
 
 // Read-only: what the repair would find and change on one page of a table.
 export const auditSyncDamagePage = internalQuery({
@@ -298,7 +266,7 @@ export const repairSyncDamagePage = internalMutation({
 async function applyRepair(ctx: MutationCtx, finding: Finding, runId: string): Promise<number> {
   const row = await ctx.db.get(finding.rowId as Id<"workoutSessions">);
   // Recheck inside this transaction: a sync write may have fixed it already.
-  if (row === null || row.deletedAt !== null || finding.plan === null) {
+  if (row === null || row.deletedAt !== null || finding.deletedParent === null) {
     return 0;
   }
   const nextVersion = serverVersionAllocator(ctx, finding.ownerTokenIdentifier);
@@ -314,21 +282,18 @@ async function applyRepair(ctx: MutationCtx, finding: Finding, runId: string): P
     });
   };
 
-  if (finding.plan.action === "deleteChild") {
-    const after = {
-      ...cascadedChildVersion(row, finding.plan.parent),
-      serverUpdatedAt: await nextVersion(),
-    };
-    await ctx.db.patch(row._id, after);
-    await log({ tableName: finding.tableName, rowId: finding.rowId, clientId: row.clientId, before: versionOf(row), after });
-    await cascadeDeletion(ctx, finding.ownerTokenIdentifier, finding.tableName, {
-      clientId: row.clientId,
-      updatedAt: after.updatedAt,
-      deletedAt: after.deletedAt,
-    }, nextVersion, log);
-    return changedRows;
-  }
-  return 0;
+  const after = {
+    ...cascadedChildVersion(row, finding.deletedParent),
+    serverUpdatedAt: await nextVersion(),
+  };
+  await ctx.db.patch(row._id, after);
+  await log({ tableName: finding.tableName, rowId: finding.rowId, clientId: row.clientId, before: versionOf(row), after });
+  await cascadeDeletion(ctx, finding.ownerTokenIdentifier, finding.tableName, {
+    clientId: row.clientId,
+    updatedAt: after.updatedAt,
+    deletedAt: after.deletedAt,
+  }, nextVersion, log);
+  return changedRows;
 }
 
 type RunSummary = {
@@ -506,12 +471,7 @@ export const restoreWorkoutAsCopy = internalMutation({
     for (const loggedExercise of loggedExercises) {
       const exerciseId = loggedExercise.exerciseClientId;
       if (exerciseId === null || missingExerciseIds.has(exerciseId)) continue;
-      const exercise = await ctx.db
-        .query("exercises")
-        .withIndex("by_ownerTokenIdentifier_and_clientId", (q) =>
-          q.eq("ownerTokenIdentifier", owner).eq("clientId", exerciseId),
-        )
-        .unique();
+      const exercise = await findSyncedRecord(ctx, "exercises", owner, exerciseId);
       if (exercise === null) missingExerciseIds.add(exerciseId);
     }
     const clearedExerciseReferences = loggedExercises.filter(
@@ -568,7 +528,7 @@ export const restoreWorkoutAsCopy = internalMutation({
     });
     for (const loggedExercise of loggedExercises) {
       const newLoggedExerciseClientId = crypto.randomUUID().toLowerCase();
-      const { _id, _creationTime, ...fields } = loggedExercise;
+      const { _id, _creationTime, layoutSyncOrder: _layout, publishedVersions: _versions, ...fields } = loggedExercise;
       await ctx.db.insert("loggedExercises", {
         ...fields,
         ...live,

@@ -24,23 +24,27 @@ public final class SwiftDataAppleHealthSnapshotSource: AppleHealthWorkoutSnapsho
     public func snapshots(includingWorkoutIDs workoutIDs: Set<UUID>) throws -> [AppleHealthWorkoutSnapshot] {
         // Visibility depends on the owner, so an unknown owner is "unknown", not "hidden".
         guard case let .resolved(ownerTokenIdentifier) = currentOwner() else { throw OwnerUnresolved() }
-        let sessions = try ModelContext(container).fetch(FetchDescriptor<WorkoutSession>())
-        return sessions
-            .filter { $0.status == .active || workoutIDs.contains($0.id) }
-            .map { session in
-                AppleHealthWorkoutSnapshot(
-                    workoutID: session.id,
-                    status: Self.status(session.status),
-                    startedAt: session.startedAt,
-                    endedAt: session.endedAt,
-                    updatedAt: session.updatedAt,
-                    isDeleted: session.deletedAt != nil,
-                    isVisible: !WorkoutSession.visibleActiveSessions(
-                        from: [session],
-                        ownerTokenIdentifier: ownerTokenIdentifier
-                    ).isEmpty || session.status != .active
-                )
-            }
+        let requestedIDs = Array(workoutIDs)
+        let active = WorkoutSessionStatus.active.rawValue
+        // Runs on the main actor after every completed set, so the store picks the rows: loading every
+        // workout to filter here gets slower with each one logged.
+        let sessions = try ModelContext(container).fetch(FetchDescriptor<WorkoutSession>(
+            predicate: #Predicate { $0.statusRaw == active || requestedIDs.contains($0.id) }
+        ))
+        return sessions.map { session in
+            AppleHealthWorkoutSnapshot(
+                workoutID: session.id,
+                status: Self.status(session.status),
+                startedAt: session.startedAt,
+                endedAt: session.endedAt,
+                updatedAt: session.updatedAt,
+                isDeleted: session.deletedAt != nil,
+                isVisible: !WorkoutSession.visibleActiveSessions(
+                    from: [session],
+                    ownerTokenIdentifier: ownerTokenIdentifier
+                ).isEmpty || session.status != .active
+            )
+        }
     }
 
     private static func status(_ status: WorkoutSessionStatus) -> AppleHealthWorkoutSnapshot.Status {

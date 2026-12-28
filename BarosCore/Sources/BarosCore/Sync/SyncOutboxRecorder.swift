@@ -109,7 +109,7 @@ struct SyncOutboxRecorder {
         now: Date
     ) -> SyncOutboxEntry {
         if let entry = existingEntry {
-            if entry.operation != .delete {
+            if entry.operation != .delete && entry.fieldScope == nil {
                 entry.operation = .create
             }
             entry.refreshPending(now: now)
@@ -134,10 +134,14 @@ struct SyncOutboxRecorder {
         return lhs.createdAt < rhs.createdAt
     }
 
+    /// `previousUpdatedAt` is the record's stamp before a scoped edit. When the
+    /// waiting edit changed the other group, that stamp is its time.
     func recordUpdate(
         entityKind: SyncEntityKind,
         entityID: UUID,
         ownerTokenIdentifier: String?,
+        fieldScope: SyncFieldScope? = nil,
+        previousUpdatedAt: Date? = nil,
         context: ModelContext,
         now: Date
     ) throws {
@@ -149,22 +153,36 @@ struct SyncOutboxRecorder {
             ownerTokenIdentifier: ownerTokenIdentifier,
             context: context
         ) {
-            if entry.operation != .delete {
-                entry.operation = entry.operation == .create ? .create : .update
+            if entityKind == .loggedExercise, entry.operation == .create, let fieldScope {
+                // The server may already have the row even if its reply was lost.
+                entry.operation = .update
+                entry.fieldScope = fieldScope
+                entry.otherScopeUpdatedAt = nil
+                entry.pendingCreateUpdatedAt = fieldScope == .layout ? previousUpdatedAt?.timeIntervalSince1970 : nil
+            } else if entry.operation == .update, entry.fieldScope != fieldScope {
+                if entry.fieldScope != nil, let fieldScope, let previousUpdatedAt {
+                    entry.fieldScope = fieldScope
+                    entry.otherScopeUpdatedAt = previousUpdatedAt.timeIntervalSince1970
+                } else {
+                    // Either edit covers the whole record.
+                    entry.fieldScope = nil
+                    entry.otherScopeUpdatedAt = nil
+                }
+                entry.pendingCreateUpdatedAt = nil
             }
             entry.refreshPending(now: now)
             return
         }
 
-        context.insert(
-            SyncOutboxEntry(
-                entityKind: entityKind,
-                entityID: entityID,
-                operation: .update,
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                now: now
-            )
+        let entry = SyncOutboxEntry(
+            entityKind: entityKind,
+            entityID: entityID,
+            operation: .update,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            now: now
         )
+        entry.fieldScope = fieldScope
+        context.insert(entry)
     }
 
     func recordDelete(
@@ -201,6 +219,32 @@ struct SyncOutboxRecorder {
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 now: now
             )
+        )
+    }
+
+    /// For a record whose parent's delete is recorded too. The server deletes
+    /// what is under a deleted workout or logged exercise, so the record needs
+    /// its own delete only to replace an upload that is waiting or in flight.
+    func recordDeleteIfWaiting(
+        entityKind: SyncEntityKind,
+        entityID: UUID,
+        ownerTokenIdentifier: String?,
+        context: ModelContext,
+        now: Date
+    ) throws {
+        guard try activeEntry(
+            entityKind: entityKind,
+            entityID: entityID,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            context: context
+        ) != nil else { return }
+
+        try recordDelete(
+            entityKind: entityKind,
+            entityID: entityID,
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            context: context,
+            now: now
         )
     }
 

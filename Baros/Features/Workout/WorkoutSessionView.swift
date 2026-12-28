@@ -17,7 +17,6 @@ struct WorkoutSessionView: View {
     @Bindable var engine: ActiveWorkoutEngine
     @Bindable var navigationState: AppNavigationState
     let onMinimizePreparationChanged: ((() -> Void)?) -> Void
-    @State private var showsSetSaveFailure = false
     @State private var showsSupersetSaveFailure = false
     @State private var isFinishSheetPresented = false
     @State private var isReorderExercisesPresented = false
@@ -131,7 +130,6 @@ struct WorkoutSessionView: View {
                 if newPhase != .active, focusedField != nil || timeEntry != nil {
                     resignFocus()
                 }
-                showsSetSaveFailure = newPhase == .active && engine.hasPendingSetSave
             }
             .onChange(of: isAddExercisePresented) { _, isPresented in
                 if isPresented {
@@ -210,37 +208,16 @@ struct WorkoutSessionView: View {
                 }
         }
         .disabled(engine.hasPendingSetSave)
-        .alert("Couldn't save this edit", isPresented: $showsSetSaveFailure) {
-            Button("Retry") {
-                do {
-                    try engine.retrySetSave(in: session, context: modelContext)
-                    reconcileExerciseCollapseState()
-                } catch {
-                }
+        .background {
+            if scenePhase == .active, let failureID = engine.pendingSetSaveID {
+                // A failed Retry needs a new presenter while the previous alert dismisses.
+                setSaveFailureAlert.id(failureID)
             }
-            .disabled(!engine.canRetrySetSave(in: session))
-            Button("Discard Edit", role: .cancel) {
-                engine.discardSetSave()
-            }
-        } message: {
-            Text("Retry saving, or discard this edit to continue. Your previously saved sets will remain.")
         }
         .alert("Couldn't Change Superset", isPresented: $showsSupersetSaveFailure) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Your workout wasn't changed. Try again from the exercise menu.")
-        }
-        .onChange(of: engine.pendingSetSaveID, initial: true) { _, failureID in
-            if failureID != nil { resignFocus() }
-            showsSetSaveFailure = failureID != nil && scenePhase == .active
-        }
-        .onChange(of: showsSetSaveFailure) { _, isPresented in
-            guard !isPresented else { return }
-            Task { @MainActor in
-                await Task.yield()
-                guard scenePhase == .active, engine.hasPendingSetSave else { return }
-                showsSetSaveFailure = true
-            }
         }
         .background(AppTheme.canvasBackground.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -282,6 +259,26 @@ struct WorkoutSessionView: View {
                 navigationState.minimizeActiveWorkout()
             }
         }
+    }
+
+    private var setSaveFailureAlert: some View {
+        Color.clear
+            .onAppear { resignFocus() }
+            .alert("Couldn't save this edit", isPresented: .constant(true)) {
+                Button("Retry") {
+                    do {
+                        try engine.retrySetSave(in: session, context: modelContext)
+                        reconcileExerciseCollapseState()
+                    } catch {
+                    }
+                }
+                .disabled(!engine.canRetrySetSave(in: session))
+                Button("Discard Edit", role: .cancel) {
+                    engine.discardSetSave()
+                }
+            } message: {
+                Text("Retry saving, or discard this edit to continue. Your previously saved sets will remain.")
+            }
     }
 
     private var showsBottomActionBar: Bool {

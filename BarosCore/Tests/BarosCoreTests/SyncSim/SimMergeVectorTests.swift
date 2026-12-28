@@ -40,6 +40,40 @@ final class SimMergeVectorTests: XCTestCase {
             XCTAssertTrue(matches(decision, expected), "upsert \(vector): Swift decided \(decision)")
         }
 
+        let storedFields = try XCTUnwrap(vectors["mergeStored"] as? Rule.Fields)
+        let merges = try XCTUnwrap(vectors["merge"] as? [[Any]])
+        XCTAssertGreaterThan(merges.count, 500)
+        for vector in merges {
+            let version = Rule.StoredVersion(
+                createdAt: 900, updatedAt: 1020, deletedAt: vector[2] as? Double, serverUpdatedAt: 1_020_000,
+                syncOrder: 1000, layoutSyncOrder: vector[0] as? Double, publishedVersions: vector[1] as? [Double]
+            )
+            var edit = try XCTUnwrap(vector[3] as? Rule.Fields)
+            func take(_ key: String) -> NSObject? { edit.removeValue(forKey: key) }
+            let incoming = Rule.IncomingVersion(
+                updatedAt: try XCTUnwrap(edit["updatedAt"] as? Double),
+                base: (take("baseUpdatedAt") as? Double).map { .value($0) } ?? .null,
+                fieldScope: (take("fieldScope") as? String).flatMap(Rule.Scope.init(rawValue:)),
+                otherScopeUpdatedAt: take("otherScopeUpdatedAt") as? Double,
+                pendingCreateUpdatedAt: take("pendingCreateUpdatedAt") as? Double
+            )
+            let uploaded = storedFields.filter { !["serverUpdatedAt", "syncOrder"].contains($0.key) }
+            let result = Rule.mergeUpload(
+                (version, storedFields), incoming, fields: uploaded.merging(edit) { $1 }, nowSeconds: now, parentDeletedAt: nil
+            )
+            let expected = try XCTUnwrap(vector[4] as? [Any])
+            XCTAssertTrue(matches(result.decision, Array(expected[0 ..< 6])), "merge \(vector): Swift decided \(result.decision)")
+            var written: Rule.Fields?
+            var published: [Double]?
+            if case let .patch(takesFields, updatedAt, _, syncOrder, _) = result.decision {
+                written = takesFields ? result.fields : nil
+                published = Rule.publishedVersions(version, updatedAt: updatedAt, syncOrder: syncOrder)
+            }
+            XCTAssertEqual(result.layoutSyncOrder, expected[6] as? Double, "merge \(vector)")
+            XCTAssertEqual(written, expected[7] as? Rule.Fields, "merge \(vector)")
+            XCTAssertEqual(published, expected[8] as? [Double], "merge \(vector)")
+        }
+
         for vector in try XCTUnwrap(vectors["tombstone"] as? [[Any]]) {
             let decision = Rule.decideTombstone(
                 try stored(try XCTUnwrap(vector[0] as? String)),

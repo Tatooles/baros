@@ -21,9 +21,10 @@ const appPaths = [
   "Baros.xcodeproj/**",
   "LiftingLog.xcodeproj/**",
   "ci_scripts/**",
+  "Config/**",
+  "scripts/xcode/**",
   "convex/auth.config.ts",
   "convex/syncSim/merge-vectors.json",
-  "project.yml",
 ];
 const convexPaths = [
   ".github/workflows/convex-ci.yml",
@@ -95,8 +96,43 @@ test("required iOS gates fail closed when app-change classification fails or is 
   const workflow = await readWorkflow("app-ci.yml");
 
   requireFailClosedGate(workflow.jobs["baros-core-tests"]);
-  requireFailClosedGate(workflow.jobs["ios-unit-tests"]);
-  requireFailClosedGate(workflow.jobs["ios-ui-smoke"]);
+  requireFailClosedGate(workflow.jobs["ios-tests"]);
+});
+
+test("ios-unit-tests and ios-ui-smoke pass only when their part of ios-tests passed", async () => {
+  const { jobs } = await readWorkflow("app-ci.yml");
+  const iosTests = jobs["ios-tests"];
+  const stepWithId = (id) => iosTests.steps.find((step) => step.id === id);
+
+  assert.equal(
+    iosTests.steps.filter((step) => /xcodebuild (build-for-testing|build|test)\s/.test(step.run ?? "")).length,
+    1,
+    "the app must be built once for both checks",
+  );
+
+  for (const [name, output, stepId] of [
+    ["ios-unit-tests", "unit-tests", "unit"],
+    ["ios-ui-smoke", "ui-smoke", "smoke-count"],
+  ]) {
+    // Branch protection requires these checks by name.
+    const job = jobs[name];
+    assert.equal(job.name, name);
+    assert.deepEqual(job.needs, ["app-changes", "ios-tests"]);
+    assert.equal(job.if, requiredGateCondition);
+    assert.equal(job["runs-on"], "ubuntu-latest");
+    assert.equal(job.steps.length, 1);
+    assert.equal(job.steps[0].env.RESULT, `\${{ needs.ios-tests.outputs.${output} }}`);
+    assert.equal(iosTests.outputs[output], `\${{ steps.${stepId}.outputs.result }}`);
+    // The result is the step's last command, so anything that fails first leaves it empty.
+    assert.match(stepWithId(stepId).run, /\necho "result=passed" >> "\$\{GITHUB_OUTPUT\}"\n$/);
+
+    for (const [result, status] of [["passed", 0], ["", 1], ["failed", 1]]) {
+      const run = spawnSync("bash", ["-e", "-c", job.steps[0].run], { env: { ...process.env, RESULT: result } });
+      assert.equal(run.status, status, `${name} with result "${result}"`);
+    }
+  }
+
+  assert.equal(stepWithId("smoke").if, "${{ !cancelled() && steps.build.outcome == 'success' }}");
 });
 
 test("BarosCore package tests run once on macOS without a simulator", async () => {
@@ -125,16 +161,17 @@ test("BarosCore package tests run once on macOS without a simulator", async () =
 test("required iOS gates retry failed tests and report retries that passed", async () => {
   const workflow = await readWorkflow("app-ci.yml");
 
-  for (const jobName of ["ios-unit-tests", "ios-ui-smoke"]) {
-    const steps = workflow.jobs[jobName].steps;
-    const testIndex = steps.findIndex((step) => step.run?.includes("xcodebuild test"));
-    const reportIndex = steps.findIndex((step) =>
-      step.run?.includes("ci_scripts/report_retried_tests.py"),
-    );
+  const steps = workflow.jobs["ios-tests"].steps;
+  for (const [stepId, bundle] of [["unit", "BarosTests"], ["smoke", "BarosUISmoke"]]) {
+    const testIndex = steps.findIndex((step) => step.id === stepId);
 
+    assert.match(steps[testIndex].run, /xcodebuild test-without-building/);
     assert.match(steps[testIndex].run, /-retry-tests-on-failure/);
     assert.match(steps[testIndex].run, /-test-iterations 2/);
-    assert.equal(reportIndex, testIndex + 1);
+    assert.equal(
+      steps[testIndex + 1].run,
+      `python3 ci_scripts/report_retried_tests.py "\${RUNNER_TEMP}/${bundle}.xcresult"`,
+    );
   }
 });
 
@@ -144,9 +181,8 @@ test("iOS workflows and check-changed.sh fail on an out-of-date Package.resolved
   const checkChanged = await readFile(new URL("scripts/check-changed.sh", repositoryRoot), "utf8");
 
   for (const [label, job] of [
-    ["app-ci.yml ios-unit-tests", appCI.jobs["ios-unit-tests"]],
-    ["app-ci.yml ios-ui-smoke", appCI.jobs["ios-ui-smoke"]],
-    ["ios-ui-nightly.yml ios-ui-full", nightly.jobs["ios-ui-full"]],
+    ["app-ci.yml ios-tests", appCI.jobs["ios-tests"]],
+    ["ios-ui-nightly.yml ios-ui-shard", nightly.jobs["ios-ui-shard"]],
   ]) {
     const resolveStep = job.steps.find((step) => step.name === "Resolve Swift packages");
     assert.ok(resolveStep, `${label} must resolve Swift packages`);
@@ -162,6 +198,80 @@ test("iOS workflows and check-changed.sh fail on an out-of-date Package.resolved
     /-disableAutomaticPackageResolution/,
     "scripts/check-changed.sh must disable automatic package resolution",
   );
+});
+
+test("ios-tests turns off unused simulator services before the simulator boots", async () => {
+  const { jobs } = await readWorkflow("app-ci.yml");
+  const boot = jobs["ios-tests"].steps.find((step) => step.run?.includes("simctl boot"));
+  assert.match(boot.run, /ci_scripts\/slim_simulator\.sh "\$\{udid\}"\n\s*xcrun simctl boot "\$\{udid\}"\n$/);
+
+  // The app uses Apple Health and Live Activities, so their services must stay on.
+  const profile = JSON.parse(await readFile(new URL("ci_scripts/simulator-services.json", repositoryRoot), "utf8"));
+  assert.ok(profile.except.includes("health"));
+  for (const service of ["com.apple.chronod", "com.apple.liveactivitiesd"]) {
+    assert.ok(profile.keep.includes(service), `${service} must stay on`);
+  }
+});
+
+test("slim_simulator.sh never runs an unverified download and never fails the job", async () => {
+  const script = fileURLToPath(new URL("ci_scripts/slim_simulator.sh", repositoryRoot));
+  const bin = await mkdtemp(join(tmpdir(), "slim-simulator-"));
+  const calls = join(bin, "calls");
+  const fake = async (name, body) => {
+    await writeFile(join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
+    await chmod(join(bin, name), 0o755);
+  };
+  const run = async ({ curl = 0, checksum = 0, simslim = 0 }) => {
+    await writeFile(calls, "");
+    await fake("curl", `exit ${curl}`);
+    await fake("shasum", `exit ${checksum}`);
+    // Stands in for unpacking: the folder after -C gets a simslim that records its arguments.
+    await fake("tar", `printf '#!/usr/bin/env bash\\necho "$*" >> "${calls}"\\nexit ${simslim}\\n' > "$4/simslim"; chmod +x "$4/simslim"`);
+    const result = spawnSync("bash", [script, "UDID"], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+    return { status: result.status, warned: result.stdout.includes("::warning::"), calls: await readFile(calls, "utf8") };
+  };
+
+  try {
+    const passing = await run({});
+    assert.equal(passing.status, 0);
+    assert.equal(passing.warned, false);
+    assert.match(passing.calls, /^on UDID --no-boot --profile \S+\/ci_scripts\/simulator-services\.json\n$/);
+
+    for (const failure of [{ curl: 22 }, { checksum: 1 }]) {
+      assert.deepEqual(await run(failure), { status: 0, warned: true, calls: "" });
+    }
+    const failedTool = await run({ simslim: 1 });
+    assert.equal(failedTool.status, 0);
+    assert.equal(failedTool.warned, true);
+  } finally {
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
+test("pull requests reuse main's compiled code, and main always compiles from scratch", async () => {
+  const { jobs } = await readWorkflow("app-ci.yml");
+  const usesCache = (step, action) => step.uses?.startsWith(`actions/cache/${action}@`);
+  const compilePath = "${{ runner.temp }}/XcodeCompileCache";
+
+  const { steps } = jobs["ios-tests"];
+  const restore = steps.find((step) => usesCache(step, "restore") && step.with.path === compilePath);
+  assert.equal(restore.if, "github.event_name == 'pull_request'", "main must compile from scratch");
+  assert.match(restore.with.key, /-xcode26\.5-\$\{\{ github\.sha \}\}$/, "a new Xcode must start a new cache");
+
+  // Compiled code is reused only when these paths match the ones main saved.
+  const build = steps.find((step) => step.id === "build").run;
+  assert.match(build, /-derivedDataPath "\$\{RUNNER_TEMP\}\/BarosDerivedData"/);
+  assert.match(build, /-clonedSourcePackagesDirPath "\$\{RUNNER_TEMP\}\/SourcePackages"/);
+  assert.match(build, /COMPILATION_CACHE_CAS_PATH="\$\{RUNNER_TEMP\}\/XcodeCompileCache"/);
+
+  const saves = Object.values(jobs).flatMap((job) => job.steps).filter((step) => usesCache(step, "save"));
+  assert.equal(saves.length, 2);
+  for (const step of saves) {
+    assert.match(step.if, /!cancelled\(\) && github\.event_name == 'push'/, `${step.name} must run only on main`);
+  }
 });
 
 test("app classification uses the correct comparison for pull requests and pushes", async () => {
@@ -184,7 +294,10 @@ test("app classification is always reported and preserves its decision polarity"
 
   assert.equal(workflow.on.pull_request, null);
   assert.deepEqual(workflow.on.push.branches, ["main"]);
-  assert.equal(appChanges.outputs.changed, "${{ steps.detect.outputs.changed }}");
+  assert.equal(
+    appChanges.outputs.changed,
+    "${{ steps.tested.outputs.already == 'true' && 'false' || steps.detect.outputs.changed }}",
+  );
   const { uses: checkoutUses, ...checkoutRest } = checkout;
   assertPinnedAction(checkoutUses, "actions/checkout");
   assert.deepEqual(checkoutRest, {
@@ -200,6 +313,90 @@ test("app classification is always reported and preserves its decision polarity"
     classifier.run,
     /; then\n\s+echo "changed=false" >> "\$\{GITHUB_OUTPUT\}"\n\s*else\n\s+echo "changed=true" >> "\$\{GITHUB_OUTPUT\}"\n\s*fi\n?$/,
   );
+});
+
+test("a push to main skips the app jobs only when its pull request passed on the same files", async () => {
+  const workflow = await readWorkflow("app-ci.yml");
+  const step = workflow.jobs["app-changes"].steps.find(({ id }) => id === "tested");
+  const required = ["baros-core-tests", "ios-unit-tests", "ios-ui-smoke"];
+  const directory = await mkdtemp(join(tmpdir(), "tested-tree-"));
+  const git = (...args) => {
+    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+
+  assert.equal(step.if, "github.event_name == 'push' && steps.detect.outputs.changed == 'true'");
+
+  try {
+    git("init", "--quiet");
+    git("remote", "add", "origin", directory);
+    const commit = async (contents) => {
+      await writeFile(join(directory, "file"), contents);
+      git("add", "file");
+      git("commit", "--quiet", "--allow-empty", "-m", contents);
+      return git("rev-parse", "HEAD");
+    };
+    const pullSha = await commit("tested");
+    git("update-ref", "refs/pull/7/head", pullSha);
+    const sameFiles = await commit("tested");
+    const otherFiles = await commit("something else landed first");
+
+    // The fake gh runs the step's own --jq filters over canned JSON, so the filters are tested too.
+    const bin = await mkdtemp(join(tmpdir(), "tested-tree-bin-"));
+    await writeFile(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        '[[ "$FAKE_GH_EXIT" == 0 ]] || exit "$FAKE_GH_EXIT"',
+        '[[ "$2" == */pulls ]] && json="$FAKE_PULLS" || json="$FAKE_CHECKS"',
+        `printf '%s' "$json" | jq -r "$4"`,
+        "",
+      ].join("\n"),
+    );
+    await chmod(join(bin, "gh"), 0o755);
+
+    const run = async ({ sha = sameFiles, mergeSha = sha, passing = required, app = "github-actions", ghExit = 0 }) => {
+      const output = join(bin, "output");
+      await writeFile(output, "");
+      const result = spawnSync("bash", ["-e", "-c", step.run], {
+        cwd: directory,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          GH_REPO: "owner/repo",
+          HEAD_SHA: sha,
+          FAKE_GH_EXIT: String(ghExit),
+          FAKE_PULLS: JSON.stringify([{ number: 7, merge_commit_sha: mergeSha, head: { sha: pullSha } }]),
+          FAKE_CHECKS: JSON.stringify({
+            check_runs: required.map((name) => ({
+              name,
+              app: { slug: app },
+              conclusion: passing.includes(name) ? "success" : "skipped",
+            })),
+          }),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(bin, "summary"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFile(output, "utf8");
+    };
+
+    assert.equal(await run({}), "already=true\n");
+    assert.equal(await run({ sha: otherFiles }), "", "main has files the pull request didn't test");
+    assert.equal(await run({ passing: required.slice(1) }), "", "a required check didn't pass");
+    assert.equal(await run({ app: "someone-else" }), "", "only GitHub Actions checks count");
+    assert.equal(await run({ mergeSha: "abc" }), "", "a direct push has no merged pull request");
+    assert.equal(await run({ ghExit: 1 }), "", "an API failure runs the tests");
+    await rm(bin, { recursive: true, force: true });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("push triggers and pull-request classification cover the same app paths", async () => {
@@ -248,17 +445,20 @@ test("the lightweight classifier always runs the workflow contract tests", async
   });
 });
 
-test("Support Site CI watches the complete release surface on pull requests and pushes", async () => {
+// Required checks must report on every PR, so the pull_request trigger has no path filter.
+test("Support Site CI runs on every pull request and on pushes to its release surface", async () => {
   const workflow = await readWorkflow("support-site-ci.yml");
 
-  assert.deepEqual(workflow.on.pull_request.paths, supportSitePaths);
+  assert.ok("pull_request" in workflow.on);
+  assert.equal(workflow.on.pull_request?.paths, undefined);
   assert.deepEqual(workflow.on.push.paths, supportSitePaths);
 });
 
-test("Convex CI watches the complete backend surface on pull requests and pushes", async () => {
+test("Convex CI runs on every pull request and on pushes to its backend surface", async () => {
   const workflow = await readWorkflow("convex-ci.yml");
 
-  assert.deepEqual(workflow.on.pull_request.paths, convexPaths);
+  assert.ok("pull_request" in workflow.on);
+  assert.equal(workflow.on.pull_request?.paths, undefined);
   assert.deepEqual(workflow.on.push.paths, convexPaths);
 });
 
@@ -271,24 +471,25 @@ test("the nightly UI suite runs only on schedule or manual dispatch, never as a 
   assert.equal(workflow.on.workflow_dispatch, null);
 });
 
-test("the nightly UI suite runs the full target serially with the smoke job's setup", async () => {
+test("the nightly UI suite runs the full target in three serial shards with the smoke job's setup", async () => {
   const nightly = await readWorkflow("ios-ui-nightly.yml");
   const appCI = await readWorkflow("app-ci.yml");
-  const job = nightly.jobs["ios-ui-full"];
-  const smoke = appCI.jobs["ios-ui-smoke"];
+  const job = nightly.jobs["ios-ui-shard"];
+  const smoke = appCI.jobs["ios-tests"];
   const stepNamed = (steps, name) => steps.find((step) => step.name === name);
 
   assert.equal(job["runs-on"], "macos-26");
-  assert.equal(job["timeout-minutes"], 255);
-  assert.equal(job.strategy, undefined, "the full suite must stay one job until sharding is planned");
-  assert.deepEqual(job.env, smoke.env);
+  assert.equal(job["timeout-minutes"], 195);
+  assert.deepEqual(job.strategy, { "fail-fast": false, matrix: { shard: [1, 2, 3] } });
+  assert.equal(job.env.IOS_TEST_DESTINATION, smoke.env.IOS_TEST_DESTINATION);
   for (const name of ["Check out repository", "Select Xcode 26.5", "Show Xcode and simulator environment"]) {
     assert.deepEqual(stepNamed(job.steps, name), stepNamed(smoke.steps, name));
   }
 
   const testIndex = job.steps.findIndex((step) => step.run?.includes("xcodebuild test"));
   const testRun = job.steps[testIndex].run;
-  assert.deepEqual(testRun.match(/-only-testing:\S+/g), ["-only-testing:BarosUITests"]);
+  assert.match(testRun, /selection="\$\(python3 ci_scripts\/ui_test_shard\.py "\$\{SHARD\}" "\$\{SHARD_COUNT\}"\)"/);
+  assert.match(testRun, /"\$\{tests\[@\]\}"/);
   assert.match(testRun, /-parallel-testing-enabled NO/);
   assert.match(testRun, /-test-timeouts-enabled YES/);
   for (const flag of ["default", "maximum"]) {
@@ -301,12 +502,11 @@ test("the nightly UI suite runs the full target serially with the smoke job's se
   }
   assert.match(testRun, /-maximum-concurrent-test-simulator-destinations 1\b/);
   assert.doesNotMatch(testRun, /-parallel-testing-enabled YES|-parallel-testing-worker-count/);
-  assert.equal(job.steps[testIndex]["timeout-minutes"], 240);
+  assert.equal(job.steps[testIndex]["timeout-minutes"], 180);
   assert.ok(job.steps[testIndex]["timeout-minutes"] < job["timeout-minutes"]);
 
-  const smokeRun = smoke.steps.find((step) => step.run?.includes("xcodebuild test")).run;
   for (const flag of ["-retry-tests-on-failure", "-test-iterations 2"]) {
-    assert.ok(smokeRun.includes(flag) && testRun.includes(flag), `both jobs must pass ${flag}`);
+    assert.ok(testRun.includes(flag), `ios-ui-full must pass ${flag}`);
   }
   const bundleStep = job.steps[testIndex + 1];
   assert.equal(bundleStep.id, "bundle");
@@ -327,7 +527,10 @@ test("the nightly UI suite runs the full target serially with the smoke job's se
     /ci_scripts\/report_failed_tests\.py\s+"\$\{RUNNER_TEMP\}\/BarosUIFull\.xcresult"\s+"\$\{RUNNER_TEMP\}\/BarosUIFull\.log"/,
   );
   assert.equal(failedStep.if, "${{ !cancelled() }}", "failed names must be collected after any failure");
-  assert.equal(job.outputs["failed-tests"], "${{ steps.failed.outputs.names }}");
+  assert.match(failedStep.run, /echo "names-\$\{SHARD\}<<FAILED_TESTS_EOF"/);
+  for (const shard of job.strategy.matrix.shard) {
+    assert.equal(job.outputs[`failed-${shard}`], `\${{ steps.failed.outputs.names-${shard} }}`);
+  }
 
   for (const step of [retriedStep, countStep]) {
     assert.equal(
@@ -344,12 +547,64 @@ test("the nightly UI suite runs the full target serially with the smoke job's se
   assert.match(upload.with.path, /BarosUIFull\.log/);
 });
 
+test("the nightly shards run every UI test exactly once", async () => {
+  const script = fileURLToPath(new URL("ci_scripts/ui_test_shard.py", repositoryRoot));
+  const shards = [1, 2, 3].map((shard) => {
+    const result = spawnSync("python3", [script, String(shard), "3"], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split("\n");
+  });
+  const named = (flags, flag) => flags.filter((value) => value.startsWith(flag)).map((value) => value.slice(flag.length));
+
+  const listed = [...named(shards[0], "-only-testing:"), ...named(shards[1], "-only-testing:")];
+  assert.equal(new Set(listed).size, listed.length, "a test is in two shards");
+  assert.ok(listed.every((test) => /^BarosUITests\/\w+\/test\w+$/.test(test)));
+
+  // The last shard runs the target minus exactly what the others ran, so no test can be dropped.
+  assert.deepEqual(named(shards[2], "-only-testing:"), ["BarosUITests"]);
+  assert.deepEqual(named(shards[2], "-skip-testing:").sort(), listed.sort());
+});
+
+test("ios-ui-full reports the shards as one result and lists every failed test", async () => {
+  const workflow = await readWorkflow("ios-ui-nightly.yml");
+  const job = workflow.jobs["ios-ui-full"];
+  assert.equal(job.needs, "ios-ui-shard");
+  assert.equal(
+    job.if,
+    "${{ !cancelled() && (needs.ios-ui-shard.result == 'success' || needs.ios-ui-shard.result == 'failure') }}",
+  );
+  assert.equal(job.outputs["failed-tests"], "${{ steps.failed.outputs.names }}");
+  for (const shard of workflow.jobs["ios-ui-shard"].strategy.matrix.shard) {
+    assert.ok(job.steps[0].env.FAILED_TESTS.includes(`needs.ios-ui-shard.outputs.failed-${shard} `));
+  }
+
+  const directory = await mkdtemp(join(tmpdir(), "nightly-shards-"));
+  try {
+    const output = join(directory, "output");
+    for (const [result, failedTests, status, names] of [
+      ["success", "\n\n\n", 0, ""],
+      ["failure", "A/testOne()\n\nB/testTwo()\n", 1, "A/testOne()\nB/testTwo()"],
+    ]) {
+      await writeFile(output, "");
+      const run = spawnSync("bash", ["-e", "-c", job.steps[0].run], {
+        encoding: "utf8",
+        env: { ...process.env, RESULT: result, FAILED_TESTS: failedTests, GITHUB_OUTPUT: output },
+      });
+      assert.equal(run.status, status, run.stderr);
+      assert.equal(await readFile(output, "utf8"), `names<<FAILED_TESTS_EOF\n${names}\nFAILED_TESTS_EOF\n`);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("the nightly tracking issue uses minimal permissions and only follows main", async () => {
   const workflow = await readWorkflow("ios-ui-nightly.yml");
   const tracker = workflow.jobs["track-nightly-result"];
 
   assert.deepEqual(Object.keys(workflow.jobs).sort(), [
     "ios-ui-full",
+    "ios-ui-shard",
     "main-changes",
     "track-nightly-result",
   ]);
@@ -373,9 +628,10 @@ test("the nightly gate runs on ubuntu before the macOS job and fails open", asyn
   const workflow = await readWorkflow("ios-ui-nightly.yml");
   const gate = workflow.jobs["main-changes"];
   const suite = workflow.jobs["ios-ui-full"];
+  const shards = workflow.jobs["ios-ui-shard"];
 
   assert.equal(gate["runs-on"], "ubuntu-latest");
-  assert.deepEqual(gate.permissions, { checks: "read" });
+  assert.deepEqual(gate.permissions, { actions: "read", checks: "read", contents: "read" });
   assert.equal(gate.outputs.run, "${{ steps.decide.outputs.run }}");
   assert.equal(gate.env.EVENT_NAME, "${{ github.event_name }}");
   assert.equal(gate.env.HEAD_SHA, "${{ github.sha }}");
@@ -383,9 +639,9 @@ test("the nightly gate runs on ubuntu before the macOS job and fails open", asyn
   assert.equal(gate.env.GH_REPO, "${{ github.repository }}");
   // The gate finds earlier runs by this check-run name; renaming the job would silently stop skips.
   assert.equal(suite.name, "ios-ui-full");
-  assert.equal(suite.needs, "main-changes");
+  assert.equal(shards.needs, "main-changes");
   assert.equal(
-    suite.if,
+    shards.if,
     "${{ !cancelled() && (needs.main-changes.result != 'success' || needs.main-changes.outputs.run == 'true') }}",
   );
 });
@@ -490,6 +746,139 @@ test("a scheduled run skips only when an ios-ui-full job already ran the suite o
   assert.equal(apiFailure.output, "run=true\n");
 });
 
+test("a scheduled run skips commits that leave the app unchanged since the suite last passed", async () => {
+  const workflow = await readWorkflow("ios-ui-nightly.yml");
+  const script = workflow.jobs["main-changes"].steps.find((step) => step.id === "decide").run;
+
+  // Every app path the PR checks watch, apart from files the UI suite doesn't build or read.
+  const gatePaths = script.match(/app_paths=\(([\s\S]*?)\)/)[1].trim().split(/\s+/);
+  const notInSuite = ["LiftingLog.xcodeproj", "convex/auth.config.ts", "convex/syncSim/merge-vectors.json"];
+  assert.deepEqual(
+    [...gatePaths].sort(),
+    appPaths
+      .map((path) => path.replace("/**", "").replace("app-ci.yml", "ios-ui-nightly.yml"))
+      .filter((path) => !notInSuite.includes(path))
+      .sort(),
+  );
+
+  const directory = await mkdtemp(join(tmpdir(), "nightly-unchanged-"));
+  const bin = await mkdtemp(join(tmpdir(), "nightly-unchanged-bin-"));
+  const git = (...args) => {
+    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  try {
+    git("init", "--quiet");
+    const commit = async (file) => {
+      await writeFile(join(directory, file), String(Math.random()));
+      git("add", file);
+      git("commit", "--quiet", "-m", file);
+      return git("rev-parse", "HEAD");
+    };
+    const older = await commit("Config");
+    const tested = await commit("Config");
+    const docsOnly = await commit("README.md");
+    const appChange = await commit("Config");
+
+    await writeFile(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'case "$2" in',
+        '  */workflows/*) key=runs ;;',
+        '  *) key="${2#repos/owner/repo/commits/}"; key="${key%%/*}" ;;',
+        "esac",
+        `jq --arg key "$key" '.[$key] // {check_runs: []}' <<< "$FAKE_GH" | jq -r "$4"`,
+        "",
+      ].join("\n"),
+    );
+    await chmod(join(bin, "gh"), 0o755);
+
+    const gate = async (headSha, results) => {
+      const output = join(bin, "output");
+      await writeFile(output, "");
+      const fake = { runs: { workflow_runs: results.map(([sha]) => ({ head_sha: sha })) } };
+      for (const [sha, ...conclusions] of results) {
+        fake[sha] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
+      }
+      const result = spawnSync("bash", ["-e", "-c", script], {
+        cwd: directory,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          EVENT_NAME: "schedule",
+          RUN_ATTEMPT: "1",
+          HEAD_SHA: headSha,
+          GH_REPO: "owner/repo",
+          FAKE_GH: JSON.stringify(fake),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(bin, "summary"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFile(output, "utf8");
+    };
+
+    assert.equal(await gate(docsOnly, [[tested, "success"]]), "run=false\n");
+    assert.equal(await gate(docsOnly, [[docsOnly, "skipped"], [tested, "success"]]), "run=false\n");
+    assert.equal(await gate(appChange, [[tested, "success"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, [[tested, "failure"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, [[tested, "success", "failure"]]), "run=true\n");
+    // A newer failure must not be hidden by an older pass.
+    assert.equal(await gate(docsOnly, [[tested, "failure"], [older, "success"]]), "run=true\n");
+    assert.equal(await gate(docsOnly, []), "run=true\n");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
+test("the Convex backup never publishes the export and only follows production", async () => {
+  const workflow = await readWorkflow("convex-backup.yml");
+  const { backup, "track-backup-result": tracker } = workflow.jobs;
+
+  // A pull request must never reach the production key or the bucket.
+  assert.deepEqual(Object.keys(workflow.on).sort(), ["schedule", "workflow_dispatch"]);
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.equal(backup.environment, "convex-backup");
+  assert.equal(backup.permissions, undefined);
+
+  // The repo is public, so an artifact or cache would hand out every user's workouts.
+  assert.deepEqual(
+    backup.steps.filter((step) => step.uses).map((step) => step.uses.split("@")[0]),
+    ["actions/checkout", "pnpm/action-setup", "actions/setup-node"],
+  );
+
+  const runs = backup.steps.map((step) => step.run ?? "");
+  const exported = runs.findIndex((run) => run.includes("convex export"));
+  const checked = runs.findIndex((run) => run.includes("scripts/verify-convex-backup.mjs"));
+  const stored = runs.findIndex((run) => run.includes("aws s3 cp"));
+  assert.ok(0 <= exported && exported < checked && checked < stored, "check the export before storing it");
+  assert.match(runs[exported], /"prod:sensible-reindeer-16\|"\*/);
+
+  // A cancelled run made no backup, so the tracker runs after every outcome.
+  assert.equal(tracker.needs, "backup");
+  assert.equal(tracker.if, "${{ always() && github.ref == 'refs/heads/main' }}");
+  assert.deepEqual(tracker.permissions, { issues: "write" });
+});
+
+test("a night without a Convex backup reuses the backup's own tracking issue", async () => {
+  const backup = await readWorkflow("convex-backup.yml");
+  const check = await readWorkflow("convex-backup-check.yml");
+  const job = check.jobs["check-backup-age"];
+
+  // The same title is what lets the next good backup close the issue.
+  assert.equal(job.env.ISSUE_TITLE, backup.jobs["track-backup-result"].env.ISSUE_TITLE);
+  assert.deepEqual(check.permissions, { actions: "read", issues: "write" });
+  assert.equal(job.environment, undefined);
+  assert.equal(job.if, "${{ github.ref == 'refs/heads/main' }}");
+});
+
 test("failed UI test names fall back to the log when the result bundle is unreadable", async () => {
   const directory = await mkdtemp(join(tmpdir(), "failed-tests-"));
   try {
@@ -567,6 +956,31 @@ test("PR checks run repository code only without a write token", async () => {
     false,
     "test-hygiene must not keep the checkout token",
   );
+});
+
+test("phone builds keep the signing secrets away from pull request code", async () => {
+  const appCI = await readWorkflow("app-ci.yml");
+  const archive = appCI.jobs["phone-build"];
+  assert.deepEqual(archive.needs, ["app-changes", "baros-core-tests", "ios-unit-tests", "ios-ui-smoke"]);
+  assert.equal(archive.environment, undefined);
+  assert.doesNotMatch(JSON.stringify(appCI), /secrets\./);
+
+  const workflow = await readWorkflow("phone-build.yml");
+  assert.deepEqual(workflow.on, { workflow_run: { workflows: ["App CI"], types: ["completed"] } });
+  assert.deepEqual(workflow.permissions, {});
+  assert.match(workflow.jobs["find-build"].if, /head_repository\.full_name == github\.repository/);
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    if (/secrets\./.test(JSON.stringify(job))) {
+      assert.equal(job.environment, "testflight", `${name} must use the environment only main can use`);
+    }
+    for (const step of job.steps) {
+      if (step.uses?.startsWith("actions/checkout@")) {
+        assert.deepEqual(step.with, { "persist-credentials": false }, `${name} must check out main`);
+      }
+      // GitHub pastes expressions into scripts as code, and branch names and titles come from the PR.
+      assert.doesNotMatch(step.run ?? "", /\$\{\{/, `${name} must pass values through env`);
+    }
+  }
 });
 
 test("check-changed.sh selects the same paths as the CI workflows", async () => {

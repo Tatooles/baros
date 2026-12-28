@@ -6,23 +6,26 @@ import Foundation
 public struct WatchOutcomeMemory: Codable, Equatable, Sendable {
     static let capacity = 20
 
-    private struct Entry: Codable, Equatable, Sendable {
+    struct Entry: Codable, Equatable, Sendable {
         let claim: WatchClaim
-        var outcome: AppleHealthWatchOutcome
+        let outcome: AppleHealthWatchOutcome
+        /// A retry can be the first answer the phone receives. Older entries lack the stage.
+        let failure: AppleHealthWatchFailure?
     }
 
     /// Oldest first.
     private var entries: [Entry] = []
 
-    func outcome(for claim: WatchClaim) -> AppleHealthWatchOutcome? {
-        entries.first { $0.claim == claim }?.outcome
+    func entry(for claim: WatchClaim) -> Entry? {
+        entries.first { $0.claim == claim }
     }
 
-    mutating func remember(_ outcome: AppleHealthWatchOutcome, for claim: WatchClaim) {
+    mutating func remember(_ outcome: AppleHealthWatchOutcome, for claim: WatchClaim, failure: AppleHealthWatchFailure? = nil) {
+        let entry = Entry(claim: claim, outcome: outcome, failure: failure)
         if let index = entries.firstIndex(where: { $0.claim == claim }) {
-            entries[index].outcome = outcome
+            entries[index] = entry
         } else {
-            entries.append(Entry(claim: claim, outcome: outcome))
+            entries.append(entry)
             if entries.count > Self.capacity { entries.removeFirst() }
         }
     }

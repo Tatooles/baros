@@ -332,12 +332,13 @@ public final class SyncCoordinator {
         }
 
         let completedStatus = SyncOutboxStatus.completed.rawValue
-        for entry in try context.fetch(FetchDescriptor<SyncOutboxEntry>(
+        let outbox = try context.fetch(FetchDescriptor<SyncOutboxEntry>(
             predicate: #Predicate { entry in
                 entry.statusRaw != completedStatus
                     && entry.operationRaw != ""
             }
-        )) {
+        ))
+        for entry in outbox {
             guard let entityKind = entry.entityKind, entityKind.isV1Synced else {
                 continue
             }
@@ -357,6 +358,17 @@ public final class SyncCoordinator {
             if entry.ownerTokenIdentifier == ownerTokenIdentifier, entry.status == .inFlight {
                 recorder.markPendingForRetry(entry, now: clock())
             }
+        }
+
+        // Signing in before the first sync can leave an ownerless create
+        // alongside an owned edit. After claiming, both read the same row.
+        // The scoped upload also inserts missing rows, so drop the extra create.
+        let scopedExercises = Set(outbox.filter {
+            $0.ownerTokenIdentifier == ownerTokenIdentifier && $0.entityKind == .loggedExercise && $0.fieldScope != nil
+        }.map(\.entityID))
+        for entry in outbox where entry.ownerTokenIdentifier == ownerTokenIdentifier
+            && entry.entityKind == .loggedExercise && entry.operation == .create && scopedExercises.contains(entry.entityID) {
+            context.delete(entry)
         }
 
         if !state.hasBootstrappedSettingsExercises {
@@ -745,13 +757,16 @@ public final class SyncCoordinator {
 
             do {
                 try Task.checkCancellation()
+                let sentUpdatedAt = entry.entityKind == .loggedExercise
+                    ? try findLoggedExercise(id: entry.entityID, context: context)?.updatedAt.timeIntervalSince1970
+                    : nil
                 let result = try await push(
                     entry: entry,
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     fallbackTimestamp: logicalUpdatedAt,
                     context: context
                 )
-                try recordSyncBase(from: result, entry: entry, context: context)
+                try recordSyncBase(from: result, entry: entry, sentUpdatedAt: sentUpdatedAt, context: context)
                 try rewindCursorForIgnoredStaleResult(
                     result,
                     entry: entry,
@@ -978,7 +993,12 @@ public final class SyncCoordinator {
 
     /// The local copy, edited since the upload or not, now descends from the
     /// version the server stored.
-    private func recordSyncBase(from result: SyncMutationResult?, entry: SyncOutboxEntry, context: ModelContext) throws {
+    private func recordSyncBase(
+        from result: SyncMutationResult?,
+        entry: SyncOutboxEntry,
+        sentUpdatedAt: Double?,
+        context: ModelContext
+    ) throws {
         guard let result,
               result.status == "inserted" || result.status == "updated",
               let updatedAt = result.updatedAt else {
@@ -986,6 +1006,14 @@ public final class SyncCoordinator {
         }
         guard let record = try syncedRecord(kind: entry.entityKind, id: entry.entityID, context: context) else { return }
         record.syncBaseUpdatedAt = updatedAt
+        if entry.status == .pending, let sentUpdatedAt, let other = entry.otherScopeUpdatedAt {
+            if other <= sentUpdatedAt {
+                // The server has this edit now; only the later one still waits.
+                entry.otherScopeUpdatedAt = nil
+            } else if other <= updatedAt {
+                entry.otherScopeUpdatedAt = updatedAt + SyncEditClock.step
+            }
+        }
         // An edit made while the upload was in flight must still outrank the
         // version the server stored, which can sit above the uploaded stamp.
         if entry.status == .pending, record.updatedAt.timeIntervalSince1970 <= updatedAt {
@@ -1079,7 +1107,9 @@ public final class SyncCoordinator {
             guard session.syncOwnerTokenIdentifier == ownerTokenIdentifier else {
                 throw SyncCoordinatorError.ownerMismatch(entityKind: .loggedExercise, entityID: entry.entityID)
             }
-            return try await client.upsertLoggedExercise(SyncPayloadMapper.loggedExercisePayload(from: loggedExercise))
+            return try await client.upsertLoggedExercise(
+                SyncPayloadMapper.loggedExercisePayload(from: loggedExercise, entry: entry)
+            )
         case (.loggedSet, .create), (.loggedSet, .update):
             guard let set = try findLoggedSet(id: entry.entityID, context: context) else {
                 return try await client.tombstone(entityKind: .loggedSet, clientId: entry.entityID, deletedAt: fallbackTimestamp)
@@ -1287,23 +1317,23 @@ public final class SyncCoordinator {
                 responseCursor: response.cursors.loggedSets,
                 result: loggedSetApplyResult
             )
-            state.userSettingsCursor = max(state.userSettingsCursor, response.cursors.userSettings)
-            state.exercisesCursor = max(state.exercisesCursor, response.cursors.exercises)
+            advance(\.userSettingsCursor, of: state, to: response.cursors.userSettings)
+            advance(\.exercisesCursor, of: state, to: response.cursors.exercises)
             if let workoutTemplatesCursor = response.cursors.workoutTemplates {
                 fetchCursors.workoutTemplates = max(fetchCursors.workoutTemplates ?? 0, workoutTemplatesCursor)
-                state.workoutTemplatesCursor = max(state.workoutTemplatesCursor, workoutTemplatesCursor)
+                advance(\.workoutTemplatesCursor, of: state, to: workoutTemplatesCursor)
             }
             if let appliedWorkoutSessionCursor = workoutSessionApplyResult.appliedCursor {
-                state.workoutSessionsCursor = max(state.workoutSessionsCursor, appliedWorkoutSessionCursor)
+                advance(\.workoutSessionsCursor, of: state, to: appliedWorkoutSessionCursor)
             }
             if let appliedLoggedExerciseCursor = loggedExerciseApplyResult.appliedCursor, !loggedExercisesCursorBlocked {
-                state.loggedExercisesCursor = max(state.loggedExercisesCursor, appliedLoggedExerciseCursor)
+                advance(\.loggedExercisesCursor, of: state, to: appliedLoggedExerciseCursor)
             }
             if loggedExerciseApplyResult.skippedMissingParent {
                 loggedExercisesCursorBlocked = true
             }
             if let appliedLoggedSetCursor = loggedSetApplyResult.appliedCursor, !loggedSetsCursorBlocked {
-                state.loggedSetsCursor = max(state.loggedSetsCursor, appliedLoggedSetCursor)
+                advance(\.loggedSetsCursor, of: state, to: appliedLoggedSetCursor)
             }
             if loggedSetApplyResult.skippedMissingParent {
                 loggedSetsCursorBlocked = true
@@ -1314,6 +1344,17 @@ public final class SyncCoordinator {
         }
 
         return summary
+    }
+
+    /// Assigning an equal value would still mark the state dirty, and the save
+    /// that follows would make every mounted `@Query` fetch again.
+    private func advance(
+        _ cursor: ReferenceWritableKeyPath<SyncCursorState, Double>,
+        of state: SyncCursorState,
+        to newValue: Double
+    ) {
+        guard newValue > state[keyPath: cursor] else { return }
+        state[keyPath: cursor] = newValue
     }
 
     private func nextChildFetchCursor(

@@ -252,6 +252,9 @@ final class CompletedWorkoutDateEditTests: XCTestCase {
         try context.save()
         var draft = CompletedWorkoutEditDraft(session: session, calendar: utcCalendar)
         draft.title = "Corrected title"
+        // Moving the day and putting it back counts as unchanged.
+        draft.date = date("2026-09-08T21:30:17Z")
+        draft.date = futureStart
 
         try WorkoutHistoryMutationService().saveCompletedWorkoutEdit(
             draft,
