@@ -33,6 +33,8 @@ struct SetRowView: View, @MainActor Equatable {
     @State private var hasFailedRemoval = false
     @State private var input = ActiveWorkoutSetInput()
     @State private var commitRegistrationID: UUID?
+    @ScaledMetric(relativeTo: .body) private var captionedFieldHeight = 48.0
+    @ScaledMetric(relativeTo: .caption2) private var captionLift = 6.0
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.setID == rhs.setID
@@ -157,16 +159,15 @@ struct SetRowView: View, @MainActor Equatable {
         HStack(spacing: 10) {
             setNumber
 
-            previousColumn()
-
             numericField(
                 placeholder: weightUnit.fieldPlaceholder,
                 suggestion: suggestionText(for: .weight),
+                lastTime: lastTimeText(for: .weight),
                 text: weightBinding,
                 keyboard: .decimalPad,
                 focusTarget: .setWeight(set.id),
                 isFocused: isWeightFocused,
-                accessibilityIdentifier: "SetWeightField-\(exerciseIndex)-\(index)"
+                identifierPrefix: "SetWeight"
             )
 
             measureField
@@ -187,13 +188,9 @@ struct SetRowView: View, @MainActor Equatable {
             HStack(spacing: 12) {
                 setNumber
 
-                labeledColumn(
-                    label: "PREVIOUS",
-                    labelIdentifier: "SetPreviousLabel-\(exerciseIndex)-\(index)"
-                ) {
-                    previousColumn(accessibilityLabelIncludesContext: false)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                accessibilityLastTime
+
+                Spacer(minLength: 0)
 
                 completionButton
             }
@@ -208,11 +205,12 @@ struct SetRowView: View, @MainActor Equatable {
                     numericField(
                         placeholder: weightUnit.fieldPlaceholder,
                         suggestion: suggestionText(for: .weight),
+                        lastTime: lastTimeText(for: .weight),
                         text: weightBinding,
                         keyboard: .decimalPad,
                         focusTarget: .setWeight(set.id),
                         isFocused: isWeightFocused,
-                        accessibilityIdentifier: "SetWeightField-\(exerciseIndex)-\(index)"
+                        identifierPrefix: "SetWeight"
                     )
                 }
 
@@ -278,39 +276,63 @@ struct SetRowView: View, @MainActor Equatable {
             ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier).isEmpty
     }
 
-    private func previousColumn(accessibilityLabelIncludesContext: Bool = true) -> some View {
-        Button {
-            guard let previous, !set.isCompleted else { return }
-            fillFromPrevious(previous)
-        } label: {
-            Text(previousText)
-                .font(.footnote.weight(.medium).monospacedDigit())
-                .foregroundStyle(previous == nil ? AppTheme.textTertiary : AppTheme.textSecondary)
+    private func lastTimeText(for field: ActiveWorkoutSetInput.Field) -> String? {
+        guard let previous else { return nil }
+        var current = inputValues
+        if let shown = WorkoutNumericInputPolicy.validatedDuration(timeEditingSeconds) {
+            current = current.settingDuration(shown)
+        }
+        return input.lastTimeText(
+            for: field,
+            current: current,
+            suggestions: set.isCompleted ? .init() : suggestions,
+            previous: previous,
+            weightUnit: weightUnit
+        )
+    }
+
+    private var differsFromLastTime: Bool {
+        lastTimeText(for: .weight) != nil
+            || lastTimeText(for: trackingMethod == .duration ? .duration : .reps) != nil
+    }
+
+    @ViewBuilder
+    private var accessibilityLastTime: some View {
+        if differsFromLastTime, let text = previous?.displayText(weightUnit: weightUnit) {
+            Text("Last \(text)")
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .foregroundStyle(AppTheme.textSecondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
+                .minimumScaleFactor(0.6)
+                .accessibilityLabel("Last time \(text)")
+                .accessibilityIdentifier("SetLastTime-\(exerciseIndex)-\(index)")
         }
-        .buttonStyle(.plain)
-        .disabled(previous == nil || set.isCompleted)
-        .accessibilityIdentifier("SetPreviousValue-\(exerciseIndex)-\(index)")
-        .accessibilityLabel(previousAccessibilityLabel(includesContext: accessibilityLabelIncludesContext))
     }
 
-    private func previousAccessibilityLabel(includesContext: Bool) -> String {
-        if let previous {
-            let value = previous.displayText(weightUnit: weightUnit)
-            return includesContext ? "Previous: \(value)" : value
+    @ViewBuilder
+    private func lastTimeCaption(_ text: String?, identifierPrefix: String) -> some View {
+        if let text, !dynamicTypeSize.isAccessibilitySize {
+            Text("last \(text)")
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(AppTheme.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 4)
+                .padding(.bottom, 7)
+                .allowsHitTesting(false)
+                .accessibilityLabel("Last time \(text)")
+                .accessibilityIdentifier("\(identifierPrefix)Last-\(exerciseIndex)-\(index)")
         }
-        return includesContext ? "No previous set" : "No value"
     }
 
-    private var previousText: String {
-        guard let previous else {
-            return "—"
-        }
+    private var fieldHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 44 : max(44, captionedFieldHeight)
+    }
 
-        return previous.displayText(weightUnit: weightUnit)
+    /// Moves the number up to make room for the caption without changing the row's height.
+    private func numberInsets(hasCaption: Bool) -> EdgeInsets {
+        let lift = hasCaption && !dynamicTypeSize.isAccessibilitySize ? captionLift : 0
+        return EdgeInsets(top: 8 - lift, leading: 4, bottom: 8 + lift, trailing: 4)
     }
 
     private var measureIdentifierPrefix: String {
@@ -326,11 +348,12 @@ struct SetRowView: View, @MainActor Equatable {
                 numericField(
                     placeholder: trackingMethod.fieldLabel,
                     suggestion: suggestionText(for: .reps),
+                    lastTime: lastTimeText(for: .reps),
                     text: repsBinding,
                     keyboard: .numberPad,
                     focusTarget: .setReps(set.id),
                     isFocused: isRepsFocused,
-                    accessibilityIdentifier: "\(measureIdentifierPrefix)Field-\(exerciseIndex)-\(index)"
+                    identifierPrefix: measureIdentifierPrefix
                 )
             }
         }
@@ -349,15 +372,15 @@ struct SetRowView: View, @MainActor Equatable {
             inputValues.timePickerStart(suggestions: suggestions)
         )
         let spokenTime = seconds.map(WorkoutFormatters.setDurationAccessibilityDescription)
+        let lastTime = lastTimeText(for: .duration)
         return Button {
             editTime()
         } label: {
             timeText(time: time, suggestion: suggestion, placeholder: placeholder)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(numberInsets(hasCaption: lastTime != nil))
+                .frame(maxWidth: .infinity, minHeight: fieldHeight)
                 .contentShape(
                     RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius, style: .continuous)
                 )
@@ -372,6 +395,7 @@ struct SetRowView: View, @MainActor Equatable {
                         .padding(.vertical, 4)
                 }
                 .animation(.easeOut(duration: 0.15), value: isTimeEditing)
+                .animation(.easeOut(duration: 0.15), value: lastTime != nil)
         }
         .buttonStyle(.plain)
         .setTimeInput(
@@ -386,6 +410,9 @@ struct SetRowView: View, @MainActor Equatable {
             : "Complete the set to use this value, or open the time wheels.")
         .accessibilityAddTraits(isTimeEditing ? .isSelected : [])
         .accessibilityIdentifier("\(measureIdentifierPrefix)Field-\(exerciseIndex)-\(index)")
+        .overlay(alignment: .bottom) {
+            lastTimeCaption(lastTime, identifierPrefix: measureIdentifierPrefix)
+        }
     }
 
     private func timeText(time: String?, suggestion: String?, placeholder: String) -> Text {
@@ -431,11 +458,12 @@ struct SetRowView: View, @MainActor Equatable {
     private func numericField(
         placeholder: String,
         suggestion: String?,
+        lastTime: String?,
         text: Binding<String>,
         keyboard: UIKeyboardType,
         focusTarget: WorkoutField,
         isFocused: Bool,
-        accessibilityIdentifier: String
+        identifierPrefix: String
     ) -> some View {
         TextField(placeholder, text: text, prompt: fieldPrompt(placeholder: placeholder, suggestion: suggestion))
             .keyboardType(keyboard)
@@ -444,9 +472,8 @@ struct SetRowView: View, @MainActor Equatable {
             .fontDesign(.rounded)
             .foregroundStyle(AppTheme.textPrimary)
             .focused(focusedField, equals: focusTarget)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(numberInsets(hasCaption: lastTime != nil))
+            .frame(maxWidth: .infinity, minHeight: fieldHeight)
             .contentShape(
                 RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius, style: .continuous)
             )
@@ -465,11 +492,15 @@ struct SetRowView: View, @MainActor Equatable {
                     .padding(.vertical, 4)
             }
             .animation(.easeOut(duration: 0.15), value: isFocused)
+            .animation(.easeOut(duration: 0.15), value: lastTime != nil)
             .accessibilityLabel(placeholder)
             .accessibilityValue(suggestion.map { "Suggested \($0)" }
                 ?? (text.wrappedValue.isEmpty ? placeholder : text.wrappedValue))
             .accessibilityHint(suggestion == nil ? "" : "Complete the set or select an RPE to use this value.")
-            .accessibilityIdentifier(accessibilityIdentifier)
+            .accessibilityIdentifier("\(identifierPrefix)Field-\(exerciseIndex)-\(index)")
+            .overlay(alignment: .bottom) {
+                lastTimeCaption(lastTime, identifierPrefix: identifierPrefix)
+            }
     }
 
     private func fieldPrompt(placeholder: String, suggestion: String?) -> Text {
@@ -569,29 +600,6 @@ struct SetRowView: View, @MainActor Equatable {
             isCompleted: set.isCompleted,
             suggestions: suggestions
         )
-    }
-
-    private func fillFromPrevious(_ previous: PreviousSetPerformance) {
-        defer { onPreviewChange(nil) }
-        guard !engine.hasPendingSetSave else { return }
-        var values = input.commit(current: inputValues, weightUnit: weightUnit).values
-        if let shown = WorkoutNumericInputPolicy.validatedDuration(timeEditingSeconds) {
-            values = values.settingDuration(shown)
-        }
-        let didFill = (try? engine.fillSetFromPrevious(
-            set,
-            previous: previous,
-            preparedValues: values,
-            context: modelContext
-        )) != nil
-        if isTimeEditing {
-            onEditTime(set, .change(WorkoutNumericInputPolicy.validatedDuration(set.durationSeconds) ?? 0))
-            onEditTime(set, .close)
-        }
-        input.clearRejectionsSatisfiedByFill(inputValues)
-        if didFill {
-            onExerciseInteraction()
-        }
     }
 
     private func publishPreview() {

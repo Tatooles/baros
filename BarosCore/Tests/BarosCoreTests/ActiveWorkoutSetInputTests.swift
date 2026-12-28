@@ -108,26 +108,75 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
         ), "12")
     }
 
-    func testUntouchedSetsSuggestTheSameSetFromLastTime() {
+    func testUntouchedSetsSuggestLastTimeAndExtraSetsRepeatTheLastOne() {
         XCTAssertEqual(ActiveWorkoutSetSuggestions.resolve(
             for: [.init(), .init(), .init()],
             previous: [.init(weight: 135, reps: 10), .init(weight: 10_001, reps: 8)]
         ), [
             .init(weight: 135, reps: 10),
             .init(weight: nil, reps: 8),
-            .init(),
+            .init(weight: nil, reps: 8),
         ])
     }
 
-    func testAnEarlierSetReplacesLastTimeOnlyForTheFieldsItHas() {
+    func testChangingASetCarriesOnlyThroughTheSetsThatRepeatedItLastTime() {
+        func weights(_ entered: [Double?], lastTime: [Double?]) -> [Double?] {
+            ActiveWorkoutSetSuggestions.resolve(
+                for: entered.map { .init(weight: $0) },
+                previous: lastTime.map { .init(weight: $0, reps: 5) }
+            ).map(\.weight)
+        }
+        let straight: [Double?] = [265, 265, 265], ramp: [Double?] = [135, 185, 225]
+        XCTAssertEqual(weights([265, nil, nil, nil], lastTime: straight), [265, 265, 265, 265])
+        XCTAssertEqual(weights([275, nil, nil, nil], lastTime: straight), [265, 275, 275, 275])
+        XCTAssertEqual(weights([nil, 255, nil, nil], lastTime: straight), [265, 265, 255, 255])
+        XCTAssertEqual(weights([145, nil, nil, nil], lastTime: ramp), [135, 185, 225, 225])
+        XCTAssertEqual(weights([145, nil, 235, nil], lastTime: ramp), [135, 185, 225, 235])
+        XCTAssertEqual(weights([25, nil], lastTime: [nil, nil]), [nil, 25], "Added weight carries down")
+        XCTAssertEqual(weights([nil, nil], lastTime: [25, nil]), [25, nil], "An unweighted set stays unweighted")
+    }
+
+    func testASetWithNothingRecordedLastTimeCopiesTheSetAbove() {
         XCTAssertEqual(ActiveWorkoutSetSuggestions.resolve(
-            for: [.init(weight: 90), .init(), .init()],
-            previous: [.init(weight: 185, reps: 5), .init(weight: 185, reps: 4), .init(weight: 185, reps: 3)]
+            for: [.init(weight: 145), .init(), .init()],
+            previous: [.init(weight: 135, reps: 5), .init(weight: nil, reps: nil), .init(weight: 135, reps: 3)]
         ), [
-            .init(weight: 185, reps: 5),
-            .init(weight: 90, reps: 4),
-            .init(weight: 90, reps: 3),
+            .init(weight: 135, reps: 5),
+            .init(weight: 145, reps: 5),
+            .init(weight: 145, reps: 3),
         ])
+    }
+
+    func testLastTimeShowsOnlyWhereTheFieldShowsAnotherNumber() {
+        let previous = PreviousSetPerformance(weight: 265, reps: 5)
+        let same = ActiveWorkoutSetInput.Values(weight: 265, reps: 5)
+        var input = ActiveWorkoutSetInput()
+        func lastTime(
+            _ field: ActiveWorkoutSetInput.Field, current: ActiveWorkoutSetInput.Values = .init(),
+            suggestions: ActiveWorkoutSetInput.Values, unit: MeasurementUnit = .pounds
+        ) -> String? {
+            input.lastTimeText(for: field, current: current, suggestions: suggestions,
+                               previous: previous, weightUnit: unit)
+        }
+        XCTAssertNil(lastTime(.weight, suggestions: same))
+        XCTAssertNil(lastTime(.weight, current: same, suggestions: .init()))
+        XCTAssertEqual(lastTime(.weight, suggestions: .init(weight: 275, reps: 5)), "265")
+        XCTAssertNil(lastTime(.reps, suggestions: .init(weight: 275, reps: 5)))
+        XCTAssertEqual(lastTime(.reps, current: .init(weight: 265, reps: 4), suggestions: .init()), "5")
+
+        input.update("275", for: .weight, isFocused: true)
+        XCTAssertEqual(lastTime(.weight, suggestions: same), "265", "Shows while typing")
+        input.update("120.2", for: .weight, isFocused: true)
+        XCTAssertNil(lastTime(.weight, suggestions: same, unit: .kilograms), "Compares the numbers shown")
+        input.update("", for: .weight, isFocused: true)
+        XCTAssertEqual(lastTime(.weight, suggestions: same), "265", "Stays readable after clearing the field")
+    }
+
+    func testNothingShowsForAValueLastTimeDidNotHave() {
+        XCTAssertNil(ActiveWorkoutSetInput().lastTimeText(
+            for: .weight, current: .init(weight: 25, reps: 8), suggestions: .init(),
+            previous: .init(weight: nil, reps: 8), weightUnit: .pounds
+        ))
     }
 
     func testCompletionKeepsTypedValuesOverSuggestions() {

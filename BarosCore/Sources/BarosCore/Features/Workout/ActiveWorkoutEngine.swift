@@ -759,24 +759,6 @@ public final class ActiveWorkoutEngine {
         try saveSetAction(.rpe(preparedValues, rpe), for: set, context: context, now: now, save: save)
     }
 
-    public func fillSetFromPrevious(
-        _ set: LoggedSet,
-        previous: PreviousSetPerformance,
-        preparedValues: ActiveWorkoutSetInput.Values? = nil,
-        context: ModelContext,
-        now: Date = .now
-    ) throws {
-        guard !set.isCompleted else { return }
-        let current = preparedValues ?? .init(set)
-        let values = ActiveWorkoutSetInput.Values(
-            weight: WorkoutNumericInputPolicy.validatedWeight(previous.weight) ?? current.weight,
-            reps: WorkoutNumericInputPolicy.validatedReps(previous.reps) ?? current.reps,
-            durationSeconds: WorkoutNumericInputPolicy.validatedDuration(previous.durationSeconds)
-                ?? current.durationSeconds
-        )
-        try commitActiveSetDraft(set, values: values, context: context, now: now)
-    }
-
     public func toggleSetCompletion(
         _ set: LoggedSet,
         preparedValues: ActiveWorkoutSetInput.Values? = nil,

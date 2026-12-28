@@ -6,32 +6,20 @@ public struct PreviousSetPerformance: Equatable {
     var durationSeconds: Int? = nil
     var trackingMethod: ExerciseTrackingMethod = .reps
 
-    public func displayText(weightUnit: MeasurementUnit) -> String {
-        let displayWeight = weightUnit.displayWeight(
+    public func displayText(weightUnit: MeasurementUnit) -> String? {
+        let weightText = weightUnit.displayWeight(
             fromCanonicalPounds: WorkoutNumericInputPolicy.validatedWeight(weight)
-        )
-        let weightText = displayWeight.map(WorkoutFormatters.number)
-        if trackingMethod == .duration {
-            let durationText = WorkoutNumericInputPolicy.validatedDuration(durationSeconds)
-                .map(WorkoutFormatters.setDuration)
-            switch (weightText, durationText) {
-            case let (.some(weightText), .some(durationText)): return "\(weightText) × \(durationText)"
-            case let (.none, .some(durationText)): return durationText
-            case let (.some(weightText), .none): return "\(weightText) × -"
-            case (.none, .none): return "—"
-            }
-        }
-        let repsText = WorkoutNumericInputPolicy.validatedReps(reps).map { WorkoutFormatters.number(Double($0)) }
+        ).map(WorkoutFormatters.number)
+        let measureText = trackingMethod == .duration
+            ? WorkoutNumericInputPolicy.validatedDuration(durationSeconds).map(WorkoutFormatters.setDuration)
+            : WorkoutNumericInputPolicy.validatedReps(reps).map(String.init)
 
-        switch (weightText, repsText) {
-        case let (.some(weightText), .some(repsText)):
-            return "\(weightText) × \(repsText)"
-        case let (.none, .some(repsText)):
-            return "- × \(repsText)"
-        case let (.some(weightText), .none):
-            return "\(weightText) × -"
-        case (.none, .none):
-            return "—"
+        switch (weightText, measureText) {
+        case let (.some(weightText), .some(measureText)): return "\(weightText) × \(measureText)"
+        case let (.none, .some(measureText)):
+            return trackingMethod == .duration ? measureText : "\(measureText) \(reps == 1 ? "rep" : "reps")"
+        case let (.some(weightText), .none): return "\(weightText) \(weightUnit.fieldLabel.lowercased())"
+        case (.none, .none): return nil
         }
     }
 

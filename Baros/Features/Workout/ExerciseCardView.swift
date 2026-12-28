@@ -178,16 +178,14 @@ struct ExerciseCardView: View {
                 }
 
                 if !isCollapsed {
-                    let previousSetsForRows = previousSets
                     let suggestions = ActiveWorkoutSetSuggestions.resolve(
                         for: sortedSets.map { setPreviews[$0.id] ?? .init($0) },
-                        previous: previousSetsForRows
+                        previous: previousSets
                     )
                     VStack(spacing: 14) {
                         if !dynamicTypeSize.isAccessibilitySize {
                             HStack(spacing: 10) {
                                 Color.clear.frame(width: 28)
-                                WorkoutSetColumnHeader(title: "PREVIOUS")
                                 WorkoutSetColumnHeader(title: weightUnit.fieldLabel)
                                 WorkoutSetColumnHeader(title: loggedExercise.trackingMethod.fieldLabel)
                                 Color.clear.frame(width: 44)
@@ -215,7 +213,7 @@ struct ExerciseCardView: View {
                                     isRepsFocused: focusedFieldValue == .setReps(set.id),
                                     timeEditingSeconds: timeEntry?.setID == set.id ? timeEntry?.seconds : nil,
                                     weightUnit: weightUnit,
-                                    previous: index < previousSetsForRows.count ? previousSetsForRows[index] : nil,
+                                    previous: index < previousSets.count ? previousSets[index] : nil,
                                     suggestions: suggestions[index],
                                     onPreviewChange: { values in
                                         guard setPreviews[set.id] != values else { return }

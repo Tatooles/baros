@@ -4,10 +4,10 @@ import XCTest
 
 @MainActor
 final class PreviousSetPerformanceTests: XCTestCase {
-    func testOutOfPolicyPreviousSetValuesDisplayAsRecoverableBlank() {
+    func testOutOfPolicyPreviousSetValuesAreNotDisplayed() {
         let previous = PreviousSetPerformance(weight: 10_001, reps: 1_001)
 
-        XCTAssertEqual(previous.displayText(weightUnit: .pounds), "—")
+        XCTAssertNil(previous.displayText(weightUnit: .pounds))
     }
 
     func testReturnsLastCompletedSessionSetsByIndex() throws {
