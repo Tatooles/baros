@@ -1201,6 +1201,13 @@ final class BarosUITests: XCTestCase {
         try requireOnScreenKeyboard(in: app)
         waitForStableFrame(of: target)
         assertClearOfWorkoutChrome(target, in: app)
+
+        let done = app.buttons["DismissKeyboardButton"]
+        done.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: -50, dy: 0)).tap()
+        XCTAssertTrue(waitForKeyboardFocus(on: target), "The bar doesn't pass taps to the set it covers")
+        done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -8)).tap()
+        XCTAssertTrue(waitForAbsence(done, timeout: 3), "A near miss counts as Done")
+        XCTAssertFalse(app.buttons["Mark set incomplete"].exists)
     }
 
     @MainActor
@@ -3246,6 +3253,8 @@ final class BarosUITests: XCTestCase {
         XCTAssertEqual(app.buttons["SetCompletionButton-0-1"].label, "Mark set incomplete")
 
         replaceText(in: secondReps, with: "10")
+        // The bar covers the third set once the keyboard is up.
+        waitForKeyboardControl(app.buttons["DismissKeyboardButton"], in: app)
         app.revealAboveWorkoutActions(thirdWeight)
         thirdWeight.tap()
         XCTAssertEqual(thirdReps.value as? String, "Suggested 10")

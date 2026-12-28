@@ -184,7 +184,7 @@ struct WorkoutSessionView: View {
             }
             // Replaces a `.keyboard` toolbar, whose full-width strip swallows taps
             // between its buttons. As a safe-area inset, the system's keyboard
-            // reveal clears the bar, and only the buttons themselves take touches.
+            // reveal clears the bar, and sets that show between the buttons stay tappable.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isChildPresentationActive {
                     EmptyView()
@@ -341,6 +341,10 @@ struct WorkoutSessionView: View {
         rpeEnabled && accessorySetID != nil
     }
 
+    private var showsKeyboardBand: Bool {
+        rpeEditingSetID == nil && showsRPEButton
+    }
+
     private var accessorySetID: UUID? {
         focusedSetID ?? timeEntry?.setID
     }
@@ -362,21 +366,23 @@ struct WorkoutSessionView: View {
 
                 Spacer()
 
-                Button("Done") {
+                KeyboardDoneButton(accessibilityIdentifier: "DismissKeyboardButton") {
                     resignFocus()
                 }
-                .accessibilityIdentifier("DismissKeyboardButton")
             }
         }
         .font(.system(size: 16, weight: .semibold))
         .buttonStyle(.glass)
         .padding(4)
         .background {
-            Capsule()
-                .fill(AppTheme.keyboardBandFill)
-                .shadow(color: AppTheme.keyboardBandShadow, radius: 10, y: -2)
-                .opacity(rpeEditingSetID == nil && showsRPEButton ? 1 : 0)
-                .allowsHitTesting(false)
+            if showsKeyboardBand {
+                Capsule()
+                    .fill(AppTheme.keyboardBandFill)
+                    .shadow(color: AppTheme.keyboardBandShadow, radius: 10, y: -2)
+                    // The band hides the set under it. Without a gesture, taps reach that set.
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, AppTheme.shellPadding - 4)
         // The keyboard reveal clears the text field, not its taller rounded

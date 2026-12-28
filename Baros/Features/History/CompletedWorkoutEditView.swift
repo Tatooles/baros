@@ -98,13 +98,12 @@ struct CompletedWorkoutEditView: View {
                 if timeEdit != nil || focusedField != nil {
                     HStack {
                         Spacer()
-                        Button("Done") {
+                        KeyboardDoneButton(
+                            accessibilityIdentifier: focusedField == nil ? "DoneSetTimeButton" : "DismissKeyboardButton"
+                        ) {
                             focusedField = nil
                             endTimeEdit()
                         }
-                        .font(.system(size: 16, weight: .semibold))
-                        .buttonStyle(.glass)
-                        .accessibilityIdentifier(focusedField == nil ? "DoneSetTimeButton" : "DismissKeyboardButton")
                     }
                     .padding(.horizontal, AppTheme.shellPadding)
                     .padding(.top, 20)

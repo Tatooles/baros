@@ -16,6 +16,29 @@ extension View {
     }
 }
 
+/// Floats over the set rows, so a near miss counts as Done instead of
+/// editing or checking off the set underneath.
+struct KeyboardDoneButton: View {
+    let accessibilityIdentifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button("Done", action: action)
+            .font(.system(size: 16, weight: .semibold))
+            .buttonStyle(.glass)
+            .accessibilityIdentifier(accessibilityIdentifier)
+            .background {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: action)
+                    .accessibilityHidden(true)
+                    .padding(.vertical, -12)
+                    .padding(.leading, -24)
+                    .padding(.trailing, -AppTheme.shellPadding)
+            }
+    }
+}
+
 struct WorkoutProgressiveNoteAddButton<Focus: Hashable>: View {
     let title: String
     let systemImage: String
