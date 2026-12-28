@@ -988,6 +988,94 @@ test("phone builds keep the signing secrets away from pull request code", async 
   }
 });
 
+test("a run is retried only when GitHub never gave one of its jobs a Mac", async () => {
+  const workflow = await readWorkflow("retry-no-runner.yml");
+  const { retry } = workflow.jobs;
+  assert.deepEqual(workflow.on, {
+    workflow_run: { workflows: ["App CI", "iOS UI Nightly"], types: ["completed"] },
+  });
+  assert.deepEqual(workflow.permissions, {});
+  assert.deepEqual(retry.permissions, { actions: "write", checks: "read", "pull-requests": "read" });
+  assert.match(retry.if, /conclusion == 'failure' && github\.event\.workflow_run\.run_attempt < 6 &&/);
+  assert.match(retry.if, /head_repository\.full_name == github\.repository$/);
+  assert.equal(retry.steps.length, 1, "the write token must not share a job with other code");
+  assert.doesNotMatch(retry.steps[0].run, /\$\{\{/, "branch names must pass through env");
+
+  const bin = await mkdtemp(join(tmpdir(), "retry-no-runner-"));
+  try {
+    // The fake gh runs the step's own --jq filters over canned JSON, so the filters are tested too.
+    await writeFile(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'if [[ "$1 $2" == "run rerun" ]]; then echo "$*" >> "$FAKE_RERUNS"; exit; fi',
+        'case "$*" in',
+        '  */attempts/2/jobs*) json="$FAKE_JOBS" ;;',
+        '  */annotations*) json="$FAKE_ANNOTATIONS" ;;',
+        '  */workflows/5/runs*) json="$FAKE_RUNS" ;;',
+        '  "pr list "*) json="$FAKE_PULLS" ;;',
+        "  *) exit 1 ;;",
+        "esac",
+        'filter=.; while (($#)); do [[ "$1" == --jq ]] && filter="$2"; shift; done',
+        `printf '%s' "$json" | jq -r "$filter"`,
+        "",
+      ].join("\n"),
+    );
+    await chmod(join(bin, "gh"), 0o755);
+
+    const noRunner = "The job was not acquired by Runner of type hosted even after multiple attempts";
+    const run = async ({ core = "success", message = noRunner, latest = {}, pullSha = "abc" }) => {
+      const reruns = join(bin, "reruns");
+      await writeFile(reruns, "");
+      const result = spawnSync("bash", ["-e", "-c", retry.steps[0].run], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          GH_REPO: "owner/repo",
+          RUN_ID: "7",
+          RUN_ATTEMPT: "2",
+          WORKFLOW_ID: "5",
+          HEAD_BRANCH: "feature",
+          HEAD_SHA: "abc",
+          EVENT: "pull_request",
+          FAKE_PULLS: JSON.stringify(pullSha ? [{ headRefOid: pullSha }] : []),
+          FAKE_RERUNS: reruns,
+          FAKE_JOBS: JSON.stringify({
+            jobs: [
+              { id: 1, name: "baros-core-tests", conclusion: core, labels: ["macos-26"], runner_name: "GitHub Actions 1" },
+              { id: 2, name: "ios-tests", conclusion: "cancelled", labels: ["macos-26"], runner_name: "" },
+              { id: 3, name: "ios-unit-tests", conclusion: "failure", labels: ["ubuntu-latest"], runner_name: "GitHub Actions 2" },
+            ],
+          }),
+          FAKE_ANNOTATIONS: JSON.stringify([{ message: "Queue times may be longer." }, { message }]),
+          FAKE_RUNS: JSON.stringify({
+            workflow_runs: [{ id: 7, run_attempt: 2, status: "completed", ...latest }],
+          }),
+          GITHUB_STEP_SUMMARY: join(bin, "summary"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFile(reruns, "utf8");
+    };
+
+    assert.equal(await run({}), "run rerun 7 --failed\n");
+    for (const core of ["failure", "timed_out", "cancelled"]) {
+      assert.equal(await run({ core }), "", `a Mac job that started and ended as ${core} stays failed`);
+    }
+    assert.equal(await run({ message: "The operation was canceled." }), "", "the job had a runner");
+    assert.equal(await run({ latest: { id: 8 } }), "", "a retry must not cancel a newer run");
+    assert.equal(
+      await run({ latest: { run_attempt: 3, status: "in_progress" } }),
+      "",
+      "someone already re-ran it by hand",
+    );
+    assert.equal(await run({ pullSha: null }), "", "the pull request is closed");
+  } finally {
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
 test("check-changed.sh selects the same paths as the CI workflows", async () => {
   const script = await readFile(new URL("scripts/check-changed.sh", repositoryRoot), "utf8");
   const pattern = (name) => {
