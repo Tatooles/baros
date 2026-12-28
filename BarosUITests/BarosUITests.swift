@@ -2641,7 +2641,7 @@ final class BarosUITests: XCTestCase {
     }
 
     @MainActor
-    func testDiskBackedActiveSetDraftSurvivesAppRelaunch() {
+    func testDiskBackedActiveSetDraftAndCollapsedExerciseSurviveAppRelaunch() {
         let app = makeDiskBackedResetApp()
         app.launch()
 
@@ -2666,8 +2666,24 @@ final class BarosUITests: XCTestCase {
         relaunchedApp.launch()
 
         XCTAssertTrue(relaunchedApp.textFields["WorkoutTitle"].waitToExist(timeout: 3))
-        XCTAssertEqual(relaunchedApp.textFields["SetWeightField-0-0"].value as? String, "185")
+        let relaunchedWeightField = relaunchedApp.textFields["SetWeightField-0-0"]
+        XCTAssertEqual(relaunchedWeightField.value as? String, "185")
         XCTAssertEqual(relaunchedApp.textFields["SetRepsField-0-0"].value as? String, "5")
+
+        let header = relaunchedApp.buttons["ExerciseHeader-0"]
+        header.tap()
+        XCTAssertTrue(waitForAbsence(relaunchedWeightField, timeout: 3))
+        minimizeActiveWorkout(in: relaunchedApp)
+        let accessory = relaunchedApp.buttons["ActiveWorkoutAccessory"]
+        XCTAssertTrue(accessory.waitToExist(timeout: 3))
+        accessory.tap()
+        XCTAssertTrue(header.waitToExist(timeout: 3))
+        XCTAssertFalse(relaunchedWeightField.exists, "Reopening a minimized workout keeps the exercise collapsed")
+        relaunchedApp.terminate()
+
+        relaunchedApp.launch()
+        XCTAssertTrue(header.waitToExist(timeout: 3))
+        XCTAssertFalse(relaunchedWeightField.exists, "Relaunching keeps the exercise collapsed")
     }
 
     @MainActor

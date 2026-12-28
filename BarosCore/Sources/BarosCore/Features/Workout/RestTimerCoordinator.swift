@@ -218,6 +218,8 @@ public final class RestTimerCoordinator {
             return
         }
         install(rest)
+        // Its exercise can reopen collapsed, with no row to report that the timer is out of view.
+        inlineIsVisible = false
         notifications.schedule(rest, requestAuthorization: false)
         scheduleExpiry()
     }

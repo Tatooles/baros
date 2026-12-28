@@ -13,9 +13,14 @@ public protocol LocalDataResetObserving: AnyObject {
 @MainActor
 public struct LocalDataResetService {
     private weak var observer: (any LocalDataResetObserving)?
+    private let exerciseCollapseStore: WorkoutExerciseCollapseStore
 
-    public init(observer: (any LocalDataResetObserving)? = nil) {
+    public init(
+        observer: (any LocalDataResetObserving)? = nil,
+        exerciseCollapseStore: WorkoutExerciseCollapseStore = WorkoutExerciseCollapseStore(defaults: nil)
+    ) {
         self.observer = observer
+        self.exerciseCollapseStore = exerciseCollapseStore
     }
 
     func reset(context: ModelContext) throws {
@@ -50,6 +55,7 @@ public struct LocalDataResetService {
         }
         context.rollback()
         context.undoManager?.removeAllActions()
+        exerciseCollapseStore.clear()
         succeeded = true
     }
 
