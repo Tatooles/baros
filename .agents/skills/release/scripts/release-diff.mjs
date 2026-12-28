@@ -20,9 +20,9 @@ for (const record of records) {
   const squash = subject.match(/\(#(\d+)\)$/);
   if (merge) {
     const title = body.split("\n").map((l) => l.trim()).find(Boolean) ?? merge[2];
-    prs.push({ number: merge[1], title, sha });
+    prs.push({ number: merge[1], title });
   } else if (squash) {
-    prs.push({ number: squash[1], title: subject.replace(/\s*\(#\d+\)$/, ""), sha });
+    prs.push({ number: squash[1], title: subject.replace(/\s*\(#\d+\)$/, "") });
   } else {
     direct.push({ sha, subject });
   }

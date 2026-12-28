@@ -28,9 +28,8 @@ minimized or hidden outgoing-owner workout retained for recovery/discard by #188
 for any presented controller or transition, covering nested feature/Clerk modals.
 While an offer is pending it rechecks once per second, allowing dismissal to
 settle before presenting a SwiftUI alert. It does no polling without an offer or
-while the shell is ineligible/backgrounded. An inline account-resolution gate
-introduced by #188 must additionally set `isIdle` false; modal gates are detected
-automatically. This change does not modify owner coordination or workout state.
+while the shell is ineligible/backgrounded. An inline gate must
+also set `isIdle` false; modal gates are detected automatically.
 
 ## Deterministic Debug evidence
 
@@ -51,7 +50,3 @@ marks that fixture deleted, verifying tombstones do not suppress discovery.
 - [Storefront countryCode](https://developer.apple.com/documentation/storekit/storefront/countrycode): ISO alpha-3; Foundation Locale converts to alpha-2, rejecting unknown results.
 - [AppTransaction environment](https://developer.apple.com/documentation/storekit/apptransaction/environment): signing environment.
 - [AppTransaction shared](https://developer.apple.com/documentation/storekit/apptransaction/shared): verified/unverified results, possible network requirement and thrown errors. Discovery never uses `refresh()`.
-
-Physical App Store/TestFlight distribution and real account storefront changes
-require device validation. Simulator fixtures exercise presentation and persistence,
-not Apple's live production distribution eligibility or App Store installation.

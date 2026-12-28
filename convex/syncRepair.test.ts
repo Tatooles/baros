@@ -386,7 +386,6 @@ describe("sync damage audit and repair", () => {
     expect(deviceA.status).toBe("updated");
     expect(deviceB.status).toBe("updated");
     expect((await row(t, "workoutSessions", restored.newSessionClientId!))!.title).toBe("B");
-    void [_id, _creationTime, ownerTokenIdentifier, serverUpdatedAt, syncOrder];
   });
 
   test("a restored copy drops a link to a library exercise the server no longer has", async () => {
@@ -418,7 +417,6 @@ describe("sync damage audit and repair", () => {
       record: { ...fields, notes: "edited", updatedAt: now + 1, baseUpdatedAt: copy!.updatedAt },
     });
     expect(edit.status).toBe("updated");
-    void [_id, _creationTime, ownerTokenIdentifier, serverUpdatedAt, syncOrder];
   });
 
   test("restoring the same workout twice needs force, and each restore is logged", async () => {
