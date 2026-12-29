@@ -92,14 +92,15 @@ struct CompletedWorkoutEditView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
-            .revealsEditedSetCell(editing: timeEdit.map { AnyHashable($0.id) } ?? focusedField.map(AnyHashable.init))
+            .revealsEditedSetCell(
+                editing: timeEdit.map { AnyHashable($0.id) } ?? focusedField.map(AnyHashable.init),
+                systemReveals: timeEdit == nil
+            )
             // A keyboard toolbar intercepts taps across the whole set row on iOS 26.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if timeEdit != nil || focusedField != nil {
-                    KeyboardBar {
-                        KeyboardBarButton(
-                            title: "Done",
-                            isProminent: true,
+                    KeyboardBar(isFloating: true) {
+                        CloseKeyboardButton(
                             accessibilityIdentifier: focusedField == nil ? "DoneSetTimeButton" : "DismissKeyboardButton"
                         ) {
                             focusedField = nil

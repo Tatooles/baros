@@ -17,23 +17,28 @@ extension View {
 }
 
 /// The row of buttons above the keyboard. Taps that miss a button stop here
-/// instead of reaching the set scrolled behind the row.
+/// instead of reaching the set scrolled behind the row. A floating row has no
+/// background, so sets that show beside its button stay visible and tappable.
 struct KeyboardBar<Content: View>: View {
+    var isFloating = false
     @ViewBuilder let content: Content
 
     var body: some View {
         HStack(spacing: 10) {
             content
         }
-        .frame(minHeight: 50)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .frame(height: 50)
         .padding(.horizontal, AppTheme.shellPadding)
         .padding(.top, 12)
         .padding(.bottom, 8)
         .background {
-            AppTheme.canvasBackground
-                .ignoresSafeArea(edges: .bottom)
-                .onTapGesture {}
-                .accessibilityHidden(true)
+            if !isFloating {
+                AppTheme.canvasBackground
+                    .ignoresSafeArea(edges: .bottom)
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
+            }
         }
         // The keyboard reveal clears the text field, not the taller highlight
         // around its set. This room keeps the whole set above the row.
@@ -42,27 +47,39 @@ struct KeyboardBar<Content: View>: View {
     }
 }
 
-struct KeyboardBarButton: View {
-    let title: String
-    var isProminent = false
+extension View {
+    func keyboardBarCapsule() -> some View {
+        font(.headline)
+            .foregroundStyle(AppTheme.brandAccentForeground)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+/// Sits over the set checkmarks, so a near miss counts as a tap on it.
+struct CloseKeyboardButton: View {
     let accessibilityIdentifier: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(AppTheme.brandAccentForeground)
-                .padding(.horizontal, 20)
-                .frame(minWidth: 108, maxWidth: isProminent ? .infinity : nil, minHeight: 50)
-                .glassEffect(
-                    isProminent ? .regular.tint(AppTheme.brandAccentMuted).interactive() : .regular.interactive(),
-                    in: Capsule()
-                )
-                .contentShape(Capsule())
+            Image(systemName: "keyboard.chevron.compact.down")
+                .frame(width: 66, height: 50)
+                .keyboardBarCapsule()
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Close Keyboard")
         .accessibilityIdentifier(accessibilityIdentifier)
+        .background {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(perform: action)
+                .accessibilityHidden(true)
+                .padding(.top, -12)
+                .padding(.bottom, -8)
+                .padding(.leading, -10)
+                .padding(.trailing, -AppTheme.shellPadding)
+        }
     }
 }
 

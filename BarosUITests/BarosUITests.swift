@@ -1202,15 +1202,13 @@ final class BarosUITests: XCTestCase {
         waitForStableFrame(of: target)
         assertClearOfWorkoutChrome(target, in: app)
 
-        let done = app.buttons["DismissKeyboardButton"]
-        let checkmarkX = app.buttons["SetCompletionButton-0-0"].frame.midX
-        for y in [done.frame.minY - 6, done.frame.maxY + 4] {
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: checkmarkX, dy: y)).tap()
-        }
-        XCTAssertFalse(app.buttons["Mark set incomplete"].exists, "Taps beside Done don't reach the set behind it")
-        XCTAssertTrue(waitForKeyboardFocus(on: target))
-        done.tap()
-        XCTAssertTrue(waitForAbsence(done, timeout: 3))
+        let close = app.buttons["DismissKeyboardButton"]
+        app.buttons["RPEToolbarButton"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: -6)).tap()
+        XCTAssertTrue(waitForKeyboardFocus(on: target), "The row doesn't pass taps to the set behind it")
+        close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -6)).tap()
+        XCTAssertTrue(waitForAbsence(close, timeout: 3), "A near miss closes the keyboard")
+        XCTAssertFalse(app.buttons["Mark set incomplete"].exists)
     }
 
     @MainActor

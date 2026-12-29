@@ -31,13 +31,13 @@ struct RPEChipRow: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(isSelected ? AppTheme.onBrandAccent : AppTheme.textPrimary)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     isSelected ? AnyShapeStyle(AppTheme.brandAccentFill) : AnyShapeStyle(AppTheme.recessedSurface),
                     in: Capsule()
                 )
                 .padding(.horizontal, 3)
+                .padding(.vertical, 5)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

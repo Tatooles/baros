@@ -170,7 +170,7 @@ struct WorkoutSessionView: View {
                     rpeEditingSetID = nil
                 }
             }
-            .revealsEditedSetCell(editing: accessorySetID)
+            .revealsEditedSetCell(editing: accessorySetID, systemReveals: timeEntry == nil)
             .onChange(of: timeEntry?.setID) { _, setID in
                 if setID != nil { engine.restTimer.collapseControls() }
             }
@@ -353,24 +353,26 @@ struct WorkoutSessionView: View {
     }
 
     private var keyboardAccessory: some View {
-        KeyboardBar {
+        KeyboardBar(isFloating: rpeEditingSetID == nil && !showsRPEButton) {
             if rpeEditingSetID != nil {
                 RPEChipRow(selected: editingSet?.rpe, onSelect: selectRPE)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 3)
                     .clipShape(Capsule())
                     .glassEffect(.regular, in: Capsule())
             } else {
                 if let accessorySetID, showsRPEButton {
-                    KeyboardBarButton(title: "RPE", accessibilityIdentifier: "RPEToolbarButton") {
+                    Button {
                         rpeEditingSetID = accessorySetID
+                    } label: {
+                        Text("RPE")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .keyboardBarCapsule()
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("RPEToolbarButton")
                 }
 
-                KeyboardBarButton(
-                    title: "Done",
-                    isProminent: true,
-                    accessibilityIdentifier: "DismissKeyboardButton"
-                ) {
+                CloseKeyboardButton(accessibilityIdentifier: "DismissKeyboardButton") {
                     resignFocus()
                 }
             }
