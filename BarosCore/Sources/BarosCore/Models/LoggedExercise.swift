@@ -6,7 +6,7 @@ public final class LoggedExercise: Identifiable {
     @Attribute(.unique) public var id: UUID
     public var orderIndex: Int
     public var exerciseSnapshotName: String
-    var exerciseSnapshotEquipmentRaw: String = ExerciseEquipment.other.rawValue
+    public var exerciseSnapshotEquipmentRaw: String = ExerciseEquipment.other.rawValue
     var exerciseSnapshotPrimaryMuscleGroupRaw: String = ExerciseMuscleGroup.other.rawValue
     var hasSnapshotMetadata: Bool = false
     var trackingMethodRaw: String?
