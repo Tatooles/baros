@@ -4,7 +4,6 @@ enum WorkoutLiveActivityLink {
     enum Route: Equatable {
         case workout(UUID)
         case malformedWorkoutLink
-        case unrelated
     }
 
     private static let scheme = "baros"
@@ -18,9 +17,9 @@ enum WorkoutLiveActivityLink {
         return components.url!
     }
 
-    static func route(from url: URL) -> Route {
+    static func route(from url: URL) -> Route? {
         guard url.scheme == scheme, url.host == host else {
-            return .unrelated
+            return nil
         }
 
         let pathComponents = url.pathComponents.dropFirst()

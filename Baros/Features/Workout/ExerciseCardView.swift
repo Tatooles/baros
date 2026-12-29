@@ -36,42 +36,6 @@ struct ExerciseCardView: View {
     @State private var cachedSortedSets: [LoggedSet]?
     @State private var setPreviews: [UUID: ActiveWorkoutSetInput.Values] = [:]
 
-    init(
-        loggedExercise: LoggedExercise,
-        exerciseIndex: Int,
-        engine: ActiveWorkoutEngine,
-        isCollapsed: Binding<Bool>,
-        isNoteRevealed: Binding<Bool>,
-        setInputRegistry: ActiveSetInputRegistry,
-        focusedField: FocusState<WorkoutField?>.Binding,
-        weightUnit: MeasurementUnit,
-        previousSets: [PreviousSetPerformance],
-        supersetActions: SupersetActions,
-        viewHistory: @escaping () -> Void,
-        onSwapExercise: @escaping () -> Void,
-        onEditRPE: @escaping (LoggedSet) -> Void,
-        timeEntry: SetTimeEntry?,
-        onEditTime: @escaping (LoggedSet, SetTimeEdit) -> Void,
-        onExerciseInteraction: @escaping () -> Void
-    ) {
-        self.loggedExercise = loggedExercise
-        self.exerciseIndex = exerciseIndex
-        self.engine = engine
-        self._isCollapsed = isCollapsed
-        self._isNoteRevealed = isNoteRevealed
-        self.setInputRegistry = setInputRegistry
-        self.focusedField = focusedField
-        self.weightUnit = weightUnit
-        self.previousSets = previousSets
-        self.supersetActions = supersetActions
-        self.viewHistory = viewHistory
-        self.onSwapExercise = onSwapExercise
-        self.onEditRPE = onEditRPE
-        self.timeEntry = timeEntry
-        self.onEditTime = onEditTime
-        self.onExerciseInteraction = onExerciseInteraction
-    }
-
     private static let menuButtonSize: CGFloat = 44
     private var titleMenuSpacingAllowance: CGFloat { dynamicTypeSize.isAccessibilitySize ? 0 : 5 }
     @ScaledMetric(relativeTo: .footnote) private var progressPillContentMinWidth = WorkoutExerciseHeaderContent.progressPillContentMinWidth
@@ -169,7 +133,6 @@ struct ExerciseCardView: View {
                     titleVisibility: .visible
                 ) {
                     Button("Remove Exercise", role: .destructive) {
-                        guard !engine.hasPendingSetSave else { return }
                         performStructuralAction(.removeExercise)
                     }
                     Button("Cancel", role: .cancel) {}
@@ -178,10 +141,9 @@ struct ExerciseCardView: View {
                 }
 
                 if !isCollapsed {
-                    let previousSetsForRows = previousSets
                     let suggestions = ActiveWorkoutSetSuggestions.resolve(
                         for: sortedSets.map { setPreviews[$0.id] ?? .init($0) },
-                        previous: previousSetsForRows
+                        previous: previousSets
                     )
                     VStack(spacing: 14) {
                         if !dynamicTypeSize.isAccessibilitySize {
@@ -215,7 +177,7 @@ struct ExerciseCardView: View {
                                     isRepsFocused: focusedFieldValue == .setReps(set.id),
                                     timeEditingSeconds: timeEntry?.setID == set.id ? timeEntry?.seconds : nil,
                                     weightUnit: weightUnit,
-                                    previous: index < previousSetsForRows.count ? previousSetsForRows[index] : nil,
+                                    previous: index < previousSets.count ? previousSets[index] : nil,
                                     suggestions: suggestions[index],
                                     onPreviewChange: { values in
                                         guard setPreviews[set.id] != values else { return }
@@ -337,10 +299,6 @@ struct ExerciseCardView: View {
     static func setProgress(for sets: [LoggedSet]) -> WorkoutExerciseProgress {
         let completed = sets.filter(\.isCompleted).count
         return WorkoutExerciseProgress(completed: completed, total: sets.count)
-    }
-
-    static func setProgress(for loggedExercise: LoggedExercise) -> WorkoutExerciseProgress {
-        setProgress(for: loggedExercise.sortedSets)
     }
 }
 

@@ -24,24 +24,7 @@ enum WorkoutLiveActivitySynchronizationPolicy {
     }
 }
 
-enum WorkoutLiveActivityPendingLink {
-    case workout(UUID)
-    case malformedWorkoutLink
-
-    init?(route: WorkoutLiveActivityLink.Route) {
-        switch route {
-        case let .workout(workoutID):
-            self = .workout(workoutID)
-        case .malformedWorkoutLink:
-            self = .malformedWorkoutLink
-        case .unrelated:
-            return nil
-        }
-    }
-
-}
-
-private struct WorkoutLiveActivityIntegrationModifier: ViewModifier {
+struct WorkoutLiveActivityIntegrationModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     let session: WorkoutSession?
@@ -49,7 +32,7 @@ private struct WorkoutLiveActivityIntegrationModifier: ViewModifier {
     let navigationState: AppNavigationState
     let coordinator: WorkoutLiveActivityCoordinator
     let willHandleWorkoutLiveActivityLink: () -> Void
-    @State private var pendingLink: WorkoutLiveActivityPendingLink?
+    @State private var pendingLink: WorkoutLiveActivityLink.Route?
 
     private var snapshot: WorkoutLiveActivitySnapshot? {
         session.map { WorkoutLiveActivitySnapshot(session: $0, restPeriod: restTimer.current) }
@@ -73,9 +56,7 @@ private struct WorkoutLiveActivityIntegrationModifier: ViewModifier {
                 )
             }
             .onOpenURL { url in
-                guard let pendingLink = WorkoutLiveActivityPendingLink(
-                    route: WorkoutLiveActivityLink.route(from: url)
-                ) else { return }
+                guard let pendingLink = WorkoutLiveActivityLink.route(from: url) else { return }
                 self.pendingLink = pendingLink
                 handlePendingLinkIfReady()
             }
@@ -116,25 +97,5 @@ private struct WorkoutLiveActivityIntegrationModifier: ViewModifier {
         case .malformedWorkoutLink:
             navigationState.returnHomeFromUnopenableWorkoutLiveActivityLink()
         }
-    }
-}
-
-extension View {
-    func workoutLiveActivityIntegration(
-        session: WorkoutSession?,
-        restTimer: RestTimerCoordinator,
-        navigationState: AppNavigationState,
-        coordinator: WorkoutLiveActivityCoordinator,
-        willHandleWorkoutLiveActivityLink: @escaping () -> Void
-    ) -> some View {
-        modifier(
-            WorkoutLiveActivityIntegrationModifier(
-                session: session,
-                restTimer: restTimer,
-                navigationState: navigationState,
-                coordinator: coordinator,
-                willHandleWorkoutLiveActivityLink: willHandleWorkoutLiveActivityLink
-            )
-        )
     }
 }

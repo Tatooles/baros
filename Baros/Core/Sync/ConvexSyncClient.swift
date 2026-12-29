@@ -10,7 +10,7 @@ struct ConvexSyncClient: SyncClient, @unchecked Sendable {
     }
 
     func upsertUserSettings(_ record: UserSettingsSyncPayload) async throws -> SyncMutationResult {
-        let args = ConvexSyncArgumentMapper.upsertUserSettingsArgs(record)
+        let args: [String: ConvexEncodable?] = ["record": ConvexSyncArgumentMapper.userSettingsRecord(record)]
         return try await syncMutation(
             "sync:upsertUserSettings",
             with: args
@@ -18,7 +18,7 @@ struct ConvexSyncClient: SyncClient, @unchecked Sendable {
     }
 
     func upsertExercise(_ record: ExerciseSyncPayload) async throws -> SyncMutationResult {
-        let args = ConvexSyncArgumentMapper.upsertExerciseArgs(record)
+        let args: [String: ConvexEncodable?] = ["record": ConvexSyncArgumentMapper.exerciseRecord(record)]
         return try await syncMutation(
             "sync:upsertExercise",
             with: args
@@ -28,28 +28,28 @@ struct ConvexSyncClient: SyncClient, @unchecked Sendable {
     func upsertWorkoutSession(_ record: WorkoutSessionSyncPayload) async throws -> SyncMutationResult {
         return try await syncMutation(
             "sync:upsertWorkoutSession",
-            with: ConvexSyncArgumentMapper.upsertWorkoutSessionArgs(record)
+            with: ["record": ConvexSyncArgumentMapper.workoutSessionRecord(record)]
         )
     }
 
     func upsertLoggedExercise(_ record: LoggedExerciseSyncPayload) async throws -> SyncMutationResult {
         return try await syncMutation(
             "sync:upsertLoggedExercise",
-            with: ConvexSyncArgumentMapper.upsertLoggedExerciseArgs(record)
+            with: ["record": ConvexSyncArgumentMapper.loggedExerciseRecord(record)]
         )
     }
 
     func upsertLoggedSet(_ record: LoggedSetSyncPayload) async throws -> SyncMutationResult {
         return try await syncMutation(
             "sync:upsertLoggedSet",
-            with: ConvexSyncArgumentMapper.upsertLoggedSetArgs(record)
+            with: ["record": ConvexSyncArgumentMapper.loggedSetRecord(record)]
         )
     }
 
     func upsertWorkoutTemplate(_ record: WorkoutTemplateSyncPayload) async throws -> SyncMutationResult {
         return try await syncMutation(
             "sync:upsertWorkoutTemplate",
-            with: ConvexSyncArgumentMapper.upsertWorkoutTemplateArgs(record)
+            with: ["record": ConvexSyncArgumentMapper.workoutTemplateRecord(record)]
         )
     }
 
@@ -109,30 +109,6 @@ struct ConvexSyncClient: SyncClient, @unchecked Sendable {
 }
 
 enum ConvexSyncArgumentMapper {
-    static func upsertUserSettingsArgs(_ record: UserSettingsSyncPayload) -> [String: ConvexEncodable?] {
-        ["record": userSettingsRecord(record)]
-    }
-
-    static func upsertExerciseArgs(_ record: ExerciseSyncPayload) -> [String: ConvexEncodable?] {
-        ["record": exerciseRecord(record)]
-    }
-
-    static func upsertWorkoutSessionArgs(_ record: WorkoutSessionSyncPayload) -> [String: ConvexEncodable?] {
-        ["record": workoutSessionRecord(record)]
-    }
-
-    static func upsertLoggedExerciseArgs(_ record: LoggedExerciseSyncPayload) -> [String: ConvexEncodable?] {
-        ["record": loggedExerciseRecord(record)]
-    }
-
-    static func upsertLoggedSetArgs(_ record: LoggedSetSyncPayload) -> [String: ConvexEncodable?] {
-        ["record": loggedSetRecord(record)]
-    }
-
-    static func upsertWorkoutTemplateArgs(_ record: WorkoutTemplateSyncPayload) -> [String: ConvexEncodable?] {
-        ["record": workoutTemplateRecord(record)]
-    }
-
     static func fetchChangesArgs(cursors: SyncChangeCursors, limit: Int) -> [String: ConvexEncodable?] {
         ["cursors": cursorRecord(cursors), "limit": Double(limit)]
     }

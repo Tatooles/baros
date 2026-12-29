@@ -226,7 +226,6 @@ private struct WorkoutLiveActivityLockScreenView: View {
                             } else {
                                 Color.clear
                                     .frame(height: 4)
-                                    .accessibilityHidden(true)
                             }
                         }
                         .padding(.top, 2)
@@ -272,7 +271,6 @@ private struct WorkoutLiveActivityLockScreenView: View {
             if !isLuminanceReduced {
                 ContainerRelativeShape()
                     .strokeBorder(LiveActivityPalette.hairline, lineWidth: 1)
-                    .accessibilityHidden(true)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -316,11 +314,6 @@ private struct WorkoutLiveActivityLockScreenView: View {
 
 private extension ActivityViewContext where Attributes == WorkoutLiveActivityAttributes {
     var isResting: Bool { state.restEndsAt != nil && !isStale }
-
-    var restCountdownInterval: ClosedRange<Date>? {
-        guard isResting, let end = state.restEndsAt else { return nil }
-        return min(state.restStartedAt ?? attributes.startedAt, end)...end
-    }
 
     var restInterval: ClosedRange<Date>? {
         guard isResting, let start = state.restStartedAt, let end = state.restEndsAt else { return nil }
@@ -455,7 +448,6 @@ private struct WorkoutLiveActivityRestBar: View {
         .frame(height: 4)
         .clipShape(Capsule())
         .opacity(isLuminanceReduced ? 0.90 : 1)
-        .accessibilityHidden(true)
     }
 }
 
@@ -463,7 +455,7 @@ private struct WorkoutLiveActivityTimer: View {
     let context: ActivityViewContext<WorkoutLiveActivityAttributes>
 
     var body: some View {
-        if let interval = context.restCountdownInterval {
+        if let interval = context.restInterval {
             Text(
                 timerInterval: interval,
                 countsDown: true,
@@ -522,7 +514,6 @@ private struct WorkoutLiveActivityMark: View {
             width: trimHorizontal ? size * 0.46 : size,
             height: trimHorizontal ? size * 0.78 : size
         )
-        .accessibilityHidden(true)
     }
 }
 
@@ -574,7 +565,6 @@ private struct WorkoutLiveActivityProgressDial: View {
         ZStack {
             Circle()
                 .strokeBorder(trackColor, lineWidth: lineWidth)
-                .accessibilityHidden(true)
 
             if total > 0 {
                 Circle()
@@ -585,7 +575,6 @@ private struct WorkoutLiveActivityProgressDial: View {
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
-                    .accessibilityHidden(true)
 
                 let completedText = Text("\(completed)")
                     .font(.system(size: completedFontSize, weight: .bold).monospacedDigit())
@@ -615,7 +604,7 @@ private enum WorkoutLiveActivityAccessibility {
         let setsText = context.state.totalSetCount == 0
             ? "no sets yet"
             : "\(context.state.completedSetCount) of \(context.state.totalSetCount) sets complete"
-        if let interval = context.restCountdownInterval {
+        if let interval = context.restInterval {
             return Text("\(context.state.title), elapsed time \(timerInterval: context.attributes.startedAt...Date.distantFuture, countsDown: false, showsHours: true), rest time remaining \(timerInterval: interval, countsDown: true, showsHours: false), \(setsText)")
         }
         return Text("\(context.state.title), elapsed time \(timerInterval: context.attributes.startedAt...Date.distantFuture, countsDown: false, showsHours: true), \(setsText)")

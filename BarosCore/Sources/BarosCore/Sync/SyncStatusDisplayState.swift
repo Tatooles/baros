@@ -385,13 +385,6 @@ public struct SyncFailureNoticePresentation {
         return currentFailureSignature != dismissedFailureSignature
     }
 
-    public func dismissedSignature(
-        currentFailureSignature: String?,
-        dismissedFailureSignature: String?
-    ) -> String? {
-        currentFailureSignature ?? dismissedFailureSignature
-    }
-
     /// The entries the notice reports: this account's, and those not yet tied to one.
     public func reportedEntries(
         in entries: [SyncOutboxEntry],
@@ -432,34 +425,6 @@ public struct SyncFailureNoticePresentation {
     }
 }
 
-public struct SyncDiagnosticsEntry {
-    let entityKind: String
-    let operation: String
-    let status: String
-    let ownerTokenIdentifier: String?
-    let attemptCount: Int
-    let updatedAt: Date
-    let lastErrorMessage: String?
-
-    public init(
-        entityKind: String,
-        operation: String,
-        status: String,
-        ownerTokenIdentifier: String?,
-        attemptCount: Int,
-        updatedAt: Date,
-        lastErrorMessage: String?
-    ) {
-        self.entityKind = entityKind
-        self.operation = operation
-        self.status = status
-        self.ownerTokenIdentifier = ownerTokenIdentifier
-        self.attemptCount = attemptCount
-        self.updatedAt = updatedAt
-        self.lastErrorMessage = lastErrorMessage
-    }
-}
-
 public struct SyncDiagnosticsSnapshot {
     public let summary: String
 
@@ -467,12 +432,12 @@ public struct SyncDiagnosticsSnapshot {
         ownerTokenIdentifier: String?,
         isSyncing: Bool,
         lastFailureMessage: String?,
-        entries: [SyncDiagnosticsEntry]
+        entries: [SyncOutboxEntry]
     ) -> SyncDiagnosticsSnapshot {
-        let failedCount = entries.filter { $0.status == SyncOutboxStatus.failed.rawValue }.count
-        let pendingCount = entries.filter { $0.status == SyncOutboxStatus.pending.rawValue }.count
-        let inFlightCount = entries.filter { $0.status == SyncOutboxStatus.inFlight.rawValue }.count
-        let blockedCount = entries.filter { $0.status == SyncOutboxStatus.blocked.rawValue }.count
+        let failedCount = entries.filter { $0.statusRaw == SyncOutboxStatus.failed.rawValue }.count
+        let pendingCount = entries.filter { $0.statusRaw == SyncOutboxStatus.pending.rawValue }.count
+        let inFlightCount = entries.filter { $0.statusRaw == SyncOutboxStatus.inFlight.rawValue }.count
+        let blockedCount = entries.filter { $0.statusRaw == SyncOutboxStatus.blocked.rawValue }.count
 
         var lines = [
             "owner: \(ownerTokenIdentifier ?? "nil")",
@@ -491,7 +456,7 @@ public struct SyncDiagnosticsSnapshot {
 
         lines.append("activeOutbox:")
         for entry in entries {
-            var line = "- \(entry.entityKind) \(entry.operation) \(entry.status) attempts=\(entry.attemptCount)"
+            var line = "- \(entry.entityKindRaw) \(entry.operationRaw) \(entry.statusRaw) attempts=\(entry.attemptCount)"
             line += " owner=\(entry.ownerTokenIdentifier ?? "nil")"
             line += " updatedAt=\(Int(entry.updatedAt.timeIntervalSince1970))"
             if let lastErrorMessage = entry.lastErrorMessage, !lastErrorMessage.isEmpty {

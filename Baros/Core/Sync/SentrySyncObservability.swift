@@ -138,15 +138,9 @@ final class SentryUIHangContextSink: UIHangContextSink {
         var context: [String: Any] = ["schema_version": 1]
         context["base_screen"] = snapshot.baseScreen?.rawValue
         context["scene_phase"] = snapshot.scenePhase?.rawValue
-        if let exerciseCountBucket = snapshot.exerciseCountBucket {
-            context["exercise_count_bucket"] = exerciseCountBucket.rawValue
-        }
-        if let setCountBucket = snapshot.setCountBucket {
-            context["set_count_bucket"] = setCountBucket.rawValue
-        }
-        if let focusedField = snapshot.focusedField {
-            context["focused_field"] = focusedField.rawValue
-        }
+        context["exercise_count_bucket"] = snapshot.exerciseCountBucket?.rawValue
+        context["set_count_bucket"] = snapshot.setCountBucket?.rawValue
+        context["focused_field"] = snapshot.focusedField?.rawValue
         return context
     }
 

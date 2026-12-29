@@ -2,36 +2,17 @@ import XCTest
 @testable import BarosCore
 
 final class AppReleaseCatalogTests: XCTestCase {
-    func testCatalogedVersionsUseTheirDedicatedReleaseSheets() throws {
-        let dedicatedSheets: [(version: String, sheetID: WhatsNewSheetID)] = [
-            ("1.0", .version1_0),
-            ("1.2", .version1_2),
-            ("1.3", .version1_3),
-            ("1.4", .version1_4),
-            ("1.5", .version1_5),
-            ("1.6", .version1_6),
-        ]
+    func testCatalogedVersionUsesItsDedicatedReleaseSheet() throws {
+        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.6")?.whatsNew)
 
-        for (version, sheetID) in dedicatedSheets {
-            let release = try XCTUnwrap(AppReleaseCatalog.whatsNew(for: version), version)
-
-            XCTAssertEqual(release.version, version)
-            XCTAssertEqual(release.sheetID, sheetID, version)
-            XCTAssertEqual(AppReleaseCatalog.latestWhatsNew(upTo: version), release, version)
-        }
+        XCTAssertEqual(release.version, "1.6")
+        XCTAssertEqual(release.sheetID, .version1_6)
+        XCTAssertEqual(AppReleaseCatalog.latestWhatsNew(upTo: "1.6"), release)
     }
 
-    func testVersionOneOneIsCatalogedWithoutReleaseHighlights() throws {
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.1"))
-
-        XCTAssertEqual(release.version, "1.1")
-        XCTAssertNil(release.whatsNew)
-    }
-
-    func testVersionOneOneCanOpenLatestReleaseHighlightsFromSettings() throws {
-        let release = try XCTUnwrap(AppReleaseCatalog.latestWhatsNew(upTo: "1.1"))
-
-        XCTAssertEqual(release.version, "1.0")
+    func testVersionWithoutHighlightsOpensThePreviousReleaseHighlightsFromSettings() throws {
+        XCTAssertNil(try XCTUnwrap(AppReleaseCatalog.release(for: "1.7")).whatsNew)
+        XCTAssertEqual(AppReleaseCatalog.latestWhatsNew(upTo: "1.7")?.version, "1.6")
     }
 
     func testUncatalogedFutureVersionCanOpenLatestReleaseHighlightsFromSettings() throws {
@@ -46,5 +27,15 @@ final class AppReleaseCatalogTests: XCTestCase {
 
     func testMalformedVersionCannotOpenReleaseHighlightsFromSettings() {
         XCTAssertNil(AppReleaseCatalog.latestWhatsNew(upTo: "not-a-version"))
+    }
+
+    func testNumericVersionsAndMalformedInput() {
+        XCTAssertGreaterThan(AppVersion("1.10")!, AppVersion("1.9")!)
+        XCTAssertEqual(AppVersion("1.5"), AppVersion("1.5.0"))
+        XCTAssertEqual(AppVersion("0"), AppVersion("0.0"))
+        XCTAssertLessThan(AppVersion("1.9.99")!, AppVersion("1.10")!)
+        for value in ["", ".", "1.", ".1", "1..2", "1.5b1", "-1", " 1.5", "１.５", String(repeating: "9", count: 40)] {
+            XCTAssertNil(AppVersion(value), value)
+        }
     }
 }

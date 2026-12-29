@@ -2,12 +2,10 @@ import BarosCore
 import Foundation
 import Observation
 
-enum AppTab: String, CaseIterable, Identifiable {
+enum AppTab: String {
     case history
     case home
     case settings
-
-    var id: String { rawValue }
 
     var title: String {
         switch self {
@@ -140,11 +138,7 @@ final class AppNavigationState {
                 suppressesActiveWorkoutAccessory = false
             }
             requestsNextActiveWorkoutPresentation = false
-        case (.some, nil):
-            selectedTab = .home
-            isActiveWorkoutPresented = false
-            suppressesActiveWorkoutAccessory = true
-        case (.some, .some):
+        case (.some, _):
             selectedTab = .home
             isActiveWorkoutPresented = false
             suppressesActiveWorkoutAccessory = true

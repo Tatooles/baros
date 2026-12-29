@@ -1,32 +1,7 @@
+import BarosCore
 import Foundation
 import Observation
 import StoreKit
-
-struct UpdateVersion: Comparable, Equatable {
-    private let components: [Int]
-
-    init?(_ value: String) {
-        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard !parts.isEmpty, parts.count <= 8 else { return nil }
-        var numbers: [Int] = []
-        for part in parts {
-            guard !part.isEmpty, part.utf8.allSatisfy({ (48...57).contains($0) }),
-                  let number = Int(part) else { return nil }
-            numbers.append(number)
-        }
-        while numbers.last == 0 { numbers.removeLast() }
-        components = numbers
-    }
-
-    static func < (lhs: Self, rhs: Self) -> Bool {
-        for index in 0..<max(lhs.components.count, rhs.components.count) {
-            let left = index < lhs.components.count ? lhs.components[index] : 0
-            let right = index < rhs.components.count ? rhs.components[index] : 0
-            if left != right { return left < right }
-        }
-        return false
-    }
-}
 
 struct AppUpdateOffer: Codable, Equatable {
     let version: String
@@ -102,7 +77,7 @@ final class AppUpdateService {
 
     private func isDismissed(_ version: String) -> Bool {
         (defaults.stringArray(forKey: Self.dismissedKey) ?? []).contains {
-            UpdateVersion($0) == UpdateVersion(version)
+            AppVersion($0) == AppVersion(version)
         }
     }
 
@@ -121,8 +96,8 @@ final class AppUpdateService {
               response.resultCount == 1, response.results.count == 1,
               let item = response.results.first, item.trackId == 6782692304,
               item.bundleId == "com.kevintatooles.LiftingLog",
-              let latest = UpdateVersion(item.version), let installed = UpdateVersion(installed),
-              let minimum = UpdateVersion(item.minimumOsVersion), let os = UpdateVersion(os),
+              let latest = AppVersion(item.version), let installed = AppVersion(installed),
+              let minimum = AppVersion(item.minimumOsVersion), let os = AppVersion(os),
               latest > installed, minimum <= os else { return nil }
         return item.version
     }

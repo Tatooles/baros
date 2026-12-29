@@ -63,10 +63,7 @@ struct SettingsTabView: View {
     }
 
     private func seedSettingsIfNeeded() {
-        if UserSettings.visibleSettingsRecords(
-            from: settingsRecords,
-            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-        ).isEmpty {
+        if settings == nil {
             try? SeedDataService.seedIfNeeded(
                 context: modelContext,
                 ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier

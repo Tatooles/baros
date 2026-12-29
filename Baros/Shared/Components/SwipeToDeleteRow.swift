@@ -40,7 +40,7 @@ struct SwipeToDeleteRow<Content: View>: View {
             }
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { rowWidth = $0 }
             .contentShape(Rectangle())
-            .onTapGesture { if isOpen { close() } }
+            .onTapGesture { if isOpen { setOpen(false) } }
             .simultaneousGesture(dragGesture)
             .sensoryFeedback(trigger: isArmedForFullSwipe) { _, armed in
                 armed ? .impact(weight: .medium) : nil
@@ -91,8 +91,6 @@ struct SwipeToDeleteRow<Content: View>: View {
             isOpen = open
         }
     }
-
-    private func close() { setOpen(false) }
 
     private func performDelete() {
         withAnimation(slideAnimation) {

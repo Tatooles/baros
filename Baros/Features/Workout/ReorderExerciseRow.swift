@@ -103,7 +103,6 @@ struct SupersetContainerSurface: View {
     }
 }
 
-/// The label at the top of a superset container.
 struct SupersetContainerHeader: View {
     let count: Int
 
@@ -129,7 +128,6 @@ struct SupersetContainerHeader: View {
     }
 }
 
-/// The hairline between two members of a superset container.
 struct SupersetMemberDivider: View {
     @Environment(\.displayScale) private var displayScale
 
@@ -142,11 +140,10 @@ struct SupersetMemberDivider: View {
     }
 }
 
-/// A short message about the last edit, such as what a removal took with it.
+/// A short message about the last edit.
 struct ReorderNotice: Identifiable, Equatable {
     let id = UUID()
     let title: String
-    var detail: String?
     /// Said after the title to VoiceOver, such as what saving will now delete.
     var spoken: String?
 }
@@ -159,30 +156,23 @@ struct ReorderNoticeToast: View {
     var body: some View {
         ZStack {
             if let current = notice {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(current.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppTheme.textPrimary)
-                    if let detail = current.detail {
-                        Text(detail)
-                            .font(.footnote)
-                            .foregroundStyle(ReorderExerciseRow.detailColor)
+                Text(current.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("ReorderNotice")
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: current.id) {
+                        AccessibilityNotification.Announcement(
+                            [current.title, current.spoken].compactMap { $0 }.joined(separator: ". ")
+                        ).post()
+                        try? await Task.sleep(for: .seconds(4))
+                        if notice?.id == current.id { notice = nil }
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("ReorderNotice")
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .task(id: current.id) {
-                    AccessibilityNotification.Announcement(
-                        [current.title, current.detail, current.spoken].compactMap { $0 }.joined(separator: ". ")
-                    ).post()
-                    try? await Task.sleep(for: .seconds(4))
-                    if notice?.id == current.id { notice = nil }
-                }
             }
         }
         .animation(.snappy(duration: 0.3), value: notice?.id)

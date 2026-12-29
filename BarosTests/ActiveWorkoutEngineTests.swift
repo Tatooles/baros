@@ -13,7 +13,7 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         deletedCompletedSet.markDeleted(now: Date(timeIntervalSince1970: 600))
         loggedExercise.sets = [completedSet, deletedCompletedSet, openSet]
 
-        let progress = ExerciseCardView.setProgress(for: loggedExercise)
+        let progress = ExerciseCardView.setProgress(for: loggedExercise.sortedSets)
 
         XCTAssertEqual(progress.completed, 1)
         XCTAssertEqual(progress.total, 2)

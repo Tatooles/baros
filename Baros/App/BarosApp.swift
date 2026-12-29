@@ -204,12 +204,6 @@ struct BarosApp: App {
             .environment(appleHealthController)
             .environment(\.accountSignOutAction, accountSignOutAction)
             .environment(
-                \.syncRecoveryAction,
-                SyncRecoveryAction { trigger in
-                    currentOwnerCoordinator.requestSyncRecovery(for: trigger)
-                }
-            )
-            .environment(
                 \.accountDeletionFactory,
                 AccountDeletionFactory.live(
                     syncClient: ConvexSyncClient(client: convexClient),

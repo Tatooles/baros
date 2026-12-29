@@ -115,14 +115,12 @@ struct SettingsAccountRow: View {
             Text(displayState.title)
                 .font(.headline)
                 .foregroundStyle(AppTheme.textPrimary)
-                .accessibilityIdentifier("SettingsAccountTitle")
 
             Text(displayState.subtitle)
                 .font(.footnote)
                 .foregroundStyle(AppTheme.textSecondary)
                 .lineLimit(displayState.isSignedIn ? 1 : nil)
                 .truncationMode(.middle)
-                .accessibilityIdentifier("SettingsAccountSubtitle")
         }
     }
 

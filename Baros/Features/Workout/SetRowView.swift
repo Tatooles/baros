@@ -58,7 +58,6 @@ struct SetRowView: View, @MainActor Equatable {
             deleteAccessibilityIdentifier: "DeleteSetButton-\(exerciseIndex)-\(index)"
         ) {
             setInputRegistry.commit(focusedField.wrappedValue)
-            guard !engine.hasPendingSetSave else { return }
             removeSet()
         } content: {
             rowContent
@@ -317,7 +316,6 @@ struct SetRowView: View, @MainActor Equatable {
         trackingMethod == .duration ? "SetTime" : "SetReps"
     }
 
-    @ViewBuilder
     private var measureField: some View {
         Group {
             if trackingMethod == .duration {
@@ -361,16 +359,7 @@ struct SetRowView: View, @MainActor Equatable {
                 .contentShape(
                     RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius, style: .continuous)
                 )
-                .background {
-                    let well = RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    well
-                        .fill(isTimeEditing ? AppTheme.brandAccentMuted
-                            : (set.isCompleted ? Color.clear : AppTheme.setFieldWell))
-                        .overlay {
-                            well.strokeBorder(isTimeEditing ? AppTheme.brandFocus : .clear, lineWidth: 1.5)
-                        }
-                        .padding(.vertical, 4)
-                }
+                .background { fieldWell(isActive: isTimeEditing) }
                 .animation(.easeOut(duration: 0.15), value: isTimeEditing)
         }
         .buttonStyle(.plain)
@@ -454,16 +443,7 @@ struct SetRowView: View, @MainActor Equatable {
                 guard !isFocused else { return }
                 focusedField.wrappedValue = focusTarget
             }
-            .background {
-                let well = RoundedRectangle(cornerRadius: 10, style: .continuous)
-                well
-                    .fill(isFocused ? AppTheme.brandAccentMuted
-                        : (set.isCompleted ? Color.clear : AppTheme.setFieldWell))
-                    .overlay {
-                        well.strokeBorder(isFocused ? AppTheme.brandFocus : .clear, lineWidth: 1.5)
-                    }
-                    .padding(.vertical, 4)
-            }
+            .background { fieldWell(isActive: isFocused) }
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .reportsEditedSetCell(isFocused)
             .accessibilityLabel(placeholder)
@@ -471,6 +451,17 @@ struct SetRowView: View, @MainActor Equatable {
                 ?? (text.wrappedValue.isEmpty ? placeholder : text.wrappedValue))
             .accessibilityHint(suggestion == nil ? "" : "Complete the set or select an RPE to use this value.")
             .accessibilityIdentifier(accessibilityIdentifier)
+    }
+
+    private func fieldWell(isActive: Bool) -> some View {
+        let well = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return well
+            .fill(isActive ? AppTheme.brandAccentMuted
+                : (set.isCompleted ? Color.clear : AppTheme.setFieldWell))
+            .overlay {
+                well.strokeBorder(isActive ? AppTheme.brandFocus : .clear, lineWidth: 1.5)
+            }
+            .padding(.vertical, 4)
     }
 
     private func fieldPrompt(placeholder: String, suggestion: String?) -> Text {

@@ -102,7 +102,6 @@ struct WorkoutHistoryRow: View {
         WorkoutMetrics(session: session)
     }
 
-    @ViewBuilder
     var body: some View {
         switch presentation {
         case .card:
