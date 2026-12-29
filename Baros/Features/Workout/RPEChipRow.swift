@@ -6,6 +6,7 @@ struct RPEChipRow: View {
     static let values: [Double] = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]
     let selected: Double?
     let onSelect: (Double?) -> Void
+    @State private var acceptsTaps = false
 
     static func selection(afterTapping value: Double, current: Double?) -> Double? {
         current == value ? nil : value
@@ -17,6 +18,13 @@ struct RPEChipRow: View {
                 chip(value: value)
                     .accessibilityIdentifier("RPEChip-\(WorkoutFormatters.number(value))")
             }
+        }
+        // The numbers open where the RPE button was, and picking one completes
+        // the set, so ignore the second tap of a double tap.
+        .allowsHitTesting(acceptsTaps)
+        .task {
+            try? await Task.sleep(for: .milliseconds(300))
+            acceptsTaps = true
         }
     }
 

@@ -16,11 +16,11 @@ extension View {
     }
 }
 
-/// The row of buttons above the keyboard. Taps that miss a button stop here
-/// instead of reaching the set scrolled behind the row. A floating row has no
-/// background, so sets that show beside its button stay visible and tappable.
+/// The row above the keyboard. A solid row stops taps from reaching the set
+/// scrolled behind it. Without the background, sets that show beside the
+/// buttons stay visible and tappable.
 struct KeyboardBar<Content: View>: View {
-    var isFloating = false
+    var isSolid = false
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -33,7 +33,7 @@ struct KeyboardBar<Content: View>: View {
         .padding(.top, 12)
         .padding(.bottom, 8)
         .background {
-            if !isFloating {
+            if isSolid {
                 AppTheme.canvasBackground
                     .ignoresSafeArea(edges: .bottom)
                     .onTapGesture {}
@@ -54,9 +54,38 @@ extension View {
             .glassEffect(.regular.interactive(), in: Capsule())
             .contentShape(Capsule())
     }
+
+    /// Floating buttons sit over the sets, so a near miss counts as a tap on
+    /// the button. Neighbors split the gap between them.
+    func nearMissTarget(leading: CGFloat, trailing: CGFloat, action: @escaping () -> Void) -> some View {
+        background {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(perform: action)
+                .accessibilityHidden(true)
+                .padding(.top, -12)
+                .padding(.bottom, -8)
+                .padding(.leading, -leading)
+                .padding(.trailing, -trailing)
+        }
+    }
 }
 
-/// Sits over the set checkmarks, so a near miss counts as a tap on it.
+struct RPEToolbarButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("RPE")
+                .frame(width: 104, height: 50)
+                .keyboardBarCapsule()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("RPEToolbarButton")
+        .nearMissTarget(leading: 10, trailing: 5, action: action)
+    }
+}
+
 struct CloseKeyboardButton: View {
     let accessibilityIdentifier: String
     let action: () -> Void
@@ -70,16 +99,7 @@ struct CloseKeyboardButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Close Keyboard")
         .accessibilityIdentifier(accessibilityIdentifier)
-        .background {
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture(perform: action)
-                .accessibilityHidden(true)
-                .padding(.top, -12)
-                .padding(.bottom, -8)
-                .padding(.leading, -10)
-                .padding(.trailing, -AppTheme.shellPadding)
-        }
+        .nearMissTarget(leading: 5, trailing: AppTheme.shellPadding, action: action)
     }
 }
 

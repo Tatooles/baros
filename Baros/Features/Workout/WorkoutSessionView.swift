@@ -353,7 +353,7 @@ struct WorkoutSessionView: View {
     }
 
     private var keyboardAccessory: some View {
-        KeyboardBar(isFloating: rpeEditingSetID == nil && !showsRPEButton) {
+        KeyboardBar(isSolid: rpeEditingSetID != nil) {
             if rpeEditingSetID != nil {
                 RPEChipRow(selected: editingSet?.rpe, onSelect: selectRPE)
                     .padding(.horizontal, 3)
@@ -361,15 +361,9 @@ struct WorkoutSessionView: View {
                     .glassEffect(.regular, in: Capsule())
             } else {
                 if let accessorySetID, showsRPEButton {
-                    Button {
+                    RPEToolbarButton {
                         rpeEditingSetID = accessorySetID
-                    } label: {
-                        Text("RPE")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .keyboardBarCapsule()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("RPEToolbarButton")
                 }
 
                 CloseKeyboardButton(accessibilityIdentifier: "DismissKeyboardButton") {

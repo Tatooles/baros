@@ -99,7 +99,7 @@ struct CompletedWorkoutEditView: View {
             // A keyboard toolbar intercepts taps across the whole set row on iOS 26.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if timeEdit != nil || focusedField != nil {
-                    KeyboardBar(isFloating: true) {
+                    KeyboardBar {
                         CloseKeyboardButton(
                             accessibilityIdentifier: focusedField == nil ? "DoneSetTimeButton" : "DismissKeyboardButton"
                         ) {
