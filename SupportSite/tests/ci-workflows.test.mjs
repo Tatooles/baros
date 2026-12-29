@@ -493,7 +493,7 @@ test("the lightweight classifier always runs the workflow contract tests", async
   assertPinnedAction(pnpmUses, "pnpm/action-setup");
   assert.deepEqual(pnpmRest, {
     name: "Set up pnpm",
-    with: { version: "10.26.1" },
+    with: { version: "10.34.10" },
   });
   const { uses: nodeUses, ...nodeRest } = classifierSteps[nodeIndex];
   assertPinnedAction(nodeUses, "actions/setup-node");
