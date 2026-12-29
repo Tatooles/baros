@@ -598,7 +598,7 @@ final class HistoryPersistenceTests: XCTestCase {
 
         try await assertRefreshes("sync adds a set", completedSets: 2) { try await fixture.pull(loggedSet: UUID(), isCompleted: true) }
         try await assertRefreshes("sync unchecks a set", completedSets: 1) {
-            try await fixture.pull(loggedSet: fixture.set.id, isCompleted: false)
+            try await fixture.pull(loggedSet: fixture.set.id, isCompleted: false, serverUpdatedAt: 60)
         }
         try await assertRefreshes("edit a set", completedSets: 2) { try edit { $0.exercises[0].sets[0].isCompleted = true } }
         try await assertRefreshes("delete a set", completedSets: 1) { try edit { $0.exercises[0].sets[1].isRemoved = true } }
