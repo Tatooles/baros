@@ -125,6 +125,15 @@ test("a workout edited or deleted in dev comes back, sets included", () => {
   assert.deepEqual(planCopy(production(), result, 300).entries, []);
 });
 
+test("a field production never stored goes back to its default", () => {
+  const dev = copied();
+  Object.assign(live(dev.exercises)[0], { trackingMethodRaw: "duration", updatedAt: 150 });
+  Object.assign(live(dev.loggedSets)[0], { durationSeconds: 60, updatedAt: 150 });
+  const result = applyPlan(dev, planCopy(production(), dev, 200));
+  assert.equal(live(result.exercises)[0].trackingMethodRaw, "reps");
+  assert.equal(live(result.loggedSets)[0].durationSeconds, null);
+});
+
 test("what production deleted since the last copy is deleted in dev", () => {
   const source = production();
   for (const row of source.workoutSessions) if (row.clientId === "monday") row.deletedAt = 150;

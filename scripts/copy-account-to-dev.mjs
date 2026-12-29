@@ -37,6 +37,19 @@ const serverFields = [
   "layoutSyncOrder",
   "publishedVersions",
 ];
+// What the app and server take a missing field to mean. An upload that omits one keeps dev's value,
+// so the copy always sends them.
+const defaults = {
+  exercises: { primaryMuscleGroupRaw: "other", trackingMethodRaw: "reps" },
+  loggedExercises: {
+    exerciseSnapshotEquipmentRaw: "other",
+    exerciseSnapshotPrimaryMuscleGroupRaw: "other",
+    hasSnapshotMetadata: false,
+    supersetGroupID: null,
+    trackingMethodRaw: "reps",
+  },
+  loggedSets: { durationSeconds: null },
+};
 const versionFields = ["createdAt", "updatedAt", "deletedAt", "baseUpdatedAt"];
 
 // A deleted record can never come back under the same id, so a record deleted in dev is copied
@@ -58,8 +71,16 @@ function withoutFields(row, names) {
   return Object.fromEntries(Object.entries(row).filter(([name]) => !names.includes(name)));
 }
 
-// The uploads that make `target` match `source`. Both hold every row of one account, by table.
-export function planCopy(source, target, nowSeconds) {
+function withDefaults(account) {
+  return Object.fromEntries(
+    tables.map((table) => [table, account[table].map((row) => ({ ...defaults[table], ...row }))]),
+  );
+}
+
+// The uploads that make the target match the source. Both hold every row of one account, by table.
+export function planCopy(sourceRows, targetRows, nowSeconds) {
+  const source = withDefaults(sourceRows);
+  const target = withDefaults(targetRows);
   const targetById = Object.fromEntries(
     tables.map((table) => [table, new Map(target[table].map((row) => [row.clientId, row]))]),
   );
