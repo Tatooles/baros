@@ -43,6 +43,7 @@ struct ExerciseQuickHistorySheet: View {
                         name: loggedExercise.exerciseSnapshotName,
                         metadata: loggedExercise.metadataDisplayText,
                         performanceSummary: summary?.exerciseHistoryHeadingLabel,
+                        equipmentRaw: loggedExercise.snapshotEquipment?.rawValue,
                         isCompact: true
                     )
                     .accessibilityIdentifier("QuickExerciseHistoryHeading")

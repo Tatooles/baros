@@ -9,7 +9,7 @@ struct ExerciseHistoryRow: View {
     var body: some View {
         HistoryOverviewRow(showsDivider: showsDivider) {
             if !dynamicTypeSize.isAccessibilitySize {
-                HistoryOverviewIconTile(systemName: "dumbbell.fill")
+                ExerciseEquipmentIconTile(equipmentRaw: summary.equipmentRaw)
             }
         } content: {
             VStack(alignment: .leading, spacing: 4) {

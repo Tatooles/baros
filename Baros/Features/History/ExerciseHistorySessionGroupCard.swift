@@ -4,6 +4,7 @@ struct ExerciseHistoryHeading: View {
     let name: String
     let metadata: String?
     let performanceSummary: String?
+    var equipmentRaw: String?
     var isCompact = true
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -11,7 +12,7 @@ struct ExerciseHistoryHeading: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             if isCompact && !dynamicTypeSize.isAccessibilitySize {
-                HistoryOverviewIconTile(systemName: "dumbbell.fill")
+                ExerciseEquipmentIconTile(equipmentRaw: equipmentRaw)
             }
 
             VStack(alignment: .leading, spacing: 8) {
