@@ -48,9 +48,9 @@ const requiredGateCondition = [
   "${{ always() && (needs.app-changes.result != 'success'",
   "|| needs.app-changes.outputs.changed == 'true') }}",
 ].join(" ");
-const requiredGateRunner = [
+const requiredGateRunner = (mac) => [
   "${{ needs.app-changes.outputs.changed == 'true'",
-  "&& 'macos-26' || 'ubuntu-latest' }}",
+  `&& '${mac}' || 'ubuntu-latest' }}`,
 ].join(" ");
 
 async function readWorkflow(name) {
@@ -79,10 +79,10 @@ function classifierPaths(script) {
     .filter(Boolean);
 }
 
-function requireFailClosedGate(job) {
+function requireFailClosedGate(job, mac) {
   assert.equal(job.needs, "app-changes");
   assert.equal(job.if, requiredGateCondition);
-  assert.equal(job["runs-on"], requiredGateRunner);
+  assert.equal(job["runs-on"], requiredGateRunner(mac));
 
   const guard = job.steps.find(
     (step) => step.name === "Require successful app change classification",
@@ -97,8 +97,8 @@ function requireFailClosedGate(job) {
 test("required iOS gates fail closed when app-change classification fails or is cancelled", async () => {
   const workflow = await readWorkflow("app-ci.yml");
 
-  requireFailClosedGate(workflow.jobs["baros-core-tests"]);
-  requireFailClosedGate(workflow.jobs["ios-tests"]);
+  requireFailClosedGate(workflow.jobs["baros-core-tests"], "macos-26-intel");
+  requireFailClosedGate(workflow.jobs["ios-tests"], "macos-26");
 });
 
 test("ios-unit-tests and ios-ui-smoke pass only when their part of ios-tests passed", async () => {
