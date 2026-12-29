@@ -48,7 +48,10 @@ struct HistoryView: View {
                 WorkoutHistoryDestinationView(sessionID: sessionID, linksExercises: true)
             case .exercise(let exerciseRoute):
                 if let summary = exerciseHistorySnapshot.resolvedHistory.summary(for: exerciseRoute) {
-                    ExerciseHistoryDetailView(summary: summary)
+                    ExerciseHistoryDetailView(
+                        summary: summary,
+                        performances: exerciseHistorySnapshot.performancesCache.performances(for: summary, in: modelContext)
+                    )
                 } else {
                     EmptyStateView(
                         title: "No Exercise History",
@@ -357,62 +360,6 @@ final class ExerciseHistoryViewState {
     }
 }
 
-struct ExerciseHistorySaveChanges {
-    private let changes: PreviousSetsCacheSaveChanges
-
-    init(_ changes: PreviousSetsCacheSaveChanges) {
-        self.changes = changes
-    }
-
-    @MainActor
-    func affectsCompletedHistory(in context: ModelContext) -> Bool {
-        if changes.invalidatedAllIdentifiers {
-            return true
-        }
-        if changes.deletedIDs.contains(where: Self.isHistoryInput) {
-            return true
-        }
-        return changes.updatedIDs.contains { identifier in
-            Self.isHistoryInput(identifier)
-                && !Self.belongsToNonCompletedWorkout(identifier, in: context)
-        }
-    }
-
-    private static func isHistoryInput(_ identifier: PersistentIdentifier) -> Bool {
-        switch identifier.entityName {
-        case String(describing: WorkoutSession.self),
-             String(describing: LoggedExercise.self),
-             String(describing: LoggedSet.self),
-             String(describing: Exercise.self):
-            true
-        default:
-            false
-        }
-    }
-
-    @MainActor
-    private static func belongsToNonCompletedWorkout(
-        _ identifier: PersistentIdentifier,
-        in context: ModelContext
-    ) -> Bool {
-        let session: WorkoutSession?
-        switch identifier.entityName {
-        case String(describing: WorkoutSession.self):
-            session = context.registeredModel(for: identifier)
-        case String(describing: LoggedExercise.self):
-            let loggedExercise: LoggedExercise? = context.registeredModel(for: identifier)
-            session = loggedExercise?.session
-        case String(describing: LoggedSet.self):
-            let set: LoggedSet? = context.registeredModel(for: identifier)
-            session = set?.loggedExercise?.session
-        default:
-            session = nil
-        }
-        guard let session else { return false }
-        return session.status != .completed
-    }
-}
-
 private struct ExerciseHistoryInvalidationKey: Equatable {
     private struct SessionContribution: Equatable {
         let id: UUID
@@ -471,6 +418,8 @@ final class ExerciseHistoryViewSnapshot {
     ) -> ResolvedExerciseHistory
 
     private let resolveHistory: () -> ResolvedExerciseHistory
+    /// Each snapshot has its own, so a change to completed history reloads an open exercise's rows.
+    let performancesCache: ExerciseHistoryPerformancesCache
 
     private(set) lazy var resolvedHistory = resolveHistory()
 
@@ -480,6 +429,10 @@ final class ExerciseHistoryViewSnapshot {
         ownerTokenIdentifier: String?,
         resolveHistory: @escaping ResolveHistory = ExerciseHistorySummary.makeResolvedHistory
     ) {
+        performancesCache = ExerciseHistoryPerformancesCache(
+            sessions: sessions,
+            ownerTokenIdentifier: ownerTokenIdentifier
+        )
         self.resolveHistory = {
             #if DEBUG
             let startedAt = ProcessInfo.processInfo.systemUptime

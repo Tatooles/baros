@@ -4,13 +4,13 @@ import SwiftUI
 
 struct ExerciseHistoryDetailView: View {
     let summary: ExerciseHistorySummary
+    let performances: ExerciseHistoryPerformances
     @State private var workoutSelection: WorkoutHistorySelection?
     @State private var highlightedWorkoutID: UUID?
     @AccessibilityFocusState private var focusedWorkoutID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \UserSettings.createdAt) private var settingsRecords: [UserSettings]
 
     private var weightUnit: MeasurementUnit {
@@ -20,17 +20,9 @@ struct ExerciseHistoryDetailView: View {
         ).first?.weightUnit ?? .pounds
     }
 
-    private var sessionGroups: [ExerciseHistorySessionGroup] {
-        ExerciseHistorySessionGroup.makeGroups(
-            from: sessions,
-            matching: summary,
-            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-        )
-    }
-
     var body: some View {
-        let groups = sessionGroups
-        let records = ExerciseHistoryRecords.make(from: groups, equipmentRaw: summary.equipmentRaw)
+        let groups = performances.groups
+        let records = performances.records
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
