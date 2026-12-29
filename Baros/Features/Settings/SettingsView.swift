@@ -11,7 +11,6 @@ struct SettingsView: View {
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @Environment(SyncScheduler.self) private var syncScheduler
     @Environment(AppleHealthController.self) private var appleHealthController
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
 
     let settings: UserSettings
     @State private var alert: SettingsAlert?
@@ -19,6 +18,7 @@ struct SettingsView: View {
     @State private var copyFeedbackState = CopyAppInfoFeedbackState.idle
     @State private var sheetPresentation: SettingsSheetPresentation?
     @State private var accountSheet: SettingsAccountSheet?
+    @State private var exportTask: Task<Void, Never>?
 
     var body: some View {
         Form {
@@ -111,6 +111,7 @@ struct SettingsView: View {
             }
 
             PrivacyDataSection(
+                isExporting: exportTask != nil,
                 exportWorkoutHistory: exportWorkoutHistory,
                 links: .release
             )
@@ -141,7 +142,11 @@ struct SettingsView: View {
                 }
             }
         }
+        .onChange(of: currentOwnerCoordinator.localDataOwnerTokenIdentifier) {
+            cancelExport()
+        }
         .onDisappear {
+            cancelExport()
             UIHangContextObservability.shared.settingsWhatsNewChanged(isPresented: false)
             copyFeedbackResetTask?.cancel()
             copyFeedbackResetTask = nil
@@ -191,27 +196,33 @@ struct SettingsView: View {
     }
 
     private func exportWorkoutHistory() {
-        let completedSessions = WorkoutSession.visibleCompletedSessions(
-            from: sessions,
-            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-        )
-
-        guard !completedSessions.isEmpty else {
-            alert = .noWorkoutHistory
-            return
+        let unit = settings.weightUnit
+        exportTask = Task {
+            do {
+                let url = try await WorkoutHistoryExporter.shared.export(
+                    from: modelContext,
+                    unit: unit,
+                    currentOwner: { currentOwnerCoordinator.localDataOwnerTokenIdentifier }
+                )
+                if let url {
+                    sheetPresentation = .export(ExportFile(url: url))
+                } else {
+                    alert = .noWorkoutHistory
+                }
+            } catch {
+                // Whoever cancelled has already cleared `exportTask`, and may have started another.
+                guard !Task.isCancelled else { return }
+                if !(error is CancellationError) {
+                    alert = .exportFailure(error.localizedDescription)
+                }
+            }
+            exportTask = nil
         }
+    }
 
-        do {
-            let csv = WorkoutDataExportService().csv(
-                for: completedSessions,
-                unit: settings.weightUnit,
-                ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-            )
-            let url = try WorkoutExportFileWriter().write(csv: csv)
-            sheetPresentation = .export(ExportFile(url: url))
-        } catch {
-            alert = .exportFailure(error.localizedDescription)
-        }
+    private func cancelExport() {
+        exportTask?.cancel()
+        exportTask = nil
     }
 
     private func copyAppInfo() {

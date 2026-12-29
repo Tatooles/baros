@@ -65,6 +65,7 @@ struct PrivacyDataSection: View {
     @Environment(\.openURL) private var openURL
     @Environment(Clerk.self) private var clerk
 
+    let isExporting: Bool
     let exportWorkoutHistory: () -> Void
     let links: PrivacySupportConfiguration
 
@@ -79,8 +80,17 @@ struct PrivacyDataSection: View {
     var body: some View {
         Section("Privacy & Data") {
             Button(action: exportWorkoutHistory) {
-                Label("Export Workout History", systemImage: "square.and.arrow.up")
+                Label {
+                    Text(isExporting ? "Exporting Workout History…" : "Export Workout History")
+                } icon: {
+                    if isExporting {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                }
             }
+            .disabled(isExporting)
             .accessibilityIdentifier("ExportWorkoutHistoryButton")
 
             linkRow(title: "Privacy Policy", systemImage: "hand.raised", url: links.privacyPolicyURL)
