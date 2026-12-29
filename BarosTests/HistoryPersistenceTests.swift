@@ -541,8 +541,8 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertGreaterThan(forwarder.deliveredCount, 0)
     }
 
-    /// History, the exercise picker and quick history all show `ExerciseHistoryViewState`. Reading the
-    /// store observes no set or logged exercise, so each saved change must reach them another way.
+    /// History and the exercise picker both show `ExerciseHistoryViewState`. Reading the store
+    /// observes no set or logged exercise, so each saved change must reach them another way.
     func testExerciseHistoryRefreshesAfterEachChangeSavedToDisk() async throws {
         let storeDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("BarosHistoryRefreshTests-\(UUID().uuidString)", isDirectory: true)
