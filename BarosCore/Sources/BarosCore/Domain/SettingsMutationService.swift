@@ -13,7 +13,6 @@ public struct SettingsMutationService {
     public func updateWeightUnit(
         _ newUnit: MeasurementUnit,
         settings: UserSettings,
-        ownerTokenIdentifier: String? = nil,
         context: ModelContext,
         now: Date = .now
     ) throws {
@@ -21,7 +20,6 @@ public struct SettingsMutationService {
         try chooseWeightUnit(
             newUnit,
             settings: settings,
-            ownerTokenIdentifier: ownerTokenIdentifier,
             context: context,
             now: now
         )
@@ -30,13 +28,12 @@ public struct SettingsMutationService {
     func chooseWeightUnit(
         _ newUnit: MeasurementUnit,
         settings: UserSettings,
-        ownerTokenIdentifier: String? = nil,
         context: ModelContext,
         now: Date = .now
     ) throws {
-        let effectiveOwner = try mutationOwner(
+        let effectiveOwner = try SyncMutationOwnershipError.mutationOwner(
             currentOwner: settings.syncOwnerTokenIdentifier,
-            requestedOwner: ownerTokenIdentifier ?? syncScheduler?.currentOwnerTokenIdentifier
+            requestedOwner: syncScheduler?.currentOwnerTokenIdentifier
         )
 
         settings.syncOwnerTokenIdentifier = effectiveOwner ?? settings.syncOwnerTokenIdentifier
@@ -56,14 +53,13 @@ public struct SettingsMutationService {
     public func updateDefaultRestTimerSeconds(
         _ seconds: Int,
         settings: UserSettings,
-        ownerTokenIdentifier: String? = nil,
         context: ModelContext,
         now: Date = .now
     ) throws {
         guard settings.defaultRestTimerSeconds != seconds else { return }
-        let effectiveOwner = try mutationOwner(
+        let effectiveOwner = try SyncMutationOwnershipError.mutationOwner(
             currentOwner: settings.syncOwnerTokenIdentifier,
-            requestedOwner: ownerTokenIdentifier ?? syncScheduler?.currentOwnerTokenIdentifier
+            requestedOwner: syncScheduler?.currentOwnerTokenIdentifier
         )
 
         settings.syncOwnerTokenIdentifier = effectiveOwner ?? settings.syncOwnerTokenIdentifier
@@ -79,14 +75,15 @@ public struct SettingsMutationService {
         try context.save()
         syncScheduler?.requestSync()
     }
-
-    private func mutationOwner(currentOwner: String?, requestedOwner: String?) throws -> String? {
-        guard let currentOwner else { return requestedOwner }
-        guard let requestedOwner, requestedOwner != currentOwner else { return currentOwner }
-        throw SyncMutationOwnershipError.ownerMismatch
-    }
 }
 
 enum SyncMutationOwnershipError: Error, Equatable {
     case ownerMismatch
+
+    /// The account that owns an edit, or an error if the record belongs to a different one.
+    static func mutationOwner(currentOwner: String?, requestedOwner: String?) throws -> String? {
+        guard let currentOwner else { return requestedOwner }
+        guard let requestedOwner, requestedOwner != currentOwner else { return currentOwner }
+        throw Self.ownerMismatch
+    }
 }

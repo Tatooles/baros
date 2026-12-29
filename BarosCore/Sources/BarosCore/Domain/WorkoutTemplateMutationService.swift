@@ -50,7 +50,7 @@ public struct WorkoutTemplateMutationService {
         let entries = Self.normalized(entries)
         guard template.name != name || template.entries != entries else { return }
 
-        let effectiveOwner = try mutationOwner(
+        let effectiveOwner = try SyncMutationOwnershipError.mutationOwner(
             currentOwner: template.syncOwnerTokenIdentifier,
             requestedOwner: ownerTokenIdentifier ?? syncScheduler?.currentOwnerTokenIdentifier
         )
@@ -77,7 +77,7 @@ public struct WorkoutTemplateMutationService {
     ) throws {
         guard !template.isDeleted else { return }
 
-        let effectiveOwner = try mutationOwner(
+        let effectiveOwner = try SyncMutationOwnershipError.mutationOwner(
             currentOwner: template.syncOwnerTokenIdentifier,
             requestedOwner: ownerTokenIdentifier ?? syncScheduler?.currentOwnerTokenIdentifier
         )
@@ -101,11 +101,5 @@ public struct WorkoutTemplateMutationService {
             entry.supersetGroupID = groupID
             return entry
         }
-    }
-
-    private func mutationOwner(currentOwner: String?, requestedOwner: String?) throws -> String? {
-        guard let currentOwner else { return requestedOwner }
-        guard let requestedOwner, requestedOwner != currentOwner else { return currentOwner }
-        throw SyncMutationOwnershipError.ownerMismatch
     }
 }

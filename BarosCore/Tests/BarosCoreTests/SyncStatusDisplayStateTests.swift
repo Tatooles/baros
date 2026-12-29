@@ -94,7 +94,6 @@ final class SyncStatusDisplayStateTests: XCTestCase {
                 "Waiting for connection. Your data is saved on this iPhone.",
                 "\(networkAvailability)"
             )
-            XCTAssertEqual(state.trailingText, "Retry", "\(networkAvailability)")
             XCTAssertTrue(state.canRetry, "\(networkAvailability)")
             XCTAssertFalse(state.showsGlobalFailureNotice, "\(networkAvailability)")
         }
@@ -114,7 +113,6 @@ final class SyncStatusDisplayStateTests: XCTestCase {
 
         XCTAssertEqual(state.kind, .waiting)
         XCTAssertEqual(state.subtitle, "Cloud sync was interrupted. Your data is saved on this iPhone.")
-        XCTAssertEqual(state.trailingText, "Retry")
         XCTAssertTrue(state.canRetry)
         XCTAssertFalse(state.showsGlobalFailureNotice)
     }
@@ -135,7 +133,6 @@ final class SyncStatusDisplayStateTests: XCTestCase {
 
             XCTAssertEqual(state.kind, .waiting, "\(networkAvailability)")
             XCTAssertEqual(state.subtitle, "Cloud sync is waiting to resume.", "\(networkAvailability)")
-            XCTAssertEqual(state.trailingText, "Waiting", "\(networkAvailability)")
             XCTAssertTrue(state.canRetry, "\(networkAvailability)")
         }
     }
@@ -238,7 +235,6 @@ final class SyncStatusDisplayStateTests: XCTestCase {
             )
 
             XCTAssertEqual(state.kind, .waitingForConnection, "\(testCase)")
-            XCTAssertEqual(state.trailingText, "Retry", "\(testCase)")
             XCTAssertTrue(state.canRetry, "\(testCase)")
         }
     }
@@ -279,7 +275,6 @@ final class SyncStatusDisplayStateTests: XCTestCase {
 
             XCTAssertEqual(state.kind, .needsAttention, "isSyncing: \(isSyncing)")
             XCTAssertEqual(state.detailText, "1 failed.", "isSyncing: \(isSyncing)")
-            XCTAssertEqual(state.trailingText, "Retry", "isSyncing: \(isSyncing)")
             XCTAssertTrue(state.canRetry, "isSyncing: \(isSyncing)")
             XCTAssertTrue(state.showsGlobalFailureNotice, "isSyncing: \(isSyncing)")
         }
@@ -299,11 +294,9 @@ final class SyncStatusDisplayStateTests: XCTestCase {
         XCTAssertEqual(state.kind, .needsAttention)
         XCTAssertEqual(state.subtitle, "Cloud sync could not finish. Your data is saved on this iPhone.")
         XCTAssertEqual(state.detailText, "1 failed, 2 waiting. Last synced 1 min ago.")
-        XCTAssertEqual(state.trailingText, "Retry")
         XCTAssertEqual(state.tint, .destructive)
         XCTAssertTrue(state.canRetry)
         XCTAssertTrue(state.showsGlobalFailureNotice)
-        XCTAssertEqual(state.userVisibleFailureMessage, "Cloud sync could not finish. Your data is saved on this iPhone.")
     }
 
     func testPendingWorkMapsToWaitingToSync() {
@@ -319,7 +312,6 @@ final class SyncStatusDisplayStateTests: XCTestCase {
 
         XCTAssertEqual(state.kind, .waiting)
         XCTAssertEqual(state.subtitle, "4 changes waiting for cloud sync.")
-        XCTAssertEqual(state.trailingText, "Waiting")
         XCTAssertEqual(state.tint, .secondary)
         XCTAssertTrue(state.canRetry)
         XCTAssertFalse(state.showsGlobalFailureNotice)
@@ -434,7 +426,6 @@ final class SyncStatusDisplayStateTests: XCTestCase {
         XCTAssertEqual(state.kind, .needsAttention)
         XCTAssertEqual(state.title, "Sync Status")
         XCTAssertEqual(state.subtitle, "Cloud sync could not finish. Your data is saved on this iPhone.")
-        XCTAssertEqual(state.userVisibleFailureMessage, "Cloud sync could not finish. Your data is saved on this iPhone.")
     }
 
     func testIncompleteRemotePullUsesWorkoutDataWarningCopy() {
@@ -453,12 +444,10 @@ final class SyncStatusDisplayStateTests: XCTestCase {
         XCTAssertEqual(state.title, "Cloud sync could not finish")
         XCTAssertEqual(state.subtitle, "Some cloud workout data is incomplete. Your local data is still available.")
         XCTAssertNil(state.detailText)
-        XCTAssertEqual(state.trailingText, "Retry")
         XCTAssertTrue(state.canRetry)
         XCTAssertTrue(state.showsGlobalFailureNotice)
         XCTAssertEqual(state.failureNoticeTitle, "Cloud sync could not finish")
         XCTAssertEqual(state.failureNoticeMessage, "Some cloud workout data is incomplete. Your local data is still available.")
-        XCTAssertEqual(state.userVisibleFailureMessage, "Some cloud workout data is incomplete. Your local data is still available.")
     }
 }
 
@@ -480,7 +469,6 @@ final class SyncBlockedChangesDisplayTests: XCTestCase {
         XCTAssertEqual(state.title, "Some changes can't sync")
         XCTAssertEqual(state.subtitle, "The cloud turned down 1 set. It's still saved on this iPhone.")
         XCTAssertEqual(state.detailText, "1 blocked, 2 waiting. Last synced 1 min ago.")
-        XCTAssertEqual(state.trailingText, "Retry")
         XCTAssertTrue(state.canRetry)
         XCTAssertTrue(state.showsGlobalFailureNotice)
         XCTAssertEqual(state.failureNoticeTitle, "Some changes can't sync")

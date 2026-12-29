@@ -168,8 +168,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case let .sessionStartFailed(attemptedAt):
             effects.append(.sendNow(.launchFailed(attemptedAt: attemptedAt)))
         case let .sessionStarted(sessionID, startedAt):
-            // The workout screen shows now; the claim corrects the start to the iPhone workout's. Deadlines
-            // are armed before mirroring, so a slow mirror can't extend an unclaimed session.
+            // Deadlines are armed before mirroring, so a slow mirror can't extend an unclaimed session.
             phase = .waitingForClaim(Session(id: sessionID, startDate: startedAt))
             effects += [
                 .armTimer(.claimDeadline, after: Self.claimDeadline),

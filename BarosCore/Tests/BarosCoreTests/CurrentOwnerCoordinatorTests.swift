@@ -376,7 +376,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         XCTAssertFalse(harness.syncScheduler.isCloudSyncAuthorized)
 
         harness.authenticationClient.waitsForLoginResume = true
-        harness.coordinator.retrySync()
+        harness.coordinator.requestSyncRecovery(for: .manualRetry)
         try await waitUntil { harness.authenticationClient.hasPendingLogin }
         harness.succeedLogin(as: ownerA)
         harness.authenticationClient.resumeLogin()
@@ -545,7 +545,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         )
 
         harness.succeedLogin(as: ownerA)
-        harness.coordinator.retrySync()
+        harness.coordinator.requestSyncRecovery(for: .manualRetry)
         try await waitUntil {
             harness.coordinator.state == .active(ownerTokenIdentifier: ownerA)
                 && harness.syncScheduler.lastSyncedAt != nil
@@ -611,7 +611,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.syncScheduler.requestSync()
         XCTAssertTrue(harness.syncScheduler.hasQueuedSyncRequest)
 
-        harness.coordinator.networkDidRecover()
+        harness.coordinator.networkDidRecover(try XCTUnwrap(harness.coordinator.makeNetworkRecoveryCandidate()))
         try await waitUntil {
             harness.authenticationClient.loginFromCacheCallCount == 3
                 && harness.coordinator.state == .active(ownerTokenIdentifier: ownerA)
@@ -638,7 +638,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         let requestCount = harness.syncScheduler.requestCount
         XCTAssertNotNil(harness.coordinator.makeNetworkRecoveryCandidate())
 
-        harness.coordinator.networkDidRecover()
+        harness.coordinator.networkDidRecover(try XCTUnwrap(harness.coordinator.makeNetworkRecoveryCandidate()))
         try await Task.sleep(for: .milliseconds(50))
 
         XCTAssertEqual(harness.authenticationClient.loginFromCacheCallCount, authenticationCount)
@@ -660,8 +660,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.syncScheduler.currentOwnerTokenIdentifier = ownerA
         harness.syncScheduler.beginDeletionMode()
 
-        harness.coordinator.networkDidRecover()
-        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(harness.coordinator.makeNetworkRecoveryCandidate())
 
         XCTAssertEqual(harness.authenticationClient.loginFromCacheCallCount, 0)
         XCTAssertEqual(harness.syncScheduler.requestCount, 0)
@@ -779,7 +778,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
 
         harness.coordinator.networkDidRecover(candidate)
         try await waitUntil { harness.authenticationClient.hasPendingLogin }
-        harness.coordinator.retrySync()
+        harness.coordinator.requestSyncRecovery(for: .manualRetry)
         await Task.yield()
 
         XCTAssertEqual(harness.authenticationClient.loginFromCacheCallCount, 1)
@@ -844,7 +843,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.authenticationClient.waitsForLoginResume = true
         harness.coordinator.appDidEnterForeground()
         try await waitUntil { harness.authenticationClient.hasPendingLogin }
-        harness.coordinator.retrySync()
+        harness.coordinator.requestSyncRecovery(for: .manualRetry)
         await Task.yield()
 
         XCTAssertEqual(harness.authenticationClient.loginFromCacheCallCount, 2)
@@ -896,7 +895,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         )
 
         harness.coordinator.start()
-        harness.coordinator.retrySync()
+        harness.coordinator.requestSyncRecovery(for: .manualRetry)
         try await waitUntil { harness.syncScheduler.requestCount == 1 }
 
         XCTAssertEqual(

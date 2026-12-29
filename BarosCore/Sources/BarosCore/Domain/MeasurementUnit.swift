@@ -1,5 +1,3 @@
-import Foundation
-
 public enum MeasurementUnit: String, CaseIterable, Codable, Identifiable, Sendable {
     case pounds
     case kilograms
@@ -37,8 +35,6 @@ public enum MeasurementUnit: String, CaseIterable, Codable, Identifiable, Sendab
     }
 
     func convert(_ weight: Double, to targetUnit: MeasurementUnit) -> Double {
-        guard self != targetUnit else { return weight }
-
         switch (self, targetUnit) {
         case (.pounds, .kilograms):
             return weight / Self.poundsPerKilogram

@@ -256,14 +256,12 @@ public final class ActiveSetInputRegistry {
     private var registrations: [UUID: Registration] = [:]
     private var registrationIDs: [WorkoutField: UUID] = [:]
 
-    @discardableResult
     public func register(
         fields: [WorkoutField],
         commit: @escaping () -> Void,
         prepareForRPESelection: ((Bool) -> ActiveWorkoutSetInput.Values)? = nil
     ) -> UUID {
         let id = UUID()
-        guard !fields.isEmpty else { return id }
         for field in fields {
             if let previousID = registrationIDs[field] {
                 registrations[previousID]?.fields.remove(field)

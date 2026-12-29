@@ -63,19 +63,8 @@ public final class UserSettings: Identifiable {
         }
     }
 
-    func updateWeightUnit(_ newUnit: MeasurementUnit, context: ModelContext) throws {
-        guard weightUnit != newUnit else { return }
-
-        weightUnit = newUnit
-        try context.save()
-    }
-
     func touch(now: Date = .now) {
         stampEdit(now: now)
-    }
-
-    func markDeleted(now: Date = .now) {
-        deletedAt = stampEdit(now: now)
     }
 
     func restoreFromDeletion(now: Date = .now) {

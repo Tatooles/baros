@@ -78,13 +78,7 @@ public final class SignedOutReminderStore {
 
     var isDismissed: Bool {
         get { userDefaults.bool(forKey: dismissedKey) }
-        set {
-            if newValue {
-                userDefaults.set(true, forKey: dismissedKey)
-            } else {
-                userDefaults.removeObject(forKey: dismissedKey)
-            }
-        }
+        set { userDefaults.set(newValue, forKey: dismissedKey) }
     }
 
     var ownerTokenIdentifier: String? {

@@ -77,11 +77,7 @@ public final class WorkoutSession: Identifiable {
     }
 
     public var source: WorkoutSource {
-        get { WorkoutSource(rawValue: sourceRaw) ?? .blank }
-        set {
-            sourceRaw = newValue.rawValue
-            touch()
-        }
+        WorkoutSource(rawValue: sourceRaw) ?? .blank
     }
 
     public var isDeleted: Bool {

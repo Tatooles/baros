@@ -638,7 +638,7 @@ final class HistoryPersistenceTests: XCTestCase {
         try await assertRefreshes("rename an exercise", completedSets: 2) {
             try ExerciseMutationService().updateExercise(
                 press, name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscle: "Shoulders",
-                notes: "", ownerTokenIdentifier: owner, context: context
+                notes: "", context: context
             )
         }
         try await assertRefreshes("archive an exercise", completedSets: 2) {

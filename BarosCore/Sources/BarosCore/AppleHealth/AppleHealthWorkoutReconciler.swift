@@ -5,7 +5,7 @@ import Foundation
 /// It reads snapshots, compares them with the ledger, and drives the recorder. It never writes Baros
 /// records, and nothing in Baros waits on it, so a HealthKit failure can't change or block a workout.
 @MainActor
-public final class AppleHealthWorkoutReconciler {
+public final class AppleHealthWorkoutReconciler: LocalDataResetObserving {
     private let recorder: any AppleHealthWorkoutRecording
     private let watchLink: (any AppleHealthWatchLinking)?
     private let ledger: AppleHealthLedgerStore
@@ -132,7 +132,7 @@ public final class AppleHealthWorkoutReconciler {
 
     /// Called by local-data reset before it deletes rows. It never throws or waits: it stops further
     /// passes, discards live sessions, and clears the ledger. Saved Health copies stay (ADR 0005).
-    public func prepareForLocalDataReset() {
+    public func localDataResetWillBegin() {
         isPaused = true
         generation += 1
         // The launch's workout is about to go: tell its Watch session, if any, to end.
@@ -158,7 +158,7 @@ public final class AppleHealthWorkoutReconciler {
 
     /// Called after local-data reset finishes. A reset that rolled back gets back the entries for saved
     /// and settled workouts.
-    public func resumeAfterLocalDataReset(succeeded: Bool) {
+    public func localDataResetDidEnd(succeeded: Bool) {
         if !succeeded {
             for entry in entriesKeptIfResetFails where ledger.entry(for: entry.workoutID) == nil {
                 ledger.save(entry)
@@ -684,14 +684,4 @@ private struct WatchLaunch: Equatable {
     let startedAt: Date
     let syncVersion: Int64
     let generation: Int
-}
-
-extension AppleHealthWorkoutReconciler: LocalDataResetObserving {
-    public func localDataResetWillBegin() {
-        prepareForLocalDataReset()
-    }
-
-    public func localDataResetDidEnd(succeeded: Bool) {
-        resumeAfterLocalDataReset(succeeded: succeeded)
-    }
 }

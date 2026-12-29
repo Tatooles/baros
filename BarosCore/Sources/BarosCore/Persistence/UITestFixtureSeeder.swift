@@ -13,7 +13,6 @@ public enum UITestFixtureSeeder {
     static let matchingExercisePerformanceWorkoutsArgument =
         "--uitest-seed-matching-exercise-performance-workouts"
     static let largeActiveWorkoutArgument = "--uitest-seed-large-active-workout"
-    static let largeActiveWorkoutTitle = "Performance Workout 10x5"
     static let longNameActiveWorkoutArgument = "--uitest-seed-long-name-active-workout"
     static let supersetsArgument = "--uitest-seed-supersets"
     static let homeRingHistoryArgument = "--uitest-seed-home-ring-history"
@@ -466,9 +465,6 @@ public enum UITestFixtureSeeder {
                     return LoggedExercise(
                         orderIndex: order,
                         exercise: exercise,
-                        exerciseSnapshotName: exercise.name,
-                        exerciseSnapshotEquipmentRaw: exercise.equipmentRaw,
-                        exerciseSnapshotPrimaryMuscleGroupRaw: exercise.primaryMuscleGroupRaw,
                         notes: lift.seed == "bench-press" && week == 9 ? "Worked up to a heavy single. Felt fast." : "",
                         createdAt: startedAt,
                         updatedAt: endedAt,
@@ -594,12 +590,9 @@ public enum UITestFixtureSeeder {
         ownerTokenIdentifier: String? = nil,
         context: ModelContext
     ) throws {
-        let fixtureTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !fixtureTitle.isEmpty else { return }
-
         let existingSessions = try context.fetch(FetchDescriptor<WorkoutSession>())
         guard !existingSessions.contains(where: {
-            $0.title == fixtureTitle
+            $0.title == title
                 && $0.status == .completed
                 && !$0.isDeleted
                 && $0.syncOwnerTokenIdentifier == ownerTokenIdentifier
@@ -658,7 +651,7 @@ public enum UITestFixtureSeeder {
             ))
         }
         let session = WorkoutSession(
-            title: fixtureTitle,
+            title: title,
             startedAt: startedAt,
             endedAt: endedAt,
             durationSeconds: 3_600,
@@ -699,14 +692,10 @@ public enum UITestFixtureSeeder {
                 id: stableUUID(id),
                 orderIndex: orderIndex,
                 exercise: benchPress,
-                exerciseSnapshotName: "Bench Press",
-                exerciseSnapshotEquipmentRaw: ExerciseEquipment.barbell.rawValue,
-                exerciseSnapshotPrimaryMuscleGroupRaw: ExerciseMuscleGroup.chest.rawValue,
                 createdAt: startedAt,
                 updatedAt: endedAt,
                 sets: [
                     LoggedSet(
-                        id: stableUUID("\(id)-set"),
                         orderIndex: 0,
                         weight: weight,
                         reps: 5,
@@ -800,9 +789,6 @@ public enum UITestFixtureSeeder {
                 return LoggedExercise(
                     orderIndex: exerciseOffset,
                     exercise: exercise,
-                    exerciseSnapshotName: exercise.name,
-                    exerciseSnapshotEquipmentRaw: exercise.equipmentRaw,
-                    exerciseSnapshotPrimaryMuscleGroupRaw: exercise.primaryMuscleGroupRaw,
                     createdAt: startedAt,
                     updatedAt: startedAt,
                     sets: sets
@@ -837,7 +823,7 @@ public enum UITestFixtureSeeder {
         guard fixtureExercises.count == 10 else { return }
 
         let baseDate = Date(timeIntervalSince1970: 1_700_100_000)
-        let activeTitle = largeActiveWorkoutTitle
+        let activeTitle = "Performance Workout 10x5"
         let existingSessions = try context.fetch(FetchDescriptor<WorkoutSession>())
         guard !existingSessions.contains(where: {
             $0.title == activeTitle
@@ -852,9 +838,7 @@ public enum UITestFixtureSeeder {
             startedAt: .now,
             status: .active,
             exercises: fixtureExercises,
-            setCount: 5,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            stableIDSeed: "00000000-0000-4000-8000-0000001"
+            ownerTokenIdentifier: ownerTokenIdentifier
         )
         context.insert(activeSession)
 
@@ -866,9 +850,7 @@ public enum UITestFixtureSeeder {
                 startedAt: startedAt,
                 status: .completed,
                 exercises: fixtureExercises,
-                setCount: 5,
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                stableIDSeed: String(format: "00000000-0000-4000-8001-%07d", sessionIndex + 1)
+                ownerTokenIdentifier: ownerTokenIdentifier
             )
             context.insert(completedSession)
         }
@@ -896,7 +878,6 @@ public enum UITestFixtureSeeder {
                 let isCompleted = setIndex < completed
                 let hasValues = setIndex < completed + entered
                 return LoggedSet(
-                    id: stableUUID("00000327-set-\(index)-\(setIndex)"),
                     orderIndex: setIndex,
                     weight: hasValues ? 135 : nil,
                     reps: hasValues ? 8 : nil,
@@ -907,12 +888,9 @@ public enum UITestFixtureSeeder {
                 )
             }
             return LoggedExercise(
-                id: stableUUID("00000327-exercise-\(index)"),
                 orderIndex: index,
                 exercise: exercise,
                 exerciseSnapshotName: name,
-                exerciseSnapshotEquipmentRaw: exercise.equipmentRaw,
-                exerciseSnapshotPrimaryMuscleGroupRaw: exercise.primaryMuscleGroupRaw,
                 createdAt: startedAt,
                 updatedAt: startedAt,
                 sets: sets
@@ -937,7 +915,7 @@ public enum UITestFixtureSeeder {
         guard let session = try context.fetch(FetchDescriptor<WorkoutSession>()).first(where: { $0.id == id }) else { return }
         let exercises = session.sortedLoggedExercises
         guard exercises.count >= 6 else { return }
-        let pair = stableUUID("00000101-pair"), trio = stableUUID("00000101-trio")
+        let pair = UUID(), trio = UUID()
         for exercise in exercises[1...2] { exercise.supersetGroupID = pair }
         for exercise in exercises[3...5] { exercise.supersetGroupID = trio }
         try context.save()
@@ -949,15 +927,12 @@ public enum UITestFixtureSeeder {
         startedAt: Date,
         status: WorkoutSessionStatus,
         exercises: [Exercise],
-        setCount: Int,
-        ownerTokenIdentifier: String?,
-        stableIDSeed: String
+        ownerTokenIdentifier: String?
     ) -> WorkoutSession {
         let endedAt = status == .completed ? startedAt.addingTimeInterval(3_600) : nil
         let loggedExercises = exercises.enumerated().map { exerciseIndex, exercise in
-            let sets = (0..<setCount).map { setIndex in
+            let sets = (0..<5).map { setIndex in
                 LoggedSet(
-                    id: stableUUID("\(stableIDSeed)-\(exerciseIndex)-\(setIndex)"),
                     orderIndex: setIndex,
                     weight: Double(100 + exerciseIndex),
                     reps: 5,
@@ -969,12 +944,8 @@ public enum UITestFixtureSeeder {
                 )
             }
             return LoggedExercise(
-                id: stableUUID("\(stableIDSeed)-exercise-\(exerciseIndex)"),
                 orderIndex: exerciseIndex,
                 exercise: exercise,
-                exerciseSnapshotName: exercise.name,
-                exerciseSnapshotEquipmentRaw: exercise.equipmentRaw,
-                exerciseSnapshotPrimaryMuscleGroupRaw: exercise.primaryMuscleGroupRaw,
                 createdAt: startedAt,
                 updatedAt: endedAt ?? startedAt,
                 sets: sets
@@ -996,17 +967,7 @@ public enum UITestFixtureSeeder {
     }
 
     private static func stableUUID(_ string: String) -> UUID {
-        if let uuid = UUID(uuidString: string) {
-            return uuid
-        }
-
-        var hash = UInt64(1469598103934665603)
-        for byte in string.utf8 {
-            hash ^= UInt64(byte)
-            hash &*= 1099511628211
-        }
-        let suffix = String(format: "%012llx", hash & 0x0000_FFFF_FFFF_FFFF)
-        return UUID(uuidString: "00000000-0000-4000-8000-\(suffix)")!
+        UUID(uuidString: string)!
     }
 
     private static func values(after argument: String, in arguments: [String]) -> [String] {

@@ -35,8 +35,5 @@ public enum WorkoutRecovery {
         try engine.discardWorkout(session, context: context, save: save)
     }
 
-    private enum RecoveryError: LocalizedError {
-        case changed
-        var errorDescription: String? { "The account or workout changed. Review the current state and try again." }
-    }
+    private enum RecoveryError: Error { case changed }
 }

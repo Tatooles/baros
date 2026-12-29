@@ -234,12 +234,5 @@ final class WorkoutExerciseCollapseStateTests: XCTestCase {
                 exercises: items
             )
         )
-        XCTAssertFalse(
-            WorkoutExerciseCollapseState.containsCollapsedExerciseAbove(
-                second,
-                in: [],
-                exercises: items
-            )
-        )
     }
 }

@@ -1,23 +1,19 @@
 public struct WorkoutNumberInputText {
     public init() {}
 
-    private var draft: String?
-
-    var draftText: String? {
-        draft
-    }
+    private(set) var draftText: String?
 
     public mutating func updateDraft(_ value: String, isFocused: Bool = true) {
         guard !(value.isEmpty && !isFocused) else { return }
-        draft = value
+        draftText = value
     }
 
     public mutating func endEditing() {
-        draft = nil
+        draftText = nil
     }
 
     public func displayText(fallback: @autoclosure () -> String) -> String {
-        draft ?? fallback()
+        draftText ?? fallback()
     }
 
     public func displayText(for value: Double?) -> String {
