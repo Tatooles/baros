@@ -238,34 +238,7 @@ export const templates = internalQuery({
     const end = offset + limit;
     const page = visible.slice(offset, end);
     return {
-      templates: await Promise.all(
-        page.map(async (template) => ({
-          id: template.clientId,
-          name: template.name,
-          exercises: await Promise.all(
-            template.entries.slice(0, maxExercisesPerWorkout).map(async (entry) => {
-              const exercise =
-                entry.exerciseClientId === null
-                  ? null
-                  : await visibleExercise(ctx, ownerTokenIdentifier, entry.exerciseClientId);
-              // The app shows the library's current name, and the saved one only
-              // when the exercise is gone.
-              return exercise === null
-                ? {
-                    exerciseId: null,
-                    name: entry.exerciseSnapshotName,
-                    equipment: displayName(entry.exerciseSnapshotEquipmentRaw),
-                    muscleGroup: displayName(entry.exerciseSnapshotPrimaryMuscleGroupRaw),
-                  }
-                : {
-                    exerciseId: exercise.clientId,
-                    name: exercise.name,
-                    ...libraryMetadata(exercise),
-                  };
-            }),
-          ),
-        })),
-      ),
+      templates: await Promise.all(page.map((template) => templateView(ctx, template))),
       nextOffset: end < visible.length ? end : null,
       isTruncated:
         rows.length === maxLibraryRows ||
@@ -273,6 +246,36 @@ export const templates = internalQuery({
     };
   },
 });
+
+/** A template as the app lists it. */
+export async function templateView(ctx: QueryCtx, template: Doc<"workoutTemplates">) {
+  return {
+    id: template.clientId,
+    name: template.name,
+    exercises: await Promise.all(
+      template.entries.slice(0, maxExercisesPerWorkout).map(async (entry) => {
+        const exercise =
+          entry.exerciseClientId === null
+            ? null
+            : await visibleExercise(ctx, template.ownerTokenIdentifier, entry.exerciseClientId);
+        // The app shows the library's current name, and the saved one only
+        // when the exercise is gone.
+        return exercise === null
+          ? {
+              exerciseId: null,
+              name: entry.exerciseSnapshotName,
+              equipment: displayName(entry.exerciseSnapshotEquipmentRaw),
+              muscleGroup: displayName(entry.exerciseSnapshotPrimaryMuscleGroupRaw),
+            }
+          : {
+              exerciseId: exercise.clientId,
+              name: exercise.name,
+              ...libraryMetadata(exercise),
+            };
+      }),
+    ),
+  };
+}
 
 // Rows
 
@@ -286,7 +289,7 @@ async function visibleSession(ctx: QueryCtx, ownerTokenIdentifier: string, clien
   return session?.deletedAt === null && session.statusRaw === "completed" ? session : null;
 }
 
-async function visibleExercise(ctx: QueryCtx, ownerTokenIdentifier: string, clientId: string) {
+export async function visibleExercise(ctx: QueryCtx, ownerTokenIdentifier: string, clientId: string) {
   const exercise = await ctx.db
     .query("exercises")
     .withIndex("by_ownerTokenIdentifier_and_clientId", (q) =>
