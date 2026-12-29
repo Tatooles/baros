@@ -10,8 +10,9 @@ import { accountDeletionBlocksOwner } from "../sync";
 // unit. It returns raw sets; estimates and records are computed only in the app.
 
 const maxLibraryRows = 2000;
-const maxExercisesPerWorkout = 100;
-const maxSetsPerExercise = 100;
+// Deleted rows count toward these two, so they sit far above any real workout.
+const maxExercisesPerWorkout = 500;
+const maxSetsPerExercise = 500;
 const maxHistoryRows = 1000;
 const maxNotesLength = 1000;
 
@@ -20,6 +21,9 @@ const startedAtRange = {
   from: v.optional(v.number()), // inclusive, epoch ms
   to: v.optional(v.number()), // exclusive, epoch ms
 };
+/** Set by any read that hits its cap, so no result passes for complete when it isn't. */
+type ReadStatus = { isTruncated: boolean };
+
 const offsetPage = { offset: v.number(), limit: v.number() };
 
 export const exercises = internalQuery({
@@ -78,18 +82,22 @@ export const workouts = internalQuery({
       )
       .order("desc")
       .paginate(paginationOpts);
+    const status: ReadStatus = { isTruncated: false };
+    const workouts = await Promise.all(
+      page.page.map(async (session) => ({
+        ...workoutHeading(session),
+        exercises: await Promise.all(
+          (await loggedExercisesIn(ctx, session, status)).map(async (row) => ({
+            ...(await loggedExerciseHeading(ctx, row)),
+            completedSets: (await setsIn(ctx, row, status)).filter((set) => set.isCompleted)
+              .length,
+          })),
+        ),
+      })),
+    );
     return {
-      workouts: await Promise.all(
-        page.page.map(async (session) => ({
-          ...workoutHeading(session),
-          exercises: await Promise.all(
-            (await loggedExercisesIn(ctx, session)).map(async (row) => ({
-              ...(await loggedExerciseHeading(ctx, row)),
-              completedSets: (await setsIn(ctx, row)).filter((set) => set.isCompleted).length,
-            })),
-          ),
-        })),
-      ),
+      workouts,
+      isTruncated: status.isTruncated,
       nextCursor: page.isDone ? null : page.continueCursor,
     };
   },
@@ -102,13 +110,14 @@ export const workoutDetails = internalQuery({
       return null;
     }
     const unit = await weightUnit(ctx, ownerTokenIdentifier);
+    const status: ReadStatus = { isTruncated: false };
     const found = await Promise.all(
       [...new Set(workoutIds)].map(async (id) => {
         const session = await visibleSession(ctx, ownerTokenIdentifier, id);
         if (session === null) {
           return { id, workout: null };
         }
-        const rows = await loggedExercisesIn(ctx, session);
+        const rows = await loggedExercisesIn(ctx, session, status);
         const workout = {
           ...workoutHeading(session),
           ...notesOf(session),
@@ -116,7 +125,7 @@ export const workoutDetails = internalQuery({
             rows.map(async (row) => ({
               ...(await loggedExerciseHeading(ctx, row)),
               ...notesOf(row),
-              sets: (await setsIn(ctx, row)).map((set) => ({
+              sets: (await setsIn(ctx, row, status)).map((set) => ({
                 ...setValues(set, row, unit),
                 isCompleted: set.isCompleted,
               })),
@@ -129,6 +138,7 @@ export const workoutDetails = internalQuery({
     return {
       weightUnit: unit,
       workouts: found.flatMap(({ workout }) => (workout === null ? [] : [workout])),
+      isTruncated: status.isTruncated,
       notFound: found.flatMap(({ id, workout }) => (workout === null ? [id] : [])),
     };
   },
@@ -168,6 +178,9 @@ export const exerciseHistory = internalQuery({
     // Only a workout with a completed set counts as having done the exercise, so
     // keep going until the page is full rather than returning a short one.
     const unit = await weightUnit(ctx, ownerTokenIdentifier);
+    const status: ReadStatus = {
+      isTruncated: linked.length === maxHistoryRows || unlinked.isTruncated,
+    };
     const workouts = [];
     let next = args.offset;
     for (; next < sessions.length && workouts.length < args.limit; next += 1) {
@@ -178,7 +191,7 @@ export const exerciseHistory = internalQuery({
       const entries = await Promise.all(
         rows.map(async (row) => ({
           ...notesOf(row),
-          sets: (await setsIn(ctx, row))
+          sets: (await setsIn(ctx, row, status))
             .filter((set) => set.isCompleted)
             .map((set) => setValues(set, row, unit)),
         })),
@@ -199,7 +212,7 @@ export const exerciseHistory = internalQuery({
       weightUnit: unit,
       workouts,
       nextOffset: next < sessions.length ? next : null,
-      isTruncated: linked.length === maxHistoryRows || unlinked.isTruncated,
+      isTruncated: status.isTruncated,
     };
   },
 });
@@ -221,9 +234,10 @@ export const templates = internalQuery({
       .filter((row) => row.deletedAt === null)
       .sort((a, b) => a.name.localeCompare(b.name) || a.clientId.localeCompare(b.clientId));
     const end = offset + limit;
+    const page = visible.slice(offset, end);
     return {
       templates: await Promise.all(
-        visible.slice(offset, end).map(async (template) => ({
+        page.map(async (template) => ({
           id: template.clientId,
           name: template.name,
           exercises: await Promise.all(
@@ -251,7 +265,9 @@ export const templates = internalQuery({
         })),
       ),
       nextOffset: end < visible.length ? end : null,
-      isTruncated: rows.length === maxLibraryRows,
+      isTruncated:
+        rows.length === maxLibraryRows ||
+        page.some((template) => template.entries.length > maxExercisesPerWorkout),
     };
   },
 });
@@ -278,7 +294,11 @@ async function visibleExercise(ctx: QueryCtx, ownerTokenIdentifier: string, clie
   return exercise?.deletedAt === null ? exercise : null;
 }
 
-async function loggedExercisesIn(ctx: QueryCtx, session: Doc<"workoutSessions">) {
+async function loggedExercisesIn(
+  ctx: QueryCtx,
+  session: Doc<"workoutSessions">,
+  status: ReadStatus,
+) {
   const rows = await ctx.db
     .query("loggedExercises")
     .withIndex("by_ownerTokenIdentifier_and_sessionClientId", (q) =>
@@ -286,11 +306,16 @@ async function loggedExercisesIn(ctx: QueryCtx, session: Doc<"workoutSessions">)
         .eq("ownerTokenIdentifier", session.ownerTokenIdentifier)
         .eq("sessionClientId", session.clientId),
     )
-    .take(maxExercisesPerWorkout);
-  return inOrder(rows);
+    .take(maxExercisesPerWorkout + 1);
+  status.isTruncated ||= rows.length > maxExercisesPerWorkout;
+  return inOrder(rows.slice(0, maxExercisesPerWorkout));
 }
 
-async function setsIn(ctx: QueryCtx, loggedExercise: Doc<"loggedExercises">) {
+async function setsIn(
+  ctx: QueryCtx,
+  loggedExercise: Doc<"loggedExercises">,
+  status: ReadStatus,
+) {
   const rows = await ctx.db
     .query("loggedSets")
     .withIndex("by_ownerTokenIdentifier_and_loggedExerciseClientId", (q) =>
@@ -298,8 +323,9 @@ async function setsIn(ctx: QueryCtx, loggedExercise: Doc<"loggedExercises">) {
         .eq("ownerTokenIdentifier", loggedExercise.ownerTokenIdentifier)
         .eq("loggedExerciseClientId", loggedExercise.clientId),
     )
-    .take(maxSetsPerExercise);
-  return inOrder(rows);
+    .take(maxSetsPerExercise + 1);
+  status.isTruncated ||= rows.length > maxSetsPerExercise;
+  return inOrder(rows.slice(0, maxSetsPerExercise));
 }
 
 function inOrder<Row extends { deletedAt: number | null; orderIndex: number }>(rows: Row[]) {

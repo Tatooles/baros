@@ -46,7 +46,7 @@ const setFields = {
 const weightUnit = z.enum(["lb", "kg"]).describe("The unit of every weight in this result.");
 const isTruncated = z
   .boolean()
-  .describe("True when there is too much to search, so some items may be missing from every page.");
+  .describe("True when there was too much to read, so some items may be missing.");
 const nextCursor = z
   .string()
   .nullable()
@@ -157,6 +157,7 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
             ),
           }),
         ),
+        isTruncated,
         nextCursor,
       }),
       annotations: readOnly,
@@ -201,6 +202,7 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
             ),
           }),
         ),
+        isTruncated,
         notFound: z.array(z.string()).describe("Ids with no completed workout."),
       }),
       annotations: readOnly,

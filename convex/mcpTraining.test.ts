@@ -304,6 +304,49 @@ test("says so when the library is too big to search, and keeps the newest exerci
   expect(page.isTruncated).toBe(true);
 });
 
+describe("a workout with far more rows than usual", () => {
+  const reads = [
+    ["list_workouts", {}],
+    ["get_workouts", { workoutIds: ["w1"] }],
+    ["get_exercise_history", { exerciseId: "bench" }],
+  ] as const;
+  const many = <Row>(length: number, row: Row) => Array.from({ length }, () => row);
+
+  test("deleted sets don't crowd out the ones that are left", async () => {
+    const t = testDb();
+    await addExercise(t, "bench");
+    await addWorkout(t, "w1", "2026-12-01T12:00:00Z", [
+      { sets: [...many(150, { deletedAt: 5 }), { reps: 8 }] },
+    ]);
+    const [list, details, history] = await Promise.all(
+      reads.map(([name, args]) => read(t, name, args)),
+    );
+    expect(list.workouts[0].exercises[0].completedSets).toBe(1);
+    expect(details.workouts[0].exercises[0].sets).toHaveLength(1);
+    expect(history.workouts[0].entries[0].sets).toHaveLength(1);
+    expect([list, details, history].map((page) => page.isTruncated)).toEqual([false, false, false]);
+  });
+
+  test.each(reads)("%s says when sets were left out", async (name, args) => {
+    const t = testDb();
+    await addExercise(t, "bench");
+    await addWorkout(t, "w1", "2026-12-01T12:00:00Z", [{ sets: many(501, { reps: 8 }) }]);
+    expect((await read(t, name, args)).isTruncated).toBe(true);
+  });
+
+  test.each(reads.slice(0, 2))("%s says when exercises were left out", async (name, args) => {
+    const t = testDb();
+    await addWorkout(t, "w1", "2026-12-01T12:00:00Z", many(501, { sets: [] }));
+    expect((await read(t, name, args)).isTruncated).toBe(true);
+  });
+
+  test("list_templates says when exercises were left out", async () => {
+    const t = testDb();
+    await addTemplate(t, "Push", many(501, null));
+    expect((await read(t, "list_templates")).isTruncated).toBe(true);
+  });
+});
+
 describe("list_workouts", () => {
   test("shows what History shows, newest first", async () => {
     const t = testDb();
