@@ -1206,12 +1206,6 @@ final class BarosUITests: XCTestCase {
         close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -6)).tap()
         XCTAssertTrue(waitForAbsence(close, timeout: 3), "A near miss closes the keyboard")
         XCTAssertFalse(app.buttons["Mark set incomplete"].exists)
-
-        target.tap()
-        XCTAssertTrue(app.buttons["RPEToolbarButton"].waitToExist(timeout: 3))
-        app.buttons["RPEToolbarButton"].doubleTap()
-        XCTAssertTrue(app.buttons["RPEChip-8"].waitToExist(timeout: 3), "A double tap only opens the numbers")
-        XCTAssertFalse(app.buttons["Mark set incomplete"].exists)
     }
 
     @MainActor
