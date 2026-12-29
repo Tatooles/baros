@@ -170,7 +170,7 @@ struct WorkoutSessionView: View {
                     rpeEditingSetID = nil
                 }
             }
-            .revealsSetTimeCell(editing: timeEntry?.setID)
+            .revealsEditedSetCell(editing: accessorySetID, systemReveals: timeEntry == nil)
             .onChange(of: timeEntry?.setID) { _, setID in
                 if setID != nil { engine.restTimer.collapseControls() }
             }
@@ -182,9 +182,8 @@ struct WorkoutSessionView: View {
                         .padding(.bottom, workoutActionsBottomPadding)
                 }
             }
-            // Replaces a `.keyboard` toolbar, whose full-width strip swallows taps
-            // between its buttons. As a safe-area inset, the system's keyboard
-            // reveal clears the bar, and only the buttons themselves take touches.
+            // Replaces a `.keyboard` toolbar, which can cover the set being edited.
+            // The system's keyboard reveal clears a safe-area inset.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isChildPresentationActive {
                     EmptyView()
@@ -354,43 +353,24 @@ struct WorkoutSessionView: View {
     }
 
     private var keyboardAccessory: some View {
-        HStack(spacing: 8) {
+        KeyboardBar(isSolid: rpeEditingSetID != nil) {
             if rpeEditingSetID != nil {
                 RPEChipRow(selected: editingSet?.rpe, onSelect: selectRPE)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 3)
                     .clipShape(Capsule())
                     .glassEffect(.regular, in: Capsule())
             } else {
                 if let accessorySetID, showsRPEButton {
-                    Button("RPE") {
+                    RPEToolbarButton {
                         rpeEditingSetID = accessorySetID
                     }
-                    .accessibilityIdentifier("RPEToolbarButton")
                 }
 
-                Spacer()
-
-                Button("Done") {
+                CloseKeyboardButton(accessibilityIdentifier: "DismissKeyboardButton") {
                     resignFocus()
                 }
-                .accessibilityIdentifier("DismissKeyboardButton")
             }
         }
-        .font(.system(size: 16, weight: .semibold))
-        .buttonStyle(.glass)
-        .padding(4)
-        .background {
-            Capsule()
-                .fill(AppTheme.keyboardBandFill)
-                .shadow(color: AppTheme.keyboardBandShadow, radius: 10, y: -2)
-                .opacity(rpeEditingSetID == nil && showsRPEButton ? 1 : 0)
-                .allowsHitTesting(false)
-        }
-        .padding(.horizontal, AppTheme.shellPadding - 4)
-        // The keyboard reveal clears the text field, not its taller rounded
-        // container. Transparent top room keeps the whole field off the buttons.
-        .padding(.top, 20)
-        .padding(.bottom, 8)
     }
 
     private func selectRPE(_ value: Double?) {

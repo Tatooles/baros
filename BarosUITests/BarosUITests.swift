@@ -1201,6 +1201,11 @@ final class BarosUITests: XCTestCase {
         try requireOnScreenKeyboard(in: app)
         waitForStableFrame(of: target)
         assertClearOfWorkoutChrome(target, in: app)
+
+        let close = app.buttons["DismissKeyboardButton"]
+        close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -6)).tap()
+        XCTAssertTrue(waitForAbsence(close, timeout: 3), "A near miss closes the keyboard")
+        XCTAssertFalse(app.buttons["Mark set incomplete"].exists)
     }
 
     @MainActor
@@ -2533,6 +2538,7 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitToExist(timeout: 3))
         let doneButton = app.buttons["DismissKeyboardButton"]
         XCTAssertTrue(doneButton.waitToExist(timeout: 3))
+        waitForStableFrame(of: notesField)
         XCTAssertLessThan(notesField.frame.maxY, doneButton.frame.minY - 8)
 
         notesField.typeText("Pause reps")
@@ -3269,6 +3275,8 @@ final class BarosUITests: XCTestCase {
         XCTAssertEqual(app.buttons["SetCompletionButton-0-1"].label, "Mark set incomplete")
 
         replaceText(in: secondReps, with: "10")
+        // The bar covers the third set once the keyboard is up.
+        waitForKeyboardControl(app.buttons["DismissKeyboardButton"], in: app)
         app.revealAboveWorkoutActions(thirdWeight)
         thirdWeight.tap()
         XCTAssertEqual(thirdReps.value as? String, "Suggested 10")
@@ -4821,7 +4829,7 @@ extension XCUIApplication {
     var workoutActionBarTop: CGFloat? {
         let chrome = [buttons["ActiveWorkoutEditButton"], buttons["AddExerciseButton"], buttons["DismissKeyboardButton"]]
         let tops = chrome.filter { $0.exists && $0.frame.minY > frame.midY * 0.9 }.map(\.frame.minY)
-        return tops.min().map { $0 - 8 }
+        return tops.min().map { $0 - 12 }
     }
 
     func revealAboveWorkoutActions(_ element: XCUIElement) {
