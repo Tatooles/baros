@@ -54,10 +54,7 @@ final class ActiveWorkoutStructureRecoveryTests: XCTestCase {
 
     func testAddingExerciseAfterTransientSaveFailureAddsOnlyOneGraphAndKeepsOtherEdits() throws {
         enum SaveFailure: Error { case expected }
-        let schema = Schema([WorkoutSession.self, LoggedExercise.self, LoggedSet.self,
-                             Exercise.self, UserSettings.self])
-        let container = try ModelContainer(for: schema,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         context.autosaveEnabled = false
         let engine = ActiveWorkoutEngine()
@@ -103,10 +100,7 @@ final class ActiveWorkoutStructureRecoveryTests: XCTestCase {
 
     func testReorderAfterTransientSaveFailurePersistsDesiredOrderAndKeepsOtherEdits() throws {
         enum SaveFailure: Error { case expected }
-        let schema = Schema([WorkoutSession.self, LoggedExercise.self, LoggedSet.self,
-                             Exercise.self, UserSettings.self])
-        let container = try ModelContainer(for: schema,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         context.autosaveEnabled = false
         let first = LoggedExercise(orderIndex: 0, exerciseSnapshotName: "Bench",

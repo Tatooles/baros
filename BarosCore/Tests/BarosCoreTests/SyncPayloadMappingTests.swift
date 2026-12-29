@@ -155,7 +155,7 @@ final class SyncPayloadMappingTests: XCTestCase {
         let set = LoggedSet(
             id: setID,
             orderIndex: 3,
-            weight: 185,
+            weight: MeasurementUnit.kilograms.canonicalWeight(fromDisplayWeight: 100),
             reps: 5,
             rpe: 8.5,
             kind: .working,
@@ -175,7 +175,7 @@ final class SyncPayloadMappingTests: XCTestCase {
         XCTAssertEqual(payload.clientId, setID.uuidString.lowercased())
         XCTAssertEqual(payload.loggedExerciseClientId, loggedExerciseID.uuidString.lowercased())
         XCTAssertEqual(payload.orderIndex, 3)
-        XCTAssertEqual(payload.weight, 185)
+        XCTAssertEqual(payload.weight ?? 0, 220.462262185, accuracy: 0.000_001)
         XCTAssertEqual(payload.reps, 5)
         XCTAssertEqual(payload.rpe, 8.5)
         XCTAssertEqual(payload.kindRaw, "working")
@@ -187,20 +187,6 @@ final class SyncPayloadMappingTests: XCTestCase {
         XCTAssertEqual(payload.createdAt, 100)
         XCTAssertEqual(payload.updatedAt, 130)
         XCTAssertNil(payload.deletedAt)
-    }
-
-    func testLoggedSetPayloadSendsCanonicalStoredPounds() throws {
-        let set = LoggedSet(
-            id: UUID(uuidString: "00000000-0000-0000-0000-000000004301")!,
-            orderIndex: 0,
-            weight: MeasurementUnit.kilograms.canonicalWeight(fromDisplayWeight: 100),
-            reps: 5,
-            isCompleted: true
-        )
-
-        let payload = SyncPayloadMapper.loggedSetPayload(from: set)
-
-        XCTAssertEqual(payload.weight ?? 0, 220.462262185, accuracy: 0.000_001)
     }
 
     func testLoggedSetPayloadDoesNotSyncOutOfPolicyNumericValues() {

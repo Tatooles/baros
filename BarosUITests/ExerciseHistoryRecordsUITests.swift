@@ -30,11 +30,7 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
         let estimateValue = values.matching(NSPredicate(format: "label CONTAINS %@", "210 pounds, 5 reps")).firstMatch
         XCTAssertTrue(estimate.isHittable)
         estimate.tap()
-        let deadline = Date().addingTimeInterval(3)
-        while !estimateValue.isHittable, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        XCTAssertTrue(estimateValue.isHittable)
+        XCTAssertTrue(waitUntil(timeout: 3) { estimateValue.isHittable })
         attachScreenshot(named: "Revealed estimate source", app: app)
         XCTAssertEqual(heaviestValue.label, "Set 3, 225 pounds, 1 rep, Heaviest Rep")
         XCTAssertEqual(estimateValue.label, "Set 2, 210 pounds, 5 reps, Estimated 1RM")
@@ -108,8 +104,6 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
                     .matching(NSPredicate(format: "label CONTAINS %@", "225 pounds, 5 reps")).firstMatch
                 for _ in 0..<5 where !(value.exists && value.isHittable) { app.swipeUp() }
                 XCTAssertTrue(value.isHittable)
-                XCTAssertTrue(value.label.contains("Heaviest Rep"))
-                XCTAssertTrue(value.label.contains("Estimated 1RM"))
                 XCTAssertEqual(value.label, "Set 3, 225 pounds, 5 reps, Heaviest Rep, Estimated 1RM")
                 XCTAssertFalse(app.staticTexts["Set 3"].exists)
             case "no-estimate":

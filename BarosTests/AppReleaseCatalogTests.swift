@@ -1,5 +1,4 @@
 import XCTest
-@testable import Baros
 @testable import BarosCore
 
 final class AppReleaseCatalogTests: XCTestCase {

@@ -43,17 +43,9 @@ final class ClerkJWTIdentityResolverTests: XCTestCase {
 
     private func makeJWT(payload: String) -> String {
         [
-            base64URL("{}"),
-            base64URL(payload),
+            Data("{}".utf8).base64URLEncodedString(),
+            Data(payload.utf8).base64URLEncodedString(),
             "signature",
         ].joined(separator: ".")
-    }
-
-    private func base64URL(_ value: String) -> String {
-        Data(value.utf8)
-            .base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
     }
 }

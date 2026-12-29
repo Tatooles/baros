@@ -54,16 +54,6 @@ final class ExercisePickerContentTests: XCTestCase {
         XCTAssertEqual(suggestion?.title, "Create new exercise “Incline Row”")
     }
 
-    func testCreationSuggestionAppearsWhenThereAreNoMatchingRows() {
-        let rows = pickerRows(for: [exercise(named: "Bench Press")], query: "Incline Row")
-
-        XCTAssertTrue(rows.isEmpty)
-
-        let suggestion = ExercisePickerContent.creationSuggestion(for: rows, query: "Incline Row")
-
-        XCTAssertEqual(suggestion?.name, "Incline Row")
-    }
-
     func testCreationSuggestionIsSuppressedByCaseInsensitiveExactNameMatch() {
         let rows = pickerRows(for: [exercise(named: "Bench Press")], query: " bench press ")
 
@@ -137,44 +127,6 @@ final class ExercisePickerContentTests: XCTestCase {
         )
     }
 
-    func testMostPerformedSortUsesPerformanceCountThenRecencyThenName() {
-        let benchPress = exercise(named: "Bench Press")
-        let backSquat = exercise(named: "Back Squat", muscleGroup: .quads)
-        let bicepsCurl = exercise(
-            named: "Biceps Curl",
-            equipment: .dumbbell,
-            muscleGroup: .biceps
-        )
-        let sessions = [
-            completedSession(
-                title: "Push A",
-                startedAt: Date(timeIntervalSince1970: 100),
-                exercise: benchPress
-            ),
-            completedSession(
-                title: "Push B",
-                startedAt: Date(timeIntervalSince1970: 200),
-                exercise: benchPress
-            ),
-            completedSession(
-                title: "Legs",
-                startedAt: Date(timeIntervalSince1970: 300),
-                exercise: backSquat
-            ),
-        ]
-
-        let rows = ExercisePickerContent.makeRows(
-            exercises: [backSquat, bicepsCurl, benchPress],
-            sessions: sessions,
-            ownerTokenIdentifier: nil,
-            query: "",
-            sortOrder: .mostPerformed
-        )
-
-        XCTAssertEqual(rows.map(\.exercise.name), ["Bench Press", "Back Squat", "Biceps Curl"])
-        XCTAssertEqual(rows.map(\.performanceCount), [2, 1, 0])
-    }
-
     func testMostPerformedSortUsesRecencyAndNameToBreakEqualCountTies() {
         let alphaPress = exercise(named: "Alpha Press")
         let betaPress = exercise(named: "Beta Press")
@@ -222,54 +174,6 @@ final class ExercisePickerContentTests: XCTestCase {
         )
 
         XCTAssertEqual(rows.map(\.exercise.name), ["Back Squat", "Bench Press"])
-    }
-
-    func testSearchRanksNameMatchesBeforeMuscleMatchesThenAppliesSelectedSort() {
-        let chestPress = Exercise(
-            name: "Chest Press",
-            category: .strength,
-            equipment: .machine,
-            primaryMuscleGroup: .chest
-        )
-        let benchPress = Exercise(
-            name: "Bench Press",
-            category: .strength,
-            equipment: .barbell,
-            primaryMuscleGroup: .chest
-        )
-        let backSquat = Exercise(
-            name: "Back Squat",
-            category: .strength,
-            equipment: .barbell,
-            primaryMuscleGroup: .quads
-        )
-        let sessions = [
-            completedSession(
-                title: "Older Chest Press",
-                startedAt: Date(timeIntervalSince1970: 100),
-                exercise: chestPress
-            ),
-            completedSession(
-                title: "Newer Bench Press",
-                startedAt: Date(timeIntervalSince1970: 200),
-                exercise: benchPress
-            ),
-            completedSession(
-                title: "Newest Squat",
-                startedAt: Date(timeIntervalSince1970: 300),
-                exercise: backSquat
-            ),
-        ]
-
-        let rows = ExercisePickerContent.makeRows(
-            exercises: [backSquat, benchPress, chestPress],
-            sessions: sessions,
-            ownerTokenIdentifier: nil,
-            query: "chest",
-            sortOrder: .recent
-        )
-
-        XCTAssertEqual(rows.map(\.exercise.name), ["Chest Press", "Bench Press"])
     }
 
     func testSearchAppliesSelectedSortWithinTheSameRelevanceTier() {

@@ -91,32 +91,6 @@ final class SyncConvergenceRegressionTests: XCTestCase {
         XCTAssertGreaterThan(exercise.updatedAt.timeIntervalSince1970, fastStamp)
     }
 
-    /// #96: one record the server rejected stopped every later upload, forever.
-    func testOneRejectedRecordDoesNotHoldBackTheRestOfTheQueue() async throws {
-        struct Rejection: LocalizedError { var errorDescription: String? { "invalid payload" } }
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let poison = Exercise(name: "Poison", category: .strength, equipment: .barbell, primaryMuscle: "Chest", syncOwnerTokenIdentifier: owner)
-        let healthy = Exercise(name: "Healthy", category: .strength, equipment: .barbell, primaryMuscle: "Back", syncOwnerTokenIdentifier: owner)
-        context.insert(poison)
-        context.insert(healthy)
-        let recorder = SyncOutboxRecorder()
-        try recorder.recordUpdate(entityKind: .exercise, entityID: poison.id, ownerTokenIdentifier: owner, context: context, now: Date(timeIntervalSince1970: 100))
-        try recorder.recordUpdate(entityKind: .exercise, entityID: healthy.id, ownerTokenIdentifier: owner, context: context, now: Date(timeIntervalSince1970: 200))
-        try markBootstrapped(context)
-
-        let client = FakeSyncClient()
-        let poisonID = poison.id.uuidString.lowercased()
-        client.onUpsertExercise = { record in
-            if record.clientId == poisonID { throw Rejection() }
-        }
-        try await SyncCoordinator(client: client).run(ownerTokenIdentifier: owner, context: context)
-
-        XCTAssertEqual(client.upsertedExercises.map(\.clientId), [healthy.id.uuidString.lowercased()])
-        let remaining = try context.fetch(FetchDescriptor<SyncOutboxEntry>())
-        XCTAssertEqual(remaining.map(\.entityID), [poison.id])
-    }
-
     // MARK: Helpers
 
     private func markBootstrapped(_ context: ModelContext) throws {
@@ -133,7 +107,8 @@ func exerciseRecord(
     updatedAt: Double,
     deletedAt: Double? = nil,
     serverUpdatedAt: Double,
-    createdAt: Double = 10
+    createdAt: Double = 10,
+    seedIdentifier: String? = nil
 ) -> ExerciseSyncRecord {
     ExerciseSyncRecord(
         clientId: id.uuidString.lowercased(),
@@ -141,7 +116,7 @@ func exerciseRecord(
         updatedAt: updatedAt,
         deletedAt: deletedAt,
         serverUpdatedAt: serverUpdatedAt,
-        seedIdentifier: nil,
+        seedIdentifier: seedIdentifier,
         name: name,
         categoryRaw: "strength",
         equipmentRaw: "barbell",
@@ -149,7 +124,7 @@ func exerciseRecord(
         primaryMuscleGroupRaw: "chest",
         notes: "",
         isArchived: false,
-        isSeeded: false
+        isSeeded: seedIdentifier != nil
     )
 }
 

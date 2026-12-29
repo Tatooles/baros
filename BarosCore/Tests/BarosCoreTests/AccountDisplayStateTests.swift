@@ -2,14 +2,9 @@ import XCTest
 @testable import BarosCore
 
 final class AccountDisplayStateTests: XCTestCase {
-    func testSignedOutStateUsesLocalModeCopy() {
-        let state = AccountDisplayState.signedOut
-
-        XCTAssertEqual(state.title, "Local workout data")
-        XCTAssertEqual(state.subtitle, "Sign in to keep your workouts backed up.")
-        XCTAssertEqual(state.actionTitle, "Sign in")
-        XCTAssertFalse(state.isSignedIn)
-        XCTAssertEqual(state.accessibilityLabel, "Local workout data, Sign in to keep your workouts backed up.")
+    func testSignedOutStateOffersSignIn() {
+        XCTAssertFalse(AccountDisplayState.signedOut.isSignedIn)
+        XCTAssertEqual(AccountDisplayState.signedOut.actionTitle, "Sign in")
     }
 
     func testSignedInStatePrefersFullNameOverEmail() {

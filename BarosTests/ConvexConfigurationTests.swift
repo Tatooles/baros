@@ -54,14 +54,14 @@ final class ConvexConfigurationTests: XCTestCase {
             "Clerk Convex auth should use the standard OIDC provider config."
         )
     }
+}
 
-    private func sourceFileContents(_ relativePath: String) throws -> String {
-        let testFileURL = URL(fileURLWithPath: #filePath)
-        let projectRootURL = testFileURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        return try String(contentsOf: projectRootURL.appending(path: relativePath), encoding: .utf8)
-    }
+func sourceFileContents(_ relativePath: String) throws -> String {
+    let testFileURL = URL(fileURLWithPath: #filePath)
+    let projectRootURL = testFileURL
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    return try String(contentsOf: projectRootURL.appending(path: relativePath), encoding: .utf8)
 }
 
 @MainActor

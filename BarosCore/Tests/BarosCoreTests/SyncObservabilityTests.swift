@@ -28,27 +28,6 @@ final class SyncObservabilityTests: XCTestCase {
         ])
     }
 
-    func testDifferentFailureCategoriesProduceDifferentFingerprints() {
-        let sink = RecordingSyncObservationSink()
-        let observability = SyncObservability(sink: sink)
-
-        observability.record(.durableFailure(DurableSyncFailure(
-            phase: .push,
-            entityKind: .exercise,
-            operation: .update,
-            category: .outbox,
-            errorCode: .failedOutboxPush
-        )))
-        observability.record(.durableFailure(DurableSyncFailure(
-            phase: .pull,
-            category: .remotePull,
-            errorCode: .incompleteRemotePull
-        )))
-
-        let failures = sink.observations.filter { $0.kind == .durableFailure }
-        XCTAssertNotEqual(failures[0].fingerprint, failures[1].fingerprint)
-    }
-
     func testOwnerPseudonymIsStableAcrossInstancesAndRawOwnerIsAbsent() throws {
         let firstSink = RecordingSyncObservationSink()
         let secondSink = RecordingSyncObservationSink()

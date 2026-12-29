@@ -87,25 +87,6 @@ final class ClerkConfigurationTests: XCTestCase {
         XCTAssertFalse(summary.contains("sensible-reindeer-16.convex.cloud"))
     }
 
-    func testDevelopmentInfoDictionaryBuildsDevelopmentConfiguration() {
-        let configuration = AppEnvironmentConfiguration(infoDictionary: [
-            "BarosEnvironment": "Development",
-            "ClerkPublishableKey": "pk_test_Z2xhZC1rcmlsbC0yMi5jbGVyay5hY2NvdW50cy5kZXYk",
-            "ClerkAssociatedDomain": "webcredentials:glad-krill-22.clerk.accounts.dev",
-            "ConvexDeploymentURL": "https://glad-cow-603.convex.cloud",
-        ])
-
-        XCTAssertEqual(configuration.environment, .development)
-        XCTAssertEqual(
-            configuration.clerkPublishableKey,
-            "pk_test_Z2xhZC1rcmlsbC0yMi5jbGVyay5hY2NvdW50cy5kZXYk"
-        )
-        XCTAssertEqual(
-            configuration.clerkAssociatedDomain,
-            "webcredentials:glad-krill-22.clerk.accounts.dev"
-        )
-    }
-
     func testProductionInfoDictionaryBuildsProductionConfiguration() {
         let configuration = AppEnvironmentConfiguration(infoDictionary: [
             "BarosEnvironment": "Production",

@@ -24,18 +24,3 @@ final class ExercisePickerModeTests: XCTestCase {
         XCTAssertFalse(mode.isCurrent(sameNameVariant))
     }
 }
-
-final class ExercisePickerContentTests: XCTestCase {
-    private func exercise(
-        named name: String,
-        equipment: ExerciseEquipment = .barbell,
-        muscleGroup: ExerciseMuscleGroup = .chest
-    ) -> Exercise {
-        Exercise(
-            name: name,
-            category: .strength,
-            equipment: equipment,
-            primaryMuscleGroup: muscleGroup
-        )
-    }
-}

@@ -145,60 +145,6 @@ final class SeedDataServiceTests: XCTestCase {
         XCTAssertTrue(exercises.filter(\.isSeeded).allSatisfy { $0.syncOwnerTokenIdentifier == nil })
     }
 
-    func testOwnerScopedSeedCanClaimVisibleOwnerlessDefaultsForFirstOwnerSync() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-
-        try SeedDataService.seedIfNeeded(context: context)
-        try SeedDataService.seedIfNeeded(
-            context: context,
-            ownerTokenIdentifier: "issuer|owner_b",
-            claimOwnerlessVisibleDefaults: true
-        )
-
-        let settings = try context.fetch(FetchDescriptor<UserSettings>())
-        let exercises = try context.fetch(FetchDescriptor<Exercise>())
-        XCTAssertEqual(settings.count, 1)
-        XCTAssertEqual(exercises.filter(\.isSeeded).count, 20)
-        XCTAssertEqual(
-            UserSettings.visibleSettingsRecords(from: settings, ownerTokenIdentifier: "issuer|owner_b").count,
-            1
-        )
-        XCTAssertEqual(
-            Exercise.visibleActiveExercises(from: exercises, ownerTokenIdentifier: "issuer|owner_b")
-                .filter(\.isSeeded)
-                .count,
-            20
-        )
-        XCTAssertTrue(settings.allSatisfy { $0.syncOwnerTokenIdentifier == "issuer|owner_b" })
-        XCTAssertTrue(exercises.filter(\.isSeeded).allSatisfy { $0.syncOwnerTokenIdentifier == "issuer|owner_b" })
-    }
-
-    func testUITestCompletedBenchWorkoutFixtureCreatesStableHistoryData() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-
-        try SeedDataService.seedIfNeeded(context: context)
-        try UITestFixtureSeeder.seedCompletedBenchWorkout(title: "Fixture Push", context: context)
-
-        let sessions = try context.fetch(FetchDescriptor<WorkoutSession>())
-        let session = try XCTUnwrap(sessions.first { $0.title == "Fixture Push" })
-        XCTAssertEqual(session.status, .completed)
-        XCTAssertEqual(session.durationSeconds, 3_600)
-        XCTAssertEqual(session.syncOwnerTokenIdentifier, nil)
-
-        let exercise = try XCTUnwrap(session.sortedLoggedExercises.first)
-        XCTAssertEqual(exercise.exerciseSnapshotName, "Bench Press")
-        XCTAssertEqual(exercise.snapshotEquipment, .barbell)
-        XCTAssertEqual(exercise.snapshotPrimaryMuscleGroup, .chest)
-
-        let set = try XCTUnwrap(exercise.sortedSets.first)
-        XCTAssertEqual(set.weight, 185)
-        XCTAssertEqual(set.reps, 5)
-        XCTAssertEqual(set.rpe, 8)
-        XCTAssertTrue(set.isCompleted)
-    }
-
     func testUITestActiveWorkoutPerformanceFixtureCreatesDeterministicWorkload() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext

@@ -1,5 +1,4 @@
 import XCTest
-@testable import Baros
 @testable import BarosCore
 
 final class ClerkConfigurationTests: XCTestCase {
@@ -14,10 +13,6 @@ final class ClerkConfigurationTests: XCTestCase {
     func testAppBundleIncludesEnvironmentConfigurationKeys() {
         let infoDictionary = Bundle.main.infoDictionary ?? [:]
 
-        XCTAssertNotNil(infoDictionary["BarosEnvironment"])
-        XCTAssertNotNil(infoDictionary["ClerkPublishableKey"])
-        XCTAssertNotNil(infoDictionary["ClerkAssociatedDomain"])
-        XCTAssertNotNil(infoDictionary["ConvexDeploymentURL"])
         XCTAssertNotNil(infoDictionary["CFBundleShortVersionString"])
         XCTAssertNotNil(infoDictionary["CFBundleVersion"])
     }

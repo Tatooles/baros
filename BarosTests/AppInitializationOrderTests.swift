@@ -1,6 +1,4 @@
-@testable import BarosCore
 import XCTest
-@testable import Baros
 
 final class AppInitializationOrderTests: XCTestCase {
     func testConvexClientIsInitializedAfterClerkConfiguration() throws {
@@ -45,16 +43,5 @@ final class AppInitializationOrderTests: XCTestCase {
         XCTAssertTrue(appSource.contains("SyncScheduler(observability: syncObservability)"))
         XCTAssertTrue(appSource.contains("observability: syncObservability"))
         XCTAssertFalse(appSource.contains("import Sentry"))
-    }
-
-    private func sourceFileContents(_ relativePath: String) throws -> String {
-        let testFileURL = URL(fileURLWithPath: #filePath)
-        let projectRootURL = testFileURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        return try String(
-            contentsOf: projectRootURL.appending(path: relativePath),
-            encoding: .utf8
-        )
     }
 }

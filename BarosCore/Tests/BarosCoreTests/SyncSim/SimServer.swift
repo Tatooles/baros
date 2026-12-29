@@ -38,7 +38,6 @@ final class SimServer {
         case missing(code: String)
     }
 
-    static let syncedKinds: [SyncEntityKind] = [.exercise, .workoutSession, .loggedExercise, .loggedSet]
     /// Small pages, so every pull pages.
     var pageLimit = 4
     private(set) var rows: [SyncEntityKind: [String: Row]] = [:]
@@ -421,7 +420,6 @@ enum SimPayload {
     private func decoded(_ fields: SimMergeRule.Fields) throws -> SimPayload {
         var fields = fields
         if case .loggedExercise = self { fields["sendsSupersetGroupID"] = false as NSNumber }
-        if case .set = self, fields["sendsDurationSeconds"] == nil { fields["sendsDurationSeconds"] = false as NSNumber }
         let data = try JSONSerialization.data(withJSONObject: fields)
         let decoder = JSONDecoder()
         return switch self {

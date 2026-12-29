@@ -1,6 +1,5 @@
 import XCTest
 @testable import Baros
-@testable import BarosCore
 
 final class AccountDisplayStateTests: XCTestCase {
     func testPrivacyDeletionActionPrefersAccountDeletionWhenAuthenticatedWithoutOwner() {

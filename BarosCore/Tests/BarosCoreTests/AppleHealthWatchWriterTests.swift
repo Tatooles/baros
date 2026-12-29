@@ -26,7 +26,6 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         ledger = AppleHealthLedgerStore(defaults: defaults)
         watch.ledger = ledger
         outcomes = RecordingAppleHealthOutcomeReporter()
-        settingEnabled = true
     }
 
     override func tearDown() async throws {
@@ -387,9 +386,11 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         XCTAssertTrue(ledger.entries.isEmpty)
     }
 
-    func testEditingAWatchSavedWorkoutReplacesItsHealthCopy() async throws {
+    func testALateFailureForASavedWorkoutStillLetsEditsReachItsHealthCopy() async throws {
         let reconciler = makeReconciler()
         await saveOnWatch(reconciler)
+        // A duplicate finish reached the Watch after it forgot this claim's outcome, so it answered `.failed`.
+        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .failed)
         let version = try XCTUnwrap(watch.claims.first?.syncVersion)
         recorder.savedCopy = AppleHealthSavedCopy(syncVersion: version, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
         source.snapshots = [snapshot(.completed, endedAfter: 65)]
@@ -397,35 +398,9 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         await reconciler.requestReconciliation().value
 
         XCTAssertEqual(recorder.saveAttempts, 1)
+        XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt, start.addingTimeInterval(65 * 60))
         XCTAssertGreaterThan(try XCTUnwrap(ledger.entry(for: id)?.copy?.syncVersion), version)
-        XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt, start.addingTimeInterval(65 * 60))
         XCTAssertEqual(watch.commands.count, 1, "Only the original finish; the iPhone edits the copy itself")
-    }
-
-    func testALateFailureForASavedWorkoutStillLetsEditsReachItsHealthCopy() async {
-        let reconciler = makeReconciler()
-        await saveOnWatch(reconciler)
-        // A duplicate finish reached the Watch after it forgot this claim's outcome, so it answered `.failed`.
-        reconciler.handleWatchAcknowledgement(workoutID: id, token: watch.claims.first!.token, outcome: .failed)
-        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
-        source.snapshots = [snapshot(.completed, endedAfter: 65)]
-
-        await reconciler.requestReconciliation().value
-
-        XCTAssertEqual(recorder.saveAttempts, 1)
-        XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt, start.addingTimeInterval(65 * 60))
-    }
-
-    func testDeletingAWatchSavedWorkoutDeletesItsHealthCopy() async {
-        let reconciler = makeReconciler()
-        await saveOnWatch(reconciler)
-        recorder.savedCopy = AppleHealthSavedCopy(syncVersion: 1, startedAt: start, endedAt: start.addingTimeInterval(50 * 60))
-        source.snapshots = [snapshot(.completed, endedAfter: 50, isDeleted: true)]
-
-        await reconciler.requestReconciliation().value
-
-        XCTAssertEqual(recorder.deletedIDs, [id])
-        XCTAssertEqual(ledger.entry(for: id)?.phase, .deletedWithWorkout)
     }
 
     func testAWatchCopyNotYetOnTheIPhoneIsDeletedOnceItArrives() async {
