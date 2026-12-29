@@ -2585,7 +2585,6 @@ final class BarosUITests: XCTestCase {
         let bottomRow = app.descendants(matching: .any)["SetAccessibilityBottomRow-0-0"]
         XCTAssertTrue(topRow.waitToExist(timeout: 3))
         XCTAssertTrue(bottomRow.waitToExist(timeout: 3))
-        XCTAssertTrue(app.staticTexts["SetPreviousLabel-0-0"].exists)
         XCTAssertTrue(app.staticTexts["SetWeightLabel-0-0"].exists)
         XCTAssertTrue(app.staticTexts["SetRepsLabel-0-0"].exists)
         XCTAssertGreaterThanOrEqual(bottomRow.frame.minY, topRow.frame.maxY)
@@ -3369,7 +3368,7 @@ final class BarosUITests: XCTestCase {
         openFirstPastWorkout(in: app)
         confirmStartFromPastWorkout(in: app)
 
-        XCTAssertTrue(app.buttons["SetPreviousValue-0-0"].waitToExist(timeout: 3))
+        XCTAssertTrue(app.textFields["SetWeightField-0-0"].waitToExist(timeout: 3))
         XCTAssertFalse(app.staticTexts["Pause at the bottom\nKeep wrists stacked"].exists)
         XCTAssertFalse(app.staticTexts["Previous workout narrative"].exists)
     }
@@ -3543,7 +3542,7 @@ final class BarosUITests: XCTestCase {
     }
 
     @MainActor
-    func testPreviousFillsAndOverridesASetInAWorkoutStartedFromThePast() {
+    func testLastTimeAppearsUnderANumberOnlyOnceItChanges() {
         let app = makeApp(completedBenchWorkoutTitles: ["Past Push"])
         app.launch()
 
@@ -3555,27 +3554,33 @@ final class BarosUITests: XCTestCase {
         XCTAssertTrue(app.textFields["WorkoutTitle"].waitToExist(timeout: 3))
         XCTAssertEqual(app.textFields["WorkoutTitle"].value as? String, "Past Push")
 
-        let previousValue = app.buttons["SetPreviousValue-0-0"]
-        XCTAssertTrue(previousValue.waitToExist(timeout: 3))
-        XCTAssertEqual(previousValue.label, "Previous: 185 × 5")
-        XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "Suggested 185")
+        let weight = app.textFields["SetWeightField-0-0"]
+        let lastWeight = app.staticTexts["SetWeightLast-0-0"]
+        XCTAssertTrue(weight.waitToExist(timeout: 3))
+        XCTAssertEqual(weight.value as? String, "Suggested 185")
         XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "Suggested 5")
-        previousValue.tap()
-        XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "185")
-        XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "5")
-        XCTAssertTrue(app.buttons["SetCompletionButton-0-0"].exists)
-        XCTAssertEqual(app.buttons["SetCompletionButton-0-0"].label, "Mark set complete")
+        XCTAssertFalse(lastWeight.exists)
+        let restingFrame = weight.frame
 
-        // Previous also replaces a value typed since, and is off while the set is complete.
-        replaceText(in: app.textFields["SetWeightField-0-0"], with: "130")
-        previousValue.tap()
-        XCTAssertEqual(app.textFields["SetWeightField-0-0"].value as? String, "185")
-        XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "5")
+        weight.tap()
+        XCTAssertFalse(lastWeight.exists, "The gray number is still last time's")
+        weight.typeText("195")
+        XCTAssertTrue(lastWeight.waitToExist(timeout: 3))
+        XCTAssertEqual(lastWeight.label, "Last time 185")
+        XCTAssertFalse(app.staticTexts["SetRepsLast-0-0"].exists)
+        XCTAssertEqual(weight.frame.height, restingFrame.height, accuracy: 0.5, "The row doesn't grow")
         dismissKeyboardIfNeeded(in: app)
+
         app.buttons["SetCompletionButton-0-0"].tap()
-        XCTAssertFalse(previousValue.isEnabled)
-        app.buttons["SetCompletionButton-0-0"].tap()
-        XCTAssertTrue(previousValue.isEnabled)
+        XCTAssertEqual(weight.value as? String, "195")
+        XCTAssertEqual(app.textFields["SetRepsField-0-0"].value as? String, "5")
+        XCTAssertTrue(lastWeight.exists)
+
+        app.buttons["AddSetButton-0"].tap()
+        let extraWeight = app.textFields["SetWeightField-0-1"]
+        XCTAssertTrue(extraWeight.waitToExist(timeout: 3))
+        XCTAssertEqual(extraWeight.value as? String, "Suggested 195")
+        XCTAssertFalse(app.staticTexts["SetWeightLast-0-1"].exists)
     }
 
     @MainActor

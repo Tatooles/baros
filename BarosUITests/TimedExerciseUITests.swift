@@ -21,8 +21,8 @@ final class TimedExerciseUITests: XCTestCase {
         let time = app.buttons["SetTimeField-0-0"]
         XCTAssertTrue(time.waitToExist(timeout: 3))
         XCTAssertFalse(app.textFields["SetRepsField-0-0"].exists)
-        XCTAssertEqual(app.buttons["SetPreviousValue-0-0"].label, "Previous: 1:00")
-        XCTAssertEqual(app.buttons["SetPreviousValue-1-0"].label, "Previous: 70 × 1:30")
+        XCTAssertEqual(time.value as? String, "Suggested 1 minute")
+        XCTAssertEqual(app.textFields["SetWeightField-1-0"].value as? String, "Suggested 70")
         attachScreenshot("Timed exercises before logging", app: app)
 
         time.tap()
@@ -42,9 +42,10 @@ final class TimedExerciseUITests: XCTestCase {
         app.buttons["SetCompletionButton-0-0"].tap()
         XCTAssertTrue(waitUntil(timeout: 3) { app.buttons["SetCompletionButton-0-0"].label == "Mark set incomplete" })
         XCTAssertEqual(time.value as? String, "1 minute, 30 seconds")
+        XCTAssertEqual(app.staticTexts["SetTimeLast-0-0"].label, "Last time 1:00")
 
         app.buttons["SetCompletionButton-0-1"].tap()
-        XCTAssertTrue(waitForValue(app.buttons["SetTimeField-0-1"], "1 minute, 30 seconds"))
+        XCTAssertTrue(waitForValue(app.buttons["SetTimeField-0-1"], "45 seconds"))
 
         app.buttons["SetCompletionButton-0-2"].tap()
         XCTAssertTrue(waitUntil(timeout: 3) { app.buttons["SetCompletionButton-0-2"].label == "Mark set incomplete" })
