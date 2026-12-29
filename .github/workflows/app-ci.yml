@@ -1,5 +1,7 @@
 name: App CI
 
+# GitHub often runs short of Macs, so the Mac tests run only when something they build, read or run
+# changes. The list below names each ci_scripts file they use.
 on:
   pull_request:
   push:
@@ -15,7 +17,9 @@ on:
       - "BarosUITests/**"
       - "Baros.xcodeproj/**"
       - "LiftingLog.xcodeproj/**"
-      - "ci_scripts/**"
+      - "ci_scripts/report_retried_tests.py"
+      - "ci_scripts/simulator-services.json"
+      - "ci_scripts/slim_simulator.sh"
       - "Config/**"
       - "scripts/xcode/**"
       - "convex/auth.config.ts"
@@ -40,6 +44,7 @@ jobs:
       pull-requests: read
     outputs:
       changed: ${{ steps.tested.outputs.already == 'true' && 'false' || steps.detect.outputs.changed }}
+      phone: ${{ steps.phone.outputs.changed }}
 
     steps:
       - name: Check out repository history
@@ -86,7 +91,9 @@ jobs:
             'BarosUITests/**' \
             'Baros.xcodeproj/**' \
             'LiftingLog.xcodeproj/**' \
-            'ci_scripts/**' \
+            ci_scripts/report_retried_tests.py \
+            ci_scripts/simulator-services.json \
+            ci_scripts/slim_simulator.sh \
             'Config/**' \
             'scripts/xcode/**' \
             convex/auth.config.ts \
@@ -95,6 +102,23 @@ jobs:
           else
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
+
+      # A change to only the tests or CI would build the same phone app as main.
+      - name: Detect changes to the app itself
+        id: phone
+        if: github.event_name == 'pull_request' && steps.detect.outputs.changed == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=true
+          if git diff --quiet "${BASE_SHA}...${HEAD_SHA}" -- \
+            Baros BarosCore BarosLiveActivity BarosWatch Baros.xcodeproj Config scripts/xcode \
+            ':(exclude)BarosCore/Tests' ':(exclude)Config/BarosTests.xcconfig' \
+            ':(exclude)Config/BarosUITests.xcconfig'; then
+            changed=false
+          fi
+          echo "changed=${changed}" >> "${GITHUB_OUTPUT}"
 
       # A PR that was up to date when it merged leaves main with exactly the files its checks
       # tested. Anything unexpected leaves "already" unset, so the tests run.
@@ -398,7 +422,7 @@ jobs:
     needs: [app-changes, baros-core-tests, ios-unit-tests, ios-ui-smoke]
     if: >-
       github.event_name == 'pull_request' &&
-      needs.app-changes.outputs.changed == 'true' &&
+      needs.app-changes.outputs.phone == 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: macos-26

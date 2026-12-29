@@ -3,7 +3,36 @@ import SwiftData
 import SwiftUI
 import UIKit
 
+/// Finds the active workout. SwiftData refetches a query on every save, so this view's body runs
+/// after every set, and `AppShellContent` is rebuilt only when the answer changes.
 struct AppShellView: View {
+    @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
+    let navigationState: AppNavigationState
+    let activeWorkoutEngine: ActiveWorkoutEngine
+    let workoutLiveActivityCoordinator: WorkoutLiveActivityCoordinator
+    @Query(filter: WorkoutSession.activeRows, sort: \.startedAt, order: .reverse)
+    private var activeSessions: [WorkoutSession]
+
+    var body: some View {
+        let activeSession = WorkoutSession.visibleActiveSessions(
+            from: activeSessions,
+            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
+        ).first
+        AppShellContent(
+            navigationState: navigationState,
+            activeWorkoutEngine: activeWorkoutEngine,
+            workoutLiveActivityCoordinator: workoutLiveActivityCoordinator,
+            activeSession: activeSession,
+            activeSessionID: activeSession?.id,
+            hasUnfinishedWorkout: activeSessions.contains { !$0.isDeleted }
+        )
+        .equatable()
+    }
+}
+
+/// Rebuilding this view also re-sends the environment to the workout sheet, which then redraws every
+/// label and field in the workout.
+private struct AppShellContent: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.modelContext) private var modelContext
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
@@ -11,18 +40,16 @@ struct AppShellView: View {
     @Bindable var navigationState: AppNavigationState
     @Bindable var activeWorkoutEngine: ActiveWorkoutEngine
     let workoutLiveActivityCoordinator: WorkoutLiveActivityCoordinator
+    let activeSession: WorkoutSession?
+    /// A save reports every property of the workout as changed, so reading even `activeSession.id`
+    /// in `body` would rebuild this view after every set.
+    let activeSessionID: UUID?
+    /// Includes a workout the current owner can't see.
+    let hasUnfinishedWorkout: Bool
     private let firstRunStore = FirstRunExperienceStore()
     @State private var launchPresentation: LaunchExperiencePresentation?
     @State private var hasMadeLaunchExperienceDecision = false
     @State private var prepareActiveWorkoutForMinimization: (() -> Void)?
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
-
-    private var activeSession: WorkoutSession? {
-        WorkoutSession.visibleActiveSessions(
-            from: sessions,
-            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-        ).first
-    }
 
     var body: some View {
         tabShell
@@ -121,7 +148,7 @@ struct AppShellView: View {
                 }
                 .accessibilityDynamicTypeForUITesting()
             }
-            .onChange(of: activeSession?.id, initial: true) { _, sessionID in
+            .onChange(of: activeSessionID, initial: true) { _, sessionID in
                 if sessionID != nil {
                     launchPresentation = nil
                 }
@@ -140,10 +167,9 @@ struct AppShellView: View {
             )
             .appleHealthIntegration(
                 controller: appleHealthController,
-                sessions: sessions,
-                activeSessionID: activeSession?.id
+                activeSessionID: activeSessionID
             )
-            .onChange(of: activeSession?.id, initial: true) { _, _ in
+            .onChange(of: activeSessionID, initial: true) { _, _ in
                 activeWorkoutEngine.clearSetSaveIfInaccessible(in: activeSession)
             }
             .onChange(of: currentOwnerCoordinator.localDataOwnerTokenIdentifier, initial: true) { _, owner in
@@ -164,7 +190,7 @@ struct AppShellView: View {
         return hasMadeLaunchExperienceDecision && launchPresentation == nil
             && firstRunStore.state.hasCompletedOnboarding
             && !activeWorkoutEngine.isAccountTransitionInProgress
-            && !sessions.contains { $0.status == .active && !$0.isDeleted }
+            && !hasUnfinishedWorkout
             && !navigationState.isActiveWorkoutPresented
     }
 
@@ -296,7 +322,7 @@ struct AppShellView: View {
 
         switch LaunchExperienceCoordinator.decision(
             currentOwnerState: currentOwnerCoordinator.state,
-            activeWorkoutID: activeSession?.id
+            activeWorkoutID: activeSessionID
         ) {
         case .deferUntilOwnerScopeResolves:
             return
@@ -343,6 +369,17 @@ struct AppShellView: View {
 
         firstRunStore.markWhatsNewSeen(version: release.version)
         firstRunStore.markAppVersionProcessed(AppBuildInfo.current.version)
+    }
+}
+
+extension AppShellContent: @MainActor Equatable {
+    static func == (lhs: AppShellContent, rhs: AppShellContent) -> Bool {
+        lhs.navigationState === rhs.navigationState
+            && lhs.activeWorkoutEngine === rhs.activeWorkoutEngine
+            && lhs.workoutLiveActivityCoordinator === rhs.workoutLiveActivityCoordinator
+            && lhs.activeSession === rhs.activeSession
+            && lhs.activeSessionID == rhs.activeSessionID
+            && lhs.hasUnfinishedWorkout == rhs.hasUnfinishedWorkout
     }
 }
 
@@ -396,7 +433,7 @@ private struct ActiveWorkoutPresentationCompletionObserver: UIViewControllerRepr
 }
 
 /// The only view in the shell that reads sync state. That state changes at every step of a sync and
-/// every upload saves an outbox entry, so reading either in `AppShellView` rebuilds every tab.
+/// every upload saves an outbox entry, so reading either in `AppShellContent` rebuilds every tab.
 private struct GlobalSyncFailureNotice: View {
     @Environment(SyncScheduler.self) private var syncScheduler
     @Environment(\.syncRecoveryAction) private var syncRecoveryAction
