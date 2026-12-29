@@ -411,7 +411,6 @@ final class CompletedWorkoutDateEditTests: XCTestCase {
         let container = try SwiftDataTestSupport.makeDiskBackedContainer(storeURL: storeURL)
         let context = container.mainContext
         let reopened = try XCTUnwrap(context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.id == sessionID })).first)
-        XCTAssertEqual(reopened.id, sessionID)
         XCTAssertEqual(reopened.startedAt, date("2026-09-05T21:30:17Z"))
         XCTAssertEqual(reopened.endedAt, date("2026-09-05T22:24:24Z"))
         XCTAssertEqual(reopened.sortedLoggedExercises.first?.sortedSets.first?.id, setID)

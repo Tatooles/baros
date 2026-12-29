@@ -177,34 +177,7 @@ final class SyncOutboxRecorderTests: XCTestCase {
         XCTAssertTrue(try fetchEntries(context).isEmpty)
     }
 
-    func testAttemptedCreateDeletedBeforeAckBecomesDelete() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let recorder = SyncOutboxRecorder()
-        let entityID = UUID(uuidString: "00000000-0000-0000-0000-000000001004")!
-        let createdAt = Date(timeIntervalSince1970: 100)
-        let attemptedAt = Date(timeIntervalSince1970: 150)
-        let deletedAt = Date(timeIntervalSince1970: 200)
-
-        try recorder.recordCreate(entityKind: .exercise, entityID: entityID, ownerTokenIdentifier: nil, context: context, now: createdAt)
-        let createdEntry = try XCTUnwrap(fetchEntries(context).first)
-        recorder.markInFlight(createdEntry, now: attemptedAt)
-
-        try recorder.recordDelete(entityKind: .exercise, entityID: entityID, ownerTokenIdentifier: nil, context: context, now: deletedAt)
-        try context.save()
-
-        let entry = try XCTUnwrap(fetchEntries(context).first)
-        XCTAssertEqual(try fetchEntries(context).count, 1)
-        XCTAssertEqual(entry.operation, .delete)
-        XCTAssertEqual(entry.status, .pending)
-        XCTAssertEqual(entry.createdAt, deletedAt)
-        XCTAssertEqual(entry.updatedAt, deletedAt)
-        XCTAssertEqual(entry.lastAttemptAt, attemptedAt)
-        XCTAssertEqual(entry.attemptCount, 1)
-        XCTAssertNil(entry.lastErrorMessage)
-    }
-
-    func testRemoveCompletedLeavesPendingDeleteAfterInFlightCreateChanges() throws {
+    func testDeleteAfterAttemptedCreateStaysPendingWhenTheCreateIsRemoved() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
         let recorder = SyncOutboxRecorder()
@@ -229,6 +202,7 @@ final class SyncOutboxRecorderTests: XCTestCase {
         XCTAssertEqual(entry.updatedAt, deletedAt)
         XCTAssertEqual(entry.attemptCount, 1)
         XCTAssertEqual(entry.lastAttemptAt, attemptedAt)
+        XCTAssertNil(entry.lastErrorMessage)
     }
 
     func testUpdateUpgradesToDelete() throws {

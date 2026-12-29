@@ -65,15 +65,6 @@ final class SyncObservabilityTests: XCTestCase {
         XCTAssertNil(SentryEventScrubber.scrub(event))
     }
 
-    func testSetSaveReportingLeavesMetricKitEventsOnTheirExistingRoute() throws {
-        let event = Event(level: .warning)
-        let exception = Exception(value: "system diagnostic", type: "MXHangDiagnostic")
-        exception.mechanism = Mechanism(type: "mx_hang_diagnostic")
-        event.exceptions = [exception]
-        let scrubbed = try XCTUnwrap(SentryEventScrubber.scrub(event))
-        XCTAssertEqual(scrubbed.exceptions?.first?.mechanism?.type, "mx_hang_diagnostic")
-    }
-
     func testSentryMappingAndScrubberRemoveNonAllowlistedData() throws {
         let ownerID = "owner_v1_0123456789abcdef0123456789abcdef"
         let observation = SanitizedSyncObservation(

@@ -43,23 +43,11 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.authenticationClient.sendAuthenticationState(.unauthenticated)
         try await waitUntil { harness.authenticationClient.deliveredStateCount > delivered }
         XCTAssertEqual(harness.coordinator.state, .resolving(ownerTokenIdentifier: ownerA))
+        XCTAssertFalse(harness.syncScheduler.isCloudSyncAuthorized, "Local data access must not authorize cloud sync.")
         XCTAssertEqual(workout.status, .active)
         XCTAssertEqual(WorkoutSession.visibleActiveSessions(from: [workout],
             ownerTokenIdentifier: harness.coordinator.localDataOwnerTokenIdentifier).map(\.id), [workout.id])
         XCTAssertEqual(try engine.startBlankWorkout(ownerTokenIdentifier: ownerA, context: harness.context).id, workout.id)
-    }
-
-    func testStartWithoutActiveClerkSessionEntersLocalOnlyMode() async throws {
-        let harness = try CurrentOwnerCoordinatorHarness(
-            clerkOwner: nil,
-            schedulerMode: .unconfigured
-        )
-
-        harness.coordinator.start()
-        try await waitUntil { harness.coordinator.state == .localOnly }
-
-        XCTAssertNil(harness.syncScheduler.currentOwnerTokenIdentifier)
-        harness.finish()
     }
 
     func testDirectSignInReportsAuthenticationRecoveryUntilConvexAuthenticationSettles() async throws {
@@ -88,26 +76,6 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.finish()
     }
 
-    func testDirectUnauthenticatedStateRemainsIdleWhileClerkSessionIsActive() async throws {
-        let harness = try CurrentOwnerCoordinatorHarness(
-            clerkOwner: nil,
-            schedulerMode: .unconfigured
-        )
-
-        harness.coordinator.start()
-        try await waitUntil { harness.coordinator.state == .localOnly }
-
-        harness.setClerkOwner(ownerA)
-        harness.authenticationClient.sendAuthenticationState(.unauthenticated)
-        try await waitUntil {
-            harness.coordinator.state == .resolving(ownerTokenIdentifier: ownerA)
-                && !harness.coordinator.isRecoveringAuthentication
-        }
-
-        XCTAssertFalse(harness.coordinator.isRecoveringAuthentication)
-        harness.finish()
-    }
-
     func testRepeatedStartOnlyObservesAndRecoversAuthenticationOnce() async throws {
         let harness = try CurrentOwnerCoordinatorHarness(
             schedulerMode: .unconfigured
@@ -120,9 +88,6 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
             harness.authenticationClient.observeAuthenticationStatesCallCount == 1
                 && harness.authenticationClient.loginFromCacheCallCount == 1
         }
-
-        XCTAssertEqual(harness.authenticationClient.observeAuthenticationStatesCallCount, 1)
-        XCTAssertEqual(harness.authenticationClient.loginFromCacheCallCount, 1)
         harness.finish()
     }
 
@@ -578,7 +543,7 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.finish()
     }
 
-    func testForegroundRecoversAfterStartupAuthenticationFails() async throws {
+    func testForegroundThenNetworkRecoveryReauthenticatesAndRequestsQueuedSync() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
 
         try await startAndWaitForFailedLogin(harness)
@@ -588,22 +553,8 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
             harness.coordinator.state == .active(ownerTokenIdentifier: ownerA)
                 && harness.syncScheduler.lastSyncedAt != nil
         }
-
         XCTAssertEqual(harness.authenticationClient.loginFromCacheCallCount, 2)
         XCTAssertEqual(harness.syncScheduler.requestCount, 1)
-        harness.finish()
-    }
-
-    func testNetworkRecoveryReauthenticatesAndRequestsQueuedSyncNormally() async throws {
-        let harness = try CurrentOwnerCoordinatorHarness()
-
-        try await startAndWaitForFailedLogin(harness)
-        harness.succeedLogin(as: ownerA)
-        harness.coordinator.appDidEnterForeground()
-        try await waitUntil {
-            harness.coordinator.state == .active(ownerTokenIdentifier: ownerA)
-                && harness.syncScheduler.lastSyncedAt != nil
-        }
         let completedSyncCount = harness.syncScheduler.requestCount
         let completedFetchCount = harness.syncClient.fetchRequests.count
 
@@ -831,8 +782,6 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
                 && !harness.syncScheduler.isSyncing
                 && !harness.syncScheduler.hasQueuedSyncRequest
         }
-
-        XCTAssertFalse(harness.syncScheduler.hasQueuedSyncRequest)
         harness.finish()
     }
 
@@ -1012,26 +961,6 @@ final class CurrentOwnerCoordinatorTests: XCTestCase {
         harness.finish()
     }
 
-    func testKnownLocalDataOwnerRemainsWhileOfflineAndResolving() async throws {
-        let harness = try CurrentOwnerCoordinatorHarness()
-
-        harness.coordinator.start()
-        try await waitUntil {
-            harness.coordinator.state == .resolving(ownerTokenIdentifier: ownerA)
-        }
-        harness.syncScheduler.updateNetworkAvailability(.unavailable)
-        harness.authenticationClient.sendAuthenticationState(.unauthenticated)
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        XCTAssertEqual(harness.coordinator.state, .resolving(ownerTokenIdentifier: ownerA))
-        XCTAssertEqual(harness.coordinator.localDataOwnerTokenIdentifier, ownerA)
-        XCTAssertFalse(
-            harness.syncScheduler.isCloudSyncAuthorized,
-            "Local data access must not authorize cloud sync."
-        )
-        harness.finish()
-    }
-
     func testLocalDataOwnerChangesInvalidateObservers() async throws {
         let harness = try CurrentOwnerCoordinatorHarness()
         harness.coordinator.start()
@@ -1118,7 +1047,6 @@ private final class CurrentOwnerCoordinatorHarness {
 
     init(
         clerkOwner: String? = ownerA,
-        sessionIdentifier: String = "session_a",
         cachedOwner: String? = nil,
         schedulerMode: TestSchedulerMode = .configured,
         clerkWaitsUntilResumed: Bool = false,
@@ -1142,7 +1070,7 @@ private final class CurrentOwnerCoordinatorHarness {
         }
 
         clerkSessionProvider = TestCurrentOwnerClerkSessionProvider(
-            state: Self.clerkState(owner: clerkOwner, sessionIdentifier: sessionIdentifier),
+            state: Self.clerkState(owner: clerkOwner, sessionIdentifier: "session_a"),
             waitsUntilResumed: clerkWaitsUntilResumed
         )
         authenticationClient = TestCurrentOwnerAuthenticationClient()
@@ -1282,7 +1210,7 @@ private final class TestCurrentOwnerClerkSessionProvider: CurrentOwnerClerkSessi
 private final class TestCurrentOwnerAuthenticationClient: CurrentOwnerAuthenticationClient {
     private let states: AsyncStream<CurrentOwnerConvexAuthenticationState>
     private let continuation: AsyncStream<CurrentOwnerConvexAuthenticationState>.Continuation
-    var loginResult: Result<String, Error>
+    var loginResult: Result<String, Error> = .failure(TestAuthenticationError())
     var waitsForLoginResume = false
     private var loginContinuations: [CheckedContinuation<Result<String, Error>, Never>] = []
     private(set) var observeAuthenticationStatesCallCount = 0
@@ -1294,11 +1222,10 @@ private final class TestCurrentOwnerAuthenticationClient: CurrentOwnerAuthentica
         !loginContinuations.isEmpty
     }
 
-    init(loginResult: Result<String, Error> = .failure(TestAuthenticationError())) {
+    init() {
         let stream = AsyncStream<CurrentOwnerConvexAuthenticationState>.makeStream()
         states = stream.stream
         continuation = stream.continuation
-        self.loginResult = loginResult
     }
 
     func observeAuthenticationStates(
@@ -1341,7 +1268,7 @@ private final class TestCurrentOwnerAuthenticationClient: CurrentOwnerAuthentica
 
 private struct TestAuthenticationError: Error {}
 
-private extension Data {
+extension Data {
     func base64URLEncodedString() -> String {
         base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")

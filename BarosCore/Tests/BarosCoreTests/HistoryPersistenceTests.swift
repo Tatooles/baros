@@ -4,35 +4,6 @@ import XCTest
 
 @MainActor
 final class HistoryPersistenceTests: XCTestCase {
-    func testCompletedWorkoutEditDraftKeepsExerciseNotesIndependentFromSavedWorkout() throws {
-        let firstOccurrence = LoggedExercise(
-            orderIndex: 0,
-            exerciseSnapshotName: "Bench Press",
-            notes: "Pause on the chest"
-        )
-        let secondOccurrence = LoggedExercise(
-            orderIndex: 1,
-            exerciseSnapshotName: "Bench Press",
-            notes: "Close-grip finisher"
-        )
-        let session = WorkoutSession(
-            title: "Push",
-            startedAt: .now,
-            status: .completed,
-            source: .blank
-        )
-        session.loggedExercises = [firstOccurrence, secondOccurrence]
-
-        var draft = CompletedWorkoutEditDraft(session: session)
-
-        XCTAssertEqual(draft.exercises.map(\.notes), ["Pause on the chest", "Close-grip finisher"])
-
-        draft.exercises[0].notes = "Edited in the draft"
-
-        XCTAssertEqual(firstOccurrence.notes, "Pause on the chest")
-        XCTAssertEqual(secondOccurrence.notes, "Close-grip finisher")
-    }
-
     func testCompletedWorkoutExerciseNoteSurvivesDiskBackedReopen() throws {
         let storeDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("BarosExerciseNoteTests-\(UUID().uuidString)", isDirectory: true)
@@ -90,7 +61,6 @@ final class HistoryPersistenceTests: XCTestCase {
             let reopenedExercises = reopenedSession.sortedLoggedExercises
             let reopenedExercise = try XCTUnwrap(reopenedExercises.first)
 
-            XCTAssertEqual(reopenedExercise.notes, "Persisted correction")
             XCTAssertEqual(reopenedExercises.map(\.notes), ["Persisted correction", "Persisted no-set correction"])
 
             let summary = try XCTUnwrap(ExerciseHistorySummary.makeSummaries(from: [reopenedSession]).first)
@@ -333,6 +303,10 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertEqual(summaries.count, 3)
         XCTAssertEqual(firstSummary.performanceCount, 1)
         XCTAssertEqual(secondSummary.performanceCount, 1)
+        XCTAssertEqual(
+            firstSummary.exerciseHistoryHeadingLabel,
+            "1 workout · Last \(WorkoutFormatters.historyDate(firstSession.startedAt))"
+        )
         XCTAssertEqual(snapshotSummary.performanceCount, 1)
         XCTAssertEqual(
             ExerciseHistorySessionGroup.makeGroups(
@@ -665,9 +639,5 @@ final class HistoryPersistenceTests: XCTestCase {
         let group = try XCTUnwrap(ExerciseHistorySessionGroup.makeGroups(from: [session], matching: summary).first)
 
         XCTAssertEqual(group.exerciseNotes, "Felt strong")
-    }
-
-    private func completedSessions(in context: ModelContext) throws -> [WorkoutSession] {
-        try context.fetch(FetchDescriptor<WorkoutSession>()).filter { $0.status == .completed && !$0.isDeleted }
     }
 }

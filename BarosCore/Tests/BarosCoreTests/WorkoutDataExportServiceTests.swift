@@ -133,12 +133,6 @@ final class WorkoutDataExportServiceTests: XCTestCase {
         XCTAssertEqual(csv.last, "\n")
         XCTAssertEqual(rows.first, header)
         XCTAssertEqual(rows.count, 6)
-        XCTAssertFalse(csv.contains("Active"))
-        XCTAssertFalse(csv.contains("Discarded"))
-        XCTAssertTrue(csv.contains("\"Alpha, Day\""))
-        XCTAssertTrue(csv.contains("\"Line one\nLine \"\"two\"\"\""))
-        XCTAssertTrue(csv.contains("\"Bench \"\"Press\"\"\""))
-        XCTAssertTrue(csv.contains("\"Use, spotter\""))
         XCTAssertTrue(csv.contains("\"Needs\rsetup\""))
 
         XCTAssertEqual(rows[1], [

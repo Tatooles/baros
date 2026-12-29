@@ -15,7 +15,6 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
     private var now = Date(timeIntervalSince1970: 1_800_000_060)
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
     private let id = UUID()
-    /// A confirmed copy with no recorded times or version.
     private let confirmedCopy = AppleHealthLedgerEntry.HealthCopy(
         writer: .thisDevice, syncVersion: nil, startedAt: nil, endedAt: nil, isSaveConfirmed: true
     )
@@ -28,7 +27,6 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         ledger = AppleHealthLedgerStore(defaults: defaults)
         outcomes = RecordingAppleHealthOutcomeReporter()
         sleeper = ManualSleeper()
-        settingEnabled = true
     }
 
     override func tearDown() async throws {
@@ -221,14 +219,13 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         recorder.saveFailure = nil
         await reconciler.requestReconciliation().value
         XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
+        XCTAssertEqual(recorder.fallbackSaves.count, 1)
+        XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .fallback, isConfirmed: true)])
 
         // Another workout's fallback then fails: it gets the first delay, not the old timer.
         let other = UUID()
         ledger.save(AppleHealthLedgerEntry(workoutID: other, state: .sessionLost(nil)))
-        source.snapshots.append(AppleHealthWorkoutSnapshot(
-            workoutID: other, status: .completed, startedAt: start, endedAt: start.addingTimeInterval(50 * 60),
-            updatedAt: start.addingTimeInterval(50 * 60), isDeleted: false, isVisible: true
-        ))
+        source.snapshots.append(completed(other, endedAfter: 50, updatedAfter: 50))
         recorder.saveFailure = .transient
         let retried = expectation(description: "A new retry timer started")
         sleeper.onSleep = { retried.fulfill() }
@@ -331,12 +328,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
             ledger.save(AppleHealthLedgerEntry(workoutID: workoutID, state: .recording(.init(startedAt: start, syncVersion: 1))))
         }
         recorder.liveIDs = [first, second]
-        source.snapshots = [first, second].map {
-            AppleHealthWorkoutSnapshot(
-                workoutID: $0, status: .completed, startedAt: start, endedAt: start.addingTimeInterval(50 * 60),
-                updatedAt: start.addingTimeInterval(50 * 60), isDeleted: false, isVisible: true
-            )
-        }
+        source.snapshots = [first, second].map { completed($0, endedAfter: 50, updatedAfter: 50) }
         recorder.onFinish = { [unowned self] in settingEnabled = false }
         let reconciler = makeReconciler()
 
@@ -395,23 +387,6 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertTrue(recorder.deletedIDs.isEmpty)
         XCTAssertEqual(ledger.entry(for: id)?.phase, .abandoned)
         XCTAssertEqual(outcomes.recorded, [.abandoned(.workoutRemoved)])
-    }
-
-    func testTransientFallbackFailureRetriesOnTheNextPass() async {
-        ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(nil)))
-        source.snapshots = [snapshot(.completed, endedAfter: 50)]
-        recorder.saveFailure = .transient
-        let reconciler = makeReconciler()
-
-        await reconciler.requestReconciliation().value
-        XCTAssertEqual(ledger.entry(for: id)?.phase, .sessionLost)
-
-        recorder.saveFailure = nil
-        await reconciler.requestReconciliation().value
-
-        XCTAssertEqual(recorder.fallbackSaves.count, 1)
-        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
-        XCTAssertEqual(outcomes.recorded, [.saved(by: .iPhone, method: .fallback, isConfirmed: true)])
     }
 
     func testTerminalSaveFailureStopsRetrying() async {
@@ -512,10 +487,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         ledger.save(AppleHealthLedgerEntry(workoutID: removed, state: .removedInHealth))
         ledger.save(AppleHealthLedgerEntry(workoutID: abandonedAndGone, state: .abandoned))
         ledger.save(AppleHealthLedgerEntry(workoutID: savedAndGone, state: .saved(confirmedCopy)))
-        source.snapshots = [AppleHealthWorkoutSnapshot(
-            workoutID: removed, status: .completed, startedAt: start, endedAt: start.addingTimeInterval(50 * 60),
-            updatedAt: start, isDeleted: false, isVisible: true
-        )]
+        source.snapshots = [completed(removed, endedAfter: 50, updatedAfter: 0)]
 
         let reconciler = makeReconciler()
         await reconciler.requestReconciliation().value
@@ -659,9 +631,9 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         XCTAssertTrue(ledger.entries.isEmpty)
     }
 
-    private func completed(endedAfter minutes: Double, updatedAfter updated: Double, isDeleted: Bool = false) -> AppleHealthWorkoutSnapshot {
+    private func completed(_ workoutID: UUID? = nil, endedAfter minutes: Double, updatedAfter updated: Double, isDeleted: Bool = false) -> AppleHealthWorkoutSnapshot {
         AppleHealthWorkoutSnapshot(
-            workoutID: id, status: .completed, startedAt: start,
+            workoutID: workoutID ?? id, status: .completed, startedAt: start,
             endedAt: start.addingTimeInterval(minutes * 60), updatedAt: start.addingTimeInterval(updated * 60),
             isDeleted: isDeleted, isVisible: true
         )
@@ -672,19 +644,6 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
             writer: .thisDevice, syncVersion: 1,
             startedAt: start, endedAt: start.addingTimeInterval(50 * 60), isSaveConfirmed: isConfirmed
         ))))
-    }
-
-    func testEditReplacesTheExistingCopy() async {
-        saveConfirmed()
-        recorder.savedIDs = [id]
-        source.snapshots = [completed(endedAfter: 65, updatedAfter: 120)]
-        let reconciler = makeReconciler()
-
-        await reconciler.requestReconciliation().value
-
-        XCTAssertEqual(recorder.fallbackSaves, [id])
-        XCTAssertEqual(ledger.entry(for: id)?.copy?.endedAt,start.addingTimeInterval(65 * 60))
-        XCTAssertEqual(ledger.entry(for: id)?.phase, .saved)
     }
 
     func testRefusedReplacementReachesTheSameCopyOnTheNextPass() async {

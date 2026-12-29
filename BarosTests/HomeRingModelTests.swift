@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import SwiftUI
 import XCTest
 @testable import Baros

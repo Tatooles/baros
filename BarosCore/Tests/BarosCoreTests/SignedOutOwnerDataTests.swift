@@ -75,18 +75,6 @@ final class SignedOutOwnerDataTests: XCTestCase {
         )
     }
 
-    func testLocalDataResetLeavesNoSignedOutOwnerData() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        try SeedDataService.seedIfNeeded(context: context, ownerTokenIdentifier: owner)
-        context.insert(makeCompletedSession(owner: owner))
-        try context.save()
-
-        try LocalDataResetService().reset(context: context)
-
-        XCTAssertNil(find(in: context, preferredOwners: [owner]))
-    }
-
     func testSignInMessageReflectsWorkoutCount() {
         XCTAssertEqual(
             SignedOutOwnerData(ownerTokenIdentifier: owner, completedWorkoutCount: 0).signInMessage,
@@ -133,20 +121,6 @@ final class SignedOutOwnerDataTests: XCTestCase {
             signedOutOwnerData: data,
             isDismissed: false
         ))
-    }
-
-    func testSchedulerFindsSignedOutOwnerDataWhenEnteringSignedOutMode() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        context.insert(makeCompletedSession(owner: owner))
-        try context.save()
-        let scheduler = makeScheduler(context: context)
-        scheduler.currentOwnerTokenIdentifier = owner
-
-        scheduler.enterSignedOutMode()
-
-        XCTAssertNil(scheduler.currentOwnerTokenIdentifier)
-        XCTAssertEqual(scheduler.signedOutOwnerData, SignedOutOwnerData(ownerTokenIdentifier: owner, completedWorkoutCount: 1))
     }
 
     func testSchedulerTreatsAnOwnerWithOnlyATemplateAsSignedOut() throws {

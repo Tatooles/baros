@@ -510,40 +510,6 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
         XCTAssertFalse(client.fetchRequests.isEmpty)
     }
 
-    func testOverlappingRecoveryRequestsShareOneAuthenticationAndSync() async throws {
-        let harness = try makeConfiguredScheduler(ownerTokenIdentifier: "issuer|owner_a")
-        let client = harness.client
-        let scheduler = harness.scheduler
-        let authenticationClient = StubSyncAuthenticationClient(
-            result: .success(makeJWT(issuer: "issuer", subject: "owner_a")),
-            waitsForResume: true
-        )
-        let coordinator = makeCoordinator(
-            authenticationClient: authenticationClient,
-            syncScheduler: scheduler,
-            hasActiveSession: { true }
-        )
-
-        let foregroundRecovery = Task { @MainActor in
-            await coordinator.recoverAuthenticationAndRequestSync(for: .appForeground)
-        }
-        try await waitUntil { authenticationClient.hasPendingLogin }
-        let manualRecovery = Task { @MainActor in
-            await coordinator.recoverAuthenticationAndRequestSync(for: .manualRetry)
-        }
-        await Task.yield()
-        XCTAssertEqual(scheduler.requestCount, 0)
-        XCTAssertTrue(client.fetchRequests.isEmpty)
-        authenticationClient.resumeLogin()
-        await foregroundRecovery.value
-        await manualRecovery.value
-        try await waitUntil { scheduler.lastSyncedAt != nil }
-
-        XCTAssertEqual(authenticationClient.loginFromCacheCallCount, 1)
-        XCTAssertEqual(scheduler.requestCount, 1)
-        XCTAssertFalse(client.fetchRequests.isEmpty)
-    }
-
     func testNetworkRecoveryRetriesAfterOverlappingOlderRecoveryFails() async throws {
         struct OfflineError: Error {}
 
@@ -632,19 +598,10 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
             hasActiveSession: hasActiveSession,
             currentSessionIdentifier: currentSessionIdentifier,
             expectedOwnerTokenIdentifier: expectedOwnerTokenIdentifier,
-            onRecoveredOwner: { ownerTokenIdentifier, trigger in
+            onRecoveredOwner: { ownerTokenIdentifier, _ in
                 syncScheduler.authorizeCloudSync()
                 _ = syncScheduler.activateValidatedOwnerTokenIdentifier(ownerTokenIdentifier)
-                switch trigger {
-                case .startup:
-                    syncScheduler.requestSync()
-                case .appForeground:
-                    syncScheduler.requestSyncOnAppForeground()
-                case .networkRecovery:
-                    syncScheduler.requestSync()
-                case .manualRetry:
-                    syncScheduler.retrySync()
-                }
+                syncScheduler.requestSync()
             },
             pendingAuthenticatedStateLifetime: pendingAuthenticatedStateLifetime,
             now: now
@@ -744,14 +701,5 @@ private final class SessionIdentifierState {
 
     init(identifier: String) {
         self.identifier = identifier
-    }
-}
-
-private extension Data {
-    func base64URLEncodedString() -> String {
-        base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
     }
 }

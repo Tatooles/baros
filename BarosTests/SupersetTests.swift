@@ -1,13 +1,7 @@
-import CoreData
 import SwiftData
 import XCTest
 @testable import Baros
 @testable import BarosCore
-
-@MainActor
-final class SupersetGroupingTests: XCTestCase {
-    private let a = UUID(), b = UUID()
-}
 
 @MainActor
 final class SupersetWorkoutTests: XCTestCase {
@@ -66,13 +60,6 @@ final class SupersetWorkoutTests: XCTestCase {
         let upload = try XCTUnwrap(client.upsertedLoggedExercises.last { $0.clientId == exercise.id.uuidString.lowercased() })
         XCTAssertEqual(upload.notes, "Edited after upgrading")
         XCTAssertFalse(ConvexSyncArgumentMapper.loggedExerciseRecord(upload).keys.contains("supersetGroupID"))
-    }
-
-    private func grouped(_ session: WorkoutSession, _ positions: [Int]) -> Bool {
-        let ids = session.sortedLoggedExercises.map(\.supersetGroupID)
-        guard let group = ids[positions[0]] else { return false }
-        let members = ids.indices.filter { ids[$0] == group }
-        return members == positions
     }
 
     private func makeWorkout(

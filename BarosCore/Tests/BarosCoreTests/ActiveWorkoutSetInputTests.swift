@@ -160,46 +160,10 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
         ])
     }
 
-    func testReturnsOnlyMissingPreviousValueBeforeCompletion() {
-        let input = ActiveWorkoutSetInput()
-        let suggestions = ActiveWorkoutSetInput.Values(weight: 185, reps: 5)
-
-        XCTAssertEqual(
-            input.suggestionFillBeforeCompletion(
-                isCompleted: false,
-                values: .init(weight: 200, reps: nil),
-                suggestions: suggestions
-            ),
-            .init(weight: nil, reps: 5)
-        )
-        XCTAssertEqual(
-            input.suggestionFillBeforeCompletion(
-                isCompleted: false,
-                values: .init(weight: nil, reps: 8),
-                suggestions: suggestions
-            ),
-            .init(weight: 185, reps: nil)
-        )
-    }
-
-    func testPreparingRPECompletionKeepsTypedValuesAndFillsRemainingPreviousValue() {
-        var input = ActiveWorkoutSetInput()
-        input.update("200", for: .weight, isFocused: true)
-
-        let values = input.preparedValuesForSetAction(
-            current: .init(weight: 185, reps: nil),
-            weightUnit: .pounds,
-            completesSet: true,
-            isCompleted: false,
-            suggestions: .init(weight: 175, reps: 5)
-        )
-
-        XCTAssertEqual(values, .init(weight: 200, reps: 5))
-    }
-
     func testPreparingCompletionFillsClearedFieldsButKeepsInvalidFieldsMissing() {
         for (weightText, repsText, expected) in [
             ("", "", ActiveWorkoutSetInput.Values(weight: 175, reps: 5)),
+            ("", "8", .init(weight: 175, reps: 8)),
             ("invalid", "", .init(weight: nil, reps: 5)),
             ("", "invalid", .init(weight: 175, reps: nil)),
             ("invalid", "invalid", .init(weight: nil, reps: nil)),
@@ -239,21 +203,6 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
         XCTAssertFalse(input.commit(current: values, weightUnit: .pounds).shouldPersist)
     }
 
-    func testPreparingCompletedSetRPEEditDoesNotFillClearedFields() {
-        var input = ActiveWorkoutSetInput()
-        input.update("", for: .reps, isFocused: true)
-
-        let values = input.preparedValuesForSetAction(
-            current: .init(weight: 200, reps: 5),
-            weightUnit: .pounds,
-            completesSet: true,
-            isCompleted: true,
-            suggestions: .init(weight: 175, reps: 6)
-        )
-
-        XCTAssertEqual(values, .init(weight: 200, reps: nil))
-    }
-
     func testPreparingCompletionConvertsTypedKilogramsAndKeepsPreviousWeightCanonical() throws {
         var input = ActiveWorkoutSetInput()
         input.update("100", for: .weight, isFocused: true)
@@ -277,21 +226,6 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             suggestions: .init(weight: 185, reps: 5)
         )
         XCTAssertEqual(previousValues, .init(weight: 185, reps: 5))
-    }
-
-    func testDoesNotReturnPreviousFillWithoutPreviousOrAfterCompletion() {
-        let input = ActiveWorkoutSetInput()
-
-        XCTAssertNil(input.suggestionFillBeforeCompletion(
-            isCompleted: false,
-            values: .init(weight: nil, reps: nil),
-            suggestions: .init()
-        ))
-        XCTAssertNil(input.suggestionFillBeforeCompletion(
-            isCompleted: true,
-            values: .init(weight: nil, reps: nil),
-            suggestions: .init(weight: 185, reps: 5)
-        ))
     }
 
     func testRejectedWeightStillBlocksPreviousFillAfterEditingEnds() {

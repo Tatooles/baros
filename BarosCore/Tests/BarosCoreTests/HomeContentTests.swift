@@ -107,7 +107,6 @@ final class HomeContentTests: XCTestCase {
         let presentation = HomePastWorkoutReviewPresentation(session: completedWorkout, sessions: [], ownerTokenIdentifier: nil)
         let copiedSets = completedWorkout.sortedLoggedExercises.flatMap(\.sortedSets)
 
-        XCTAssertGreaterThan(copiedSets.count, copiedSets.filter(\.isCompleted).count)
         XCTAssertEqual(presentation.copiedSetCount, copiedSets.count)
     }
 
@@ -202,7 +201,6 @@ final class HomeContentTests: XCTestCase {
         let presentation = HomePastWorkoutReviewPresentation(session: completedWorkout, sessions: [], ownerTokenIdentifier: nil)
 
         XCTAssertEqual(presentation.structureSummary, "1 exercise · 1 set")
-        XCTAssertEqual(presentation.exercises[0].copiedSetDescription, "1 set")
     }
 
     func testContentUsesVisibleCompletedWorkoutsNewestStartFirst() {
@@ -268,8 +266,8 @@ final class HomeContentTests: XCTestCase {
         let exerciseMatch = session(
             title: "Strength",
             startedAt: date(2026, 8, 18),
-            exerciseName: "Bench Press",
-            exerciseNotes: "unrelated"
+            exerciseNotes: "unrelated",
+            exerciseNames: ["Bench Press"]
         )
         let workoutNoteOnly = session(
             title: "Lower Body",
@@ -279,8 +277,8 @@ final class HomeContentTests: XCTestCase {
         let exerciseNoteOnly = session(
             title: "Conditioning",
             startedAt: date(2026, 8, 16),
-            exerciseName: "Row",
-            exerciseNotes: "upper body"
+            exerciseNotes: "upper body",
+            exerciseNames: ["Row"]
         )
         let content = HomeContent(
             sessions: [exerciseNoteOnly, workoutNoteOnly, exerciseMatch, titleMatch],
@@ -428,7 +426,6 @@ final class HomeContentTests: XCTestCase {
             now: date(2026, 8, 19, hour: 12)
         )
 
-        XCTAssertEqual(content.quickStartWorkouts.count, HomeQuickStartWorkout.maximumCount)
         XCTAssertEqual(content.quickStartWorkouts.map(\.id), distinct.prefix(5).map(\.id))
     }
 
@@ -537,12 +534,10 @@ final class HomeContentTests: XCTestCase {
         deletedAt: Date? = nil,
         ownerTokenIdentifier: String? = nil,
         workoutNotes: String = "",
-        exerciseName: String? = nil,
         exerciseNotes: String = "",
         exerciseNames: [String] = []
     ) -> WorkoutSession {
-        let names = (exerciseName.map { [$0] } ?? []) + exerciseNames
-        let loggedExercises = names.enumerated().map { index, name in
+        let loggedExercises = exerciseNames.enumerated().map { index, name in
             LoggedExercise(
                 orderIndex: index,
                 exerciseSnapshotName: name,

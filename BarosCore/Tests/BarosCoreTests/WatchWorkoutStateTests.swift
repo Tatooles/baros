@@ -538,17 +538,6 @@ final class WatchWorkoutStateTests: XCTestCase {
         }
     }
 
-    func testOutcomeMemoryForgetsTheOldestFirst() {
-        let claims = claimsSortingBackwards
-        var memory = WatchOutcomeMemory()
-        for claim in claims {
-            memory.remember(.saved, for: claim)
-        }
-        XCTAssertNil(memory.entry(for: claims[0]))
-        XCTAssertEqual(memory.entry(for: claims[1])?.outcome, .saved)
-        XCTAssertEqual(memory.entry(for: claims[claims.count - 1])?.outcome, .saved, "the newest is kept")
-    }
-
     func testOutcomeMemoryKeepsItsOrderAcrossLaunches() throws {
         let suiteName = "WatchWorkoutStateTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -565,6 +554,7 @@ final class WatchWorkoutStateTests: XCTestCase {
         relaunched.remember(.discarded, for: claims[claims.count - 1])
 
         XCTAssertNil(relaunched.entry(for: claims[0]))
+        XCTAssertEqual(relaunched.entry(for: claims[1])?.outcome, .saved)
         XCTAssertEqual(relaunched.entry(for: claims[claims.count - 1])?.outcome, .discarded, "the newest is kept")
     }
 
@@ -627,12 +617,11 @@ private extension WatchWorkoutState {
     init(
         phase: Phase,
         storedClaim: WatchClaim? = nil,
-        recovery: Recovery = .settled,
         lastHeartRateSentAt: Date = .distantPast
     ) {
         self.init(storedClaim: storedClaim, outcomes: WatchOutcomeMemory())
         self.phase = phase
-        self.recovery = recovery
+        recovery = .settled
         self.lastHeartRateSentAt = lastHeartRateSentAt
     }
 }

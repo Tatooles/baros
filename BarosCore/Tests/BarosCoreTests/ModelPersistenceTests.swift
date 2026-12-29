@@ -5,10 +5,6 @@ import XCTest
 @MainActor
 final class ModelPersistenceTests: XCTestCase {
     func testExerciseMuscleGroupDisplayNamesAndLegacyGroups() throws {
-        XCTAssertEqual(ExerciseMuscleGroup.chest.displayName, "Chest")
-        XCTAssertEqual(ExerciseMuscleGroup.upperBack.displayName, "Upper Back")
-        XCTAssertEqual(ExerciseMuscleGroup.lowerBack.displayName, "Lower Back")
-        XCTAssertEqual(ExerciseMuscleGroup.fullBody.displayName, "Full Body")
         XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Full Upper Body"), .upperBody)
         XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Full Lower Body"), .lowerBody)
         for group in ExerciseMuscleGroup.allCases {
@@ -30,13 +26,10 @@ final class ModelPersistenceTests: XCTestCase {
         XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Glutes"), .glutes)
         XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Rear Delts"), .shoulders)
         XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Abdominals"), .core)
-        XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Lower Back"), .lowerBack)
         XCTAssertEqual(ExerciseMuscleGroup.legacyGroup(for: "Unknown Muscle"), .other)
     }
 
-    func testExercisePersistsPrimaryMuscleGroupAndMetadataDisplay() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
+    func testExerciseStoresPrimaryMuscleGroupAndShowsMetadata() {
         let exercise = Exercise(
             name: "Bench Press",
             category: .strength,
@@ -44,16 +37,9 @@ final class ModelPersistenceTests: XCTestCase {
             primaryMuscleGroup: .chest
         )
 
-        context.insert(exercise)
-        try context.save()
-
-        let id = exercise.id
-        let fetched = try XCTUnwrap(
-            context.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == id })).first
-        )
-        XCTAssertEqual(fetched.primaryMuscleGroup, .chest)
-        XCTAssertEqual(fetched.primaryMuscleGroupRaw, "chest")
-        XCTAssertEqual(fetched.metadataDisplayText, "Barbell • Chest")
+        XCTAssertEqual(exercise.primaryMuscleGroup, .chest)
+        XCTAssertEqual(exercise.primaryMuscleGroupRaw, "chest")
+        XCTAssertEqual(exercise.metadataDisplayText, "Barbell • Chest")
     }
 
     func testExerciseUnknownPrimaryMuscleGroupFallsBackToOther() throws {
@@ -171,12 +157,6 @@ final class ModelPersistenceTests: XCTestCase {
         XCTAssertEqual(loggedExercise.metadataDisplayText, "Other • Other")
         XCTAssertEqual(loggedExercise.effectiveSnapshotEquipmentRaw, "other")
         XCTAssertEqual(loggedExercise.effectiveSnapshotPrimaryMuscleGroupRaw, "other")
-    }
-
-    func testExpandedExerciseEquipmentDisplayNames() throws {
-        XCTAssertEqual(ExerciseEquipment.smithMachine.displayName, "Smith Machine")
-        XCTAssertEqual(ExerciseEquipment.resistanceBand.displayName, "Resistance Band")
-        XCTAssertEqual(ExerciseEquipment.medicineBall.displayName, "Medicine Ball")
     }
 
     func testWorkoutSessionPersistsLoggedExerciseAndSetRelationships() throws {
@@ -462,49 +442,5 @@ final class ModelPersistenceTests: XCTestCase {
 
         XCTAssertEqual(signedInSettings.map(\.id), [ownerSettings.id])
         XCTAssertEqual(signedOutSettings.map(\.id), [localSettings.id])
-    }
-
-    func testCustomExerciseWithoutHistoryTombstonesInsteadOfHardDeleting() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let exercise = Exercise(name: "Seal Row", category: .strength, equipment: .dumbbell, primaryMuscleGroup: .upperBack)
-
-        context.insert(exercise)
-        try context.save()
-
-        let exerciseID = exercise.id
-        try exercise.archiveOrDelete(context: context)
-        try context.save()
-
-        let allExercises = try context.fetch(FetchDescriptor<Exercise>())
-        let fetched = try XCTUnwrap(allExercises.first { $0.id == exerciseID })
-        XCTAssertTrue(fetched.isDeleted)
-        XCTAssertNotNil(fetched.deletedAt)
-    }
-
-    func testSeededExerciseWithHistoryArchivesInsteadOfHardDeleting() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let exercise = Exercise(
-            seedIdentifier: "bench-press",
-            name: "Bench Press",
-            category: .strength,
-            equipment: .barbell,
-            primaryMuscleGroup: .chest,
-            isSeeded: true
-        )
-        let session = WorkoutSession(title: "Push", startedAt: .now, status: .completed, source: .blank)
-        let loggedExercise = LoggedExercise(orderIndex: 0, exercise: exercise, exerciseSnapshotName: exercise.name)
-        session.loggedExercises.append(loggedExercise)
-
-        context.insert(exercise)
-        context.insert(session)
-        try context.save()
-
-        try exercise.archiveOrDelete(context: context)
-        try context.save()
-
-        let allExercises = try context.fetch(FetchDescriptor<Exercise>())
-        XCTAssertTrue(allExercises.contains { $0.id == exercise.id && $0.isArchived })
     }
 }

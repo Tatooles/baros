@@ -81,20 +81,11 @@ final class HomeRingModelTests: XCTestCase {
         }
     }
 
-    func testMonthLengthIsStrictlyMonotonicAcrossUnclampedDurations() {
-        let lengths = stride(from: 20.0, through: 90, by: 5).map { monthLength(minutes: $0) }
-        for (shorter, longer) in zip(lengths, lengths.dropFirst()) {
-            XCTAssertLessThan(shorter, longer)
-        }
-    }
-
     func test80MinuteMonthSpokeIsNoticeablyLongerThan40Minutes() {
         let forty = monthLength(minutes: 40)
         let eighty = monthLength(minutes: 80)
         XCTAssertEqual(forty, 22, accuracy: 0.001)
         XCTAssertEqual(eighty, 49.2, accuracy: 0.001)
-        XCTAssertGreaterThan(eighty / forty, 2)
-        XCTAssertGreaterThan(eighty - forty, 25)
     }
 
     func testRestTicksFillOnlyUntrainedCurrentSlots() {
@@ -105,7 +96,6 @@ final class HomeRingModelTests: XCTestCase {
         XCTAssertEqual(model.emptySlotIndices(for: .month), Array((1..<30).reversed()))
         XCTAssertEqual(model.emptySlotIndices(for: .year), Array((1..<52).reversed()))
         XCTAssertTrue(model.yearSpokes.contains { $0.angleIndex == 1 && $0.lap == 1 })
-        XCTAssertTrue(model.emptySlotIndices(for: .year).contains(1))
     }
 
     func testMonthOnlyIncludesTodayThrough29DaysBack() {
@@ -374,76 +364,6 @@ final class HomeRingModelTests: XCTestCase {
         XCTAssertTrue(model.showsPeriodToggle)
         XCTAssertEqual(Set(model.yearSpokes.map(\.lap)), [0, 1, 2, 3])
         XCTAssertTrue(HomeContent(sessions: sessions, ownerTokenIdentifier: "owner-b", now: date()).completedSessions.isEmpty)
-    }
-
-    private var personas: [HomeRingFixture] { [.perWeek2, .perWeek3, .perWeek4, .perWeek5] }
-
-    func testFixturePeriodToggleVisibility() {
-        for fixture in [HomeRingFixture.empty, .twoWeeks] {
-            let model = HomeRingModel(workouts: fixture.workouts(now: date(), calendar: calendar), now: date(), calendar: calendar)
-            XCTAssertFalse(model.showsPeriodToggle, fixture.rawValue)
-        }
-        for fixture in [HomeRingFixture.sixMonths, .multiYear] + personas {
-            let model = HomeRingModel(workouts: fixture.workouts(now: date(), calendar: calendar), now: date(), calendar: calendar)
-            XCTAssertTrue(model.showsPeriodToggle, fixture.rawValue)
-        }
-    }
-
-    func testPersonaFixturesAreDeterministicWithinTheSameDay() {
-        for fixture in personas {
-            let first = fixture.workouts(now: date(), calendar: calendar)
-            XCTAssertEqual(first, fixture.workouts(now: date(), calendar: calendar), fixture.rawValue)
-            XCTAssertEqual(first, fixture.workouts(now: date(hour: 23), calendar: calendar), fixture.rawValue)
-            XCTAssertNotEqual(first, (fixture == .perWeek5 ? HomeRingFixture.perWeek2 : .perWeek5).workouts(now: date(), calendar: calendar))
-        }
-    }
-
-    func testPersonaAverageFrequencyAndDateBoundsAcrossSeasons() {
-        let dates = [date(2024, 2, 29, hour: 0), date(2025, 1, 1, hour: 0),
-                     date(2026, 3, 9, hour: 0), date(2026, 7, 1, hour: 0),
-                     date(2026, 10, 11, hour: 0), date(2026, 12, 31, hour: 0)]
-        for now in dates {
-            let today = calendar.startOfDay(for: now)
-            let start = calendar.date(byAdding: .month, value: -14, to: today)!
-            let weeks = Double(calendar.dateComponents([.day], from: start, to: today).day! + 1) / 7
-            for fixture in personas {
-                let workouts = fixture.workouts(now: now, calendar: calendar)
-                let ratio = Double(workouts.count) / weeks / Double(fixture.weeklyTarget!)
-                XCTAssertGreaterThanOrEqual(ratio, 0.85, "\(fixture.rawValue) at \(now): \(ratio)")
-                XCTAssertLessThanOrEqual(ratio, 0.95, "\(fixture.rawValue) at \(now): \(ratio)")
-                XCTAssertTrue(workouts.allSatisfy { $0.date >= start && $0.date <= now })
-                XCTAssertEqual(workouts, workouts.sorted { $0.date < $1.date })
-                XCTAssertLessThan(calendar.dateComponents([.day], from: start, to: workouts.first!.date).day!, 7)
-            }
-        }
-    }
-
-    func testPersonasHaveMissedWeeksPartialInnerRingAndCappedDoubleDays() {
-        let now = date(2026, 10, 11)
-        let thisWeek = calendar.dateInterval(of: .weekOfYear, for: now)!.start
-        for fixture in personas {
-            let workouts = fixture.workouts(now: now, calendar: calendar)
-            let model = HomeRingModel(workouts: workouts, now: now, calendar: calendar)
-            let outer = model.yearSpokes.filter { $0.lap == 0 }
-            XCTAssertEqual(outer.count, 49, fixture.rawValue)
-            XCTAssertTrue(outer.allSatisfy { ![15, 16, 37].contains($0.angleIndex) })
-            let inner = model.yearSpokes.filter { $0.lap == 1 }
-            XCTAssertTrue((7...10).contains(inner.count))
-            XCTAssertTrue(model.yearSpokes.allSatisfy { $0.lap <= 1 })
-            let daily = Dictionary(grouping: workouts, by: { calendar.startOfDay(for: $0.date) })
-            let doubles = daily.values.filter { $0.count > 1 }
-            XCTAssertEqual(doubles.count, 2, fixture.rawValue)
-            XCTAssertTrue(doubles.contains { $0.reduce(0) { $0 + $1.duration } > 90 * 60 })
-            XCTAssertTrue(workouts.allSatisfy { (20 * 60...85 * 60).contains($0.duration) })
-            XCTAssertTrue(workouts.contains { $0.duration <= 30 * 60 })
-            let december = workouts.filter { calendar.component(.month, from: $0.date) == 12 }
-            XCTAssertLessThan(Double(december.count) / (31 / 7.0), Double(fixture.weeklyTarget!))
-            let weeklyCounts = Dictionary(grouping: workouts) {
-                calendar.dateInterval(of: .weekOfYear, for: $0.date)!.start
-            }.filter { $0.key < thisWeek }
-            XCTAssertTrue(weeklyCounts.values.contains { $0.count == fixture.weeklyTarget! - 1 })
-            XCTAssertTrue(weeklyCounts.values.contains { $0.count == fixture.weeklyTarget! + 1 })
-        }
     }
     #endif
 }

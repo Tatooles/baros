@@ -38,7 +38,6 @@ struct SimFleetReport {
 @MainActor
 final class SimFleet {
     static let simulationEpoch = Double(1_767_225_600) // 2026-01-01
-    private static let fastClockThresholdSeconds = 2.0
 
     let config: SimFleetConfig
     var rng: SimRng

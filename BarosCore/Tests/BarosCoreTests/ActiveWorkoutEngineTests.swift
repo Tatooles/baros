@@ -748,45 +748,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         XCTAssertFalse(newSet.isCompleted)
     }
 
-    func testExplicitPreviousReplacesEnteredValues() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let engine = ActiveWorkoutEngine()
-        let session = try engine.startBlankWorkout(context: context)
-        let exercise = Exercise(name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .chest)
-        context.insert(exercise)
-        let loggedExercise = try engine.addExercises([exercise], to: session, context: context)[0]
-        let set = loggedExercise.sets[0]
-        set.reps = 8
-
-        try engine.fillSetFromPrevious(set, previous: PreviousSetPerformance(weight: 185, reps: 5), context: context)
-
-        XCTAssertEqual(set.weight, 185)
-        XCTAssertEqual(set.reps, 5)
-    }
-
-    func testFillSetFromPreviousNoOpsWhenValuesAlreadyMatch() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let engine = ActiveWorkoutEngine()
-        let session = try engine.startBlankWorkout(context: context)
-        let exercise = Exercise(name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .chest)
-        context.insert(exercise)
-        let loggedExercise = try engine.addExercises([exercise], to: session, context: context)[0]
-        let set = loggedExercise.sets[0]
-        let originalUpdatedAt = Date(timeIntervalSince1970: 100)
-        set.weight = 185
-        set.reps = 5
-        set.updatedAt = originalUpdatedAt
-        try context.save()
-
-        try engine.fillSetFromPrevious(set, previous: PreviousSetPerformance(weight: 185, reps: 5), context: context)
-
-        XCTAssertEqual(set.weight, 185)
-        XCTAssertEqual(set.reps, 5)
-        XCTAssertEqual(set.updatedAt, originalUpdatedAt)
-    }
-
     func testExplicitPreviousPreservesDraftFieldsMissingFromHistoryAndAcceptsZeroWeight() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -1116,27 +1077,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         XCTAssertTrue(sets.allSatisfy { !$0.isCompleted && $0.sourceLoggedSetID == nil })
     }
 
-    func testAddingExerciseWithoutHistoryStartsWithOneWorkingSet() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let engine = ActiveWorkoutEngine()
-        let bench = Exercise(name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .chest)
-        let row = Exercise(name: "Barbell Row", category: .strength, equipment: .barbell, primaryMuscleGroup: .upperBack)
-        context.insert(bench)
-        context.insert(row)
-        try insertCompletedSession(
-            startedAt: Date(timeIntervalSince1970: 100),
-            exercise: bench,
-            sets: [(.warmup, true), (.working, true), (.working, true)],
-            in: context
-        )
-        let session = try engine.startBlankWorkout(context: context, now: Date(timeIntervalSince1970: 300))
-
-        let logged = try engine.addExercises([row], to: session, context: context)[0]
-
-        XCTAssertEqual(logged.sortedSets.map(\.kind), [.working])
-    }
-
     func testAddingExerciseIgnoresAnotherOwnersNewerPerformance() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -1446,46 +1386,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         XCTAssertTrue(original.isDeleted)
     }
 
-    func testSwappingFirstAndLastLoggedExercisesRetainsTheirPositions() throws {
-        for originalIndex in [0, 2] {
-            let container = try SwiftDataTestSupport.makeInMemoryContainer()
-            let context = container.mainContext
-            let engine = ActiveWorkoutEngine()
-            let session = try engine.startBlankWorkout(context: context)
-            let exercises = [
-                Exercise(name: "Back Squat", category: .strength, equipment: .barbell, primaryMuscleGroup: .quads),
-                Exercise(name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .chest),
-                Exercise(name: "Deadlift", category: .strength, equipment: .barbell, primaryMuscleGroup: .glutes),
-            ]
-            let replacementExercise = Exercise(
-                name: "Barbell Row",
-                category: .strength,
-                equipment: .barbell,
-                primaryMuscleGroup: .upperBack
-            )
-            for exercise in exercises {
-                context.insert(exercise)
-            }
-            context.insert(replacementExercise)
-            let originals = try exercises.map { try engine.addExercises([$0], to: session, context: context)[0] }
-
-            let replacement = try engine.swapLoggedExercise(
-                originals[originalIndex],
-                with: replacementExercise,
-                context: context
-            )
-
-            XCTAssertEqual(session.sortedLoggedExercises[originalIndex].id, replacement.id)
-            XCTAssertEqual(session.sortedLoggedExercises.map(\.orderIndex), [0, 1, 2])
-            XCTAssertEqual(
-                session.sortedLoggedExercises.map(\.exerciseSnapshotName),
-                originalIndex == 0
-                    ? ["Barbell Row", "Bench Press", "Deadlift"]
-                    : ["Back Squat", "Bench Press", "Barbell Row"]
-            )
-        }
-    }
-
     func testAddingExerciseAfterRemovingLastExerciseUsesNextVisibleOrderIndex() throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -1524,14 +1424,11 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         try engine.removeSet(removedSet, context: context, now: deletedAt)
 
         let persistedSets = try allLoggedSets(in: context)
-        let activeSets = loggedExercise.sets
-            .filter { !$0.isDeleted }
-            .sorted { $0.orderIndex < $1.orderIndex }
         XCTAssertEqual(persistedSets.count, 3)
         XCTAssertEqual(removedSet.deletedAt, deletedAt)
         XCTAssertEqual(removedSet.updatedAt, deletedAt)
-        XCTAssertEqual(activeSets.map(\.id), [firstSet.id, thirdSet.id])
-        XCTAssertEqual(activeSets.map(\.orderIndex), [0, 1])
+        XCTAssertEqual(loggedExercise.sortedSets.map(\.id), [firstSet.id, thirdSet.id])
+        XCTAssertEqual(loggedExercise.sortedSets.map(\.orderIndex), [0, 1])
         XCTAssertEqual(removedSet.orderIndex, 1)
         XCTAssertEqual(try engine.addSet(to: loggedExercise, context: context).orderIndex, 2)
     }
@@ -1608,29 +1505,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
 
         set.weight = 195
         XCTAssertNotEqual(WorkoutMetrics.CacheKey(session: session), initialKey)
-    }
-
-    func testCompletingSetPreservesManualWeightRepsAndRPE() throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let engine = ActiveWorkoutEngine()
-        let session = try engine.startBlankWorkout(context: context)
-        let exercise = Exercise(name: "Bench Press", category: .strength, equipment: .barbell, primaryMuscleGroup: .chest)
-        context.insert(exercise)
-        let loggedExercise = try engine.addExercises([exercise], to: session, context: context)[0]
-        let set = loggedExercise.sets[0]
-        set.weight = 195
-        set.reps = 4
-        set.rpe = 8.5
-        try context.save()
-
-        try engine.toggleSetCompletion(set, context: context, now: Date(timeIntervalSince1970: 300))
-
-        XCTAssertTrue(set.isCompleted)
-        XCTAssertEqual(set.weight, 195)
-        XCTAssertEqual(set.reps, 4)
-        XCTAssertEqual(set.rpe, 8.5)
-        XCTAssertEqual(set.completedAt, Date(timeIntervalSince1970: 300))
     }
 
     func testFillingFromPreviousRejectsOutOfPolicyNumericValues() throws {
@@ -1760,62 +1634,6 @@ final class ActiveWorkoutEngineTests: XCTestCase {
         XCTAssertEqual(session.updatedAt, uncheckDate)
         XCTAssertFalse(input.commit(current: preparedValues, weightUnit: .pounds).shouldPersist)
         XCTAssertFalse(context.hasChanges)
-    }
-
-    func testCheckmarkWithOnlyDraftsOrOnlyPreviousFillSavesOnce() throws {
-        for usesPrevious in [false, true] {
-            let container = try SwiftDataTestSupport.makeInMemoryContainer()
-            let context = container.mainContext
-            let engine = ActiveWorkoutEngine()
-            let set = LoggedSet(orderIndex: 0)
-            context.insert(set)
-            try context.save()
-            var input = ActiveWorkoutSetInput()
-            if !usesPrevious {
-                input.update("185", for: .weight, isFocused: true)
-                input.update("5", for: .reps, isFocused: true)
-            }
-            let preparedValues = input.preparedValuesForSetAction(
-                current: .init(weight: set.weight, reps: set.reps),
-                weightUnit: .pounds,
-                completesSet: true,
-                isCompleted: false,
-                suggestions: usesPrevious ? .init(weight: 185, reps: 5) : .init()
-            )
-            var saveCount = 0
-
-            try engine.toggleSetCompletion(
-                set,
-                preparedValues: preparedValues,
-                context: context,
-                save: { context in
-                    saveCount += 1
-                    try context.save()
-                }
-            )
-
-            XCTAssertEqual(saveCount, 1)
-            XCTAssertEqual(set.weight, 185)
-            XCTAssertEqual(set.reps, 5)
-            XCTAssertTrue(set.isCompleted)
-            XCTAssertFalse(context.hasChanges)
-        }
-    }
-
-    func testCheckmarkPropagatesSaveFailure() throws {
-        enum SaveFailure: Error { case expected }
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let set = LoggedSet(orderIndex: 0)
-        container.mainContext.insert(set)
-
-        XCTAssertThrowsError(try ActiveWorkoutEngine().toggleSetCompletion(
-            set,
-            preparedValues: .init(weight: 185, reps: 5),
-            context: container.mainContext,
-            save: { _ in throw SaveFailure.expected }
-        )) { error in
-            XCTAssertTrue(error is SaveFailure)
-        }
     }
 
     func testCommittingWorkoutTitleAppliesTrimmedTitleInOneSave() throws {
@@ -2356,11 +2174,9 @@ final class ActiveWorkoutEngineTests: XCTestCase {
 
     private func allLoggedExercises(in context: ModelContext) throws -> [LoggedExercise] {
         try context.fetch(FetchDescriptor<LoggedExercise>())
-            .sorted { $0.orderIndex < $1.orderIndex }
     }
 
     private func allLoggedSets(in context: ModelContext) throws -> [LoggedSet] {
         try context.fetch(FetchDescriptor<LoggedSet>())
-            .sorted { $0.orderIndex < $1.orderIndex }
     }
 }

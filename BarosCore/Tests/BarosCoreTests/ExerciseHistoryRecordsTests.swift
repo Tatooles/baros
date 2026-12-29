@@ -33,10 +33,8 @@ final class ExerciseHistoryRecordsTests: XCTestCase {
 
     func testHeavyHighRepSetOutranksLighterTenRepSet() throws {
         let lighter = makeSession(sets: [LoggedSet(orderIndex: 0, weight: 115, reps: 10, isCompleted: true)])
-        lighter.startedAt = Date(timeIntervalSince1970: 1_000)
         let heavier = LoggedSet(orderIndex: 0, weight: 160, reps: 15, isCompleted: true)
-        let newer = makeSession(sets: [heavier])
-        newer.startedAt = Date(timeIntervalSince1970: 2_000)
+        let newer = makeSession(startedAt: 2_000, sets: [heavier])
 
         let result = try records(from: [newer, lighter])
 
@@ -51,9 +49,7 @@ final class ExerciseHistoryRecordsTests: XCTestCase {
     func testTiedRecordsPreferMoreRepsOverNewerWorkout() throws {
         let fifteen = LoggedSet(orderIndex: 0, weight: 160, reps: 15, isCompleted: true)
         let older = makeSession(sets: [fifteen])
-        older.startedAt = Date(timeIntervalSince1970: 1_000)
-        let newer = makeSession(sets: [LoggedSet(orderIndex: 0, weight: 160, reps: 12, isCompleted: true)])
-        newer.startedAt = Date(timeIntervalSince1970: 2_000)
+        let newer = makeSession(startedAt: 2_000, sets: [LoggedSet(orderIndex: 0, weight: 160, reps: 12, isCompleted: true)])
 
         let result = try records(from: [newer, older])
 
@@ -108,8 +104,7 @@ final class ExerciseHistoryRecordsTests: XCTestCase {
         let olderSet = LoggedSet(orderIndex: 0, weight: 225, reps: 5, isCompleted: true)
         let newerSet = LoggedSet(orderIndex: 0, weight: 225, reps: 5, isCompleted: true)
         let older = makeSession(sets: [olderSet])
-        let newer = makeSession(sets: [newerSet])
-        newer.startedAt = Date(timeIntervalSince1970: 2_000)
+        let newer = makeSession(startedAt: 2_000, sets: [newerSet])
         let summary = try XCTUnwrap(ExerciseHistorySummary.makeSummaries(from: [older, newer]).first)
         let groups = ExerciseHistorySessionGroup.makeGroups(from: [older, newer], matching: summary)
 
@@ -235,14 +230,11 @@ final class ExerciseHistoryRecordsTests: XCTestCase {
             LoggedSet(orderIndex: 0, weight: 200, reps: 5, isCompleted: true),
             LoggedSet(orderIndex: 1, weight: 205, reps: 3, isCompleted: true),
         ])
-        older.startedAt = Date(timeIntervalSince1970: 1_000)
-        let ineligible = makeSession(sets: [LoggedSet(orderIndex: 0, weight: 225, reps: 12, kind: .warmup, isCompleted: true)])
-        ineligible.startedAt = Date(timeIntervalSince1970: 2_000)
-        let newer = makeSession(sets: [
+        let ineligible = makeSession(startedAt: 2_000, sets: [LoggedSet(orderIndex: 0, weight: 225, reps: 12, kind: .warmup, isCompleted: true)])
+        let newer = makeSession(startedAt: 3_000, sets: [
             LoggedSet(orderIndex: 0, weight: 225, reps: 1, kind: .warmup, isCompleted: true),
             LoggedSet(orderIndex: 1, weight: 210, reps: 6, isCompleted: true),
         ])
-        newer.startedAt = Date(timeIntervalSince1970: 3_000)
 
         let result = try records(from: [newer, ineligible, older])
 
@@ -262,10 +254,10 @@ final class ExerciseHistoryRecordsTests: XCTestCase {
         XCTAssertEqual(MeasurementUnit.kilograms.recordNumber(fromCanonicalPounds: 235, isEstimate: false), "106.59")
     }
 
-    private func makeSession(sets: [LoggedSet]) -> WorkoutSession {
+    private func makeSession(startedAt: TimeInterval = 1_000, sets: [LoggedSet]) -> WorkoutSession {
         WorkoutSession(
             title: "Upper Body",
-            startedAt: Date(timeIntervalSince1970: 1_000),
+            startedAt: Date(timeIntervalSince1970: startedAt),
             status: .completed,
             source: .blank,
             loggedExercises: [LoggedExercise(

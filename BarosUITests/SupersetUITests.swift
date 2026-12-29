@@ -187,7 +187,6 @@ final class SupersetUITests: XCTestCase {
         grip.press(forDuration: 0.6, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 4)
         attachScreenshot("Reorder after hovering", app: app)
         let label = app.staticTexts["ReorderStabilityProbe"].value as? String ?? ""
-        print("Native reorder slot changes: \(label)")
         let moves = Int(label) ?? -1
         XCTAssertGreaterThanOrEqual(moves, 0, "The probe must report its measurement")
         XCTAssertLessThan(moves, 6, "One row boundary must not repeatedly rearrange cells")

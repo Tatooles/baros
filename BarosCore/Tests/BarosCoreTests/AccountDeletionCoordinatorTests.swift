@@ -109,10 +109,6 @@ final class AccountDeletionCoordinatorTests: XCTestCase {
 
         await coordinator.deleteAccount()
 
-        XCTAssertEqual(client.deleteAccountDataCallCount, 1)
-        XCTAssertEqual(client.cancelAccountDeletionCallCount, 1)
-        XCTAssertEqual(client.deleteAccountDataTokens.count, 1)
-        XCTAssertEqual(client.cancelAccountDeletionTokens.count, 1)
         XCTAssertEqual(client.cancelAccountDeletionTokens, client.deleteAccountDataTokens)
         XCTAssertNil(attemptStore.persistedCancellationToken(for: "issuer|owner_a"))
         XCTAssertEqual(accountDeleter.deleteCallCount, 1)

@@ -40,7 +40,6 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
         AppleHealthLedgerEntry(workoutID: id, state: state)
     }
 
-    /// A session started at the workout's start.
     private func session(version: Int64 = 1) -> AppleHealthLedgerEntry.Session {
         AppleHealthLedgerEntry.Session(startedAt: start, syncVersion: version)
     }

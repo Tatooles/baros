@@ -11,25 +11,14 @@ final class WorkoutAccountTransitionTests: XCTestCase {
         XCTAssertFalse(h.gate.needsResolution)
     }
 
-    func testCancelPreservesOwnerAndActiveWorkout() async throws {
-        let h = try Harness()
-        let session = try h.start()
-        await h.request()
-        XCTAssertTrue(h.gate.needsResolution)
-        h.gate.cancel()
-        XCTAssertNil(h.gate.errorMessage)
-        await h.gate.resolve(.discard)
-        XCTAssertEqual(h.calls, 0)
-        XCTAssertEqual(session.status, .active)
-        XCTAssertEqual(h.owner, "issuer|a")
-    }
-
     func testChoiceAfterCancellationReportsThatNothingChanged() async throws {
         for resolution in [WorkoutAccountTransition.Resolution.finish, .discard] {
             let h = try Harness()
             let session = try h.start()
             await h.request()
+            XCTAssertTrue(h.gate.needsResolution)
             h.gate.cancel()
+            XCTAssertNil(h.gate.errorMessage)
             await h.gate.resolve(resolution)
             XCTAssertEqual(h.calls, 0)
             XCTAssertEqual(session.status, .active)
@@ -94,7 +83,6 @@ final class WorkoutAccountTransitionTests: XCTestCase {
             XCTAssertEqual(session.status, .active)
             XCTAssertNil(session.endedAt)
             XCTAssertEqual(h.calls, 0)
-            XCTAssertEqual(h.owner, "issuer|a")
             XCTAssertNotNil(h.gate.errorMessage)
             XCTAssertTrue(try h.context.fetch(FetchDescriptor<SyncOutboxEntry>()).isEmpty)
         }
@@ -109,7 +97,7 @@ final class WorkoutAccountTransitionTests: XCTestCase {
         XCTAssertEqual(h.owner, "issuer|b")
         XCTAssertEqual(session.syncOwnerTokenIdentifier, "issuer|a")
         let entries = try h.context.fetch(FetchDescriptor<SyncOutboxEntry>())
-        XCTAssertTrue(entries.allSatisfy { $0.ownerTokenIdentifier == "issuer|a" })
+        XCTAssertEqual(Set(entries.map(\.ownerTokenIdentifier)), ["issuer|a"])
     }
 
     func testOwnerChangeAndNewWorkoutInvalidatePendingConfirmation() async throws {
@@ -232,7 +220,6 @@ final class WorkoutAccountTransitionTests: XCTestCase {
         await h.gate.request { throw Failure.expected }
         await h.gate.resolve(.finish)
         XCTAssertEqual(session.status, .completed)
-        XCTAssertEqual(h.owner, "issuer|a")
         XCTAssertNotNil(h.gate.errorMessage)
     }
 

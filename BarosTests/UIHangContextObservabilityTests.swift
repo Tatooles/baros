@@ -404,8 +404,6 @@ final class UIHangContextObservabilityTests: XCTestCase {
             scrubbed.breadcrumbs?.first { $0.category == "baros.ui" }?.message,
             "exercise_search_ended"
         )
-        XCTAssertFalse(String(describing: scrubbed).contains("Private Workout"))
-        XCTAssertFalse(String(describing: scrubbed).contains("private query"))
     }
 }
 

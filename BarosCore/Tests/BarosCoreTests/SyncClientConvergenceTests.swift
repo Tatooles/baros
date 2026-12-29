@@ -66,34 +66,18 @@ final class SyncClientConvergenceTests: XCTestCase {
                        "The kept record is pulled again, so a push without a verdict cannot strand the server's version.")
     }
 
-    func testServerTombstoneAppliesOverAWaitingEdit() async throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let exercise = ownedExercise("Local Edit", context: context)
-        try SyncOutboxRecorder().recordUpdate(entityKind: .exercise, entityID: exercise.id, ownerTokenIdentifier: owner, context: context, now: start)
-        try markBootstrapped(context)
-
-        let client = FakeSyncClient()
-        client.fetchResponses = [
-            exerciseResponse([exerciseRecord(id: exercise.id, name: "Deleted", updatedAt: 1_700_000_000, deletedAt: 1_700_000_000, serverUpdatedAt: 30)], cursor: 30),
-        ]
-        try await SyncCoordinator(client: client, clock: { self.start }).run(ownerTokenIdentifier: owner, context: context)
-
-        XCTAssertNotNil(exercise.deletedAt)
-    }
-
-    func testServerTombstoneRetiresABlockedEditOfTheRecord() async throws {
-        for operation in [SyncOperation.update, .delete] {
-            try await assertServerTombstoneRetiresABlockedEntry(operation: operation)
+    func testServerTombstoneRetiresBlockedAndWaitingEditsOfTheRecord() async throws {
+        for (operation, status) in [(SyncOperation.update, SyncOutboxStatus.blocked), (.delete, .blocked), (.update, .pending)] {
+            try await assertServerTombstoneRetiresAnEntry(operation: operation, status: status)
         }
     }
 
-    private func assertServerTombstoneRetiresABlockedEntry(operation: SyncOperation) async throws {
+    private func assertServerTombstoneRetiresAnEntry(operation: SyncOperation, status: SyncOutboxStatus) async throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
-        let exercise = ownedExercise("Blocked Edit", context: context)
+        let exercise = ownedExercise("Local Edit", context: context)
         context.insert(SyncOutboxEntry(
-            entityKind: .exercise, entityID: exercise.id, operation: operation, status: .blocked,
+            entityKind: .exercise, entityID: exercise.id, operation: operation, status: status,
             ownerTokenIdentifier: owner, createdAt: start, updatedAt: start, attemptCount: 9
         ))
         try markBootstrapped(context, upgraded: true)
@@ -207,14 +191,10 @@ final class SyncClientConvergenceTests: XCTestCase {
         context.insert(bench)
         try SyncOutboxRecorder().recordUpdate(entityKind: .exercise, entityID: bench.id, ownerTokenIdentifier: nil, context: context, now: start)
         try context.save()
-        var tombstone = exerciseRecord(id: remoteID, name: "Bench Press", updatedAt: 20, deletedAt: 25, serverUpdatedAt: 31)
-        tombstone = ExerciseSyncRecord(
-            clientId: tombstone.clientId, createdAt: 10, updatedAt: 20, deletedAt: 25, serverUpdatedAt: 31,
-            seedIdentifier: "bench-press", name: "Bench Press", categoryRaw: "strength", equipmentRaw: "barbell",
-            primaryMuscleRaw: "Chest", primaryMuscleGroupRaw: "chest", notes: "", isArchived: false, isSeeded: true
-        )
         let client = FakeSyncClient()
-        client.fetchResponses = [exerciseResponse([tombstone], cursor: 31)]
+        client.fetchResponses = [exerciseResponse([exerciseRecord(
+            id: remoteID, name: "Bench Press", updatedAt: 20, deletedAt: 25, serverUpdatedAt: 31, seedIdentifier: "bench-press"
+        )], cursor: 31)]
 
         try await SyncCoordinator(client: client).run(ownerTokenIdentifier: owner, context: context)
 
@@ -266,10 +246,8 @@ final class SyncClientConvergenceTests: XCTestCase {
         context.insert(template)
         try context.save()
         let remoteID = UUID()
-        var response = exerciseResponse([ExerciseSyncRecord(
-            clientId: remoteID.uuidString.lowercased(), createdAt: 10, updatedAt: 20, deletedAt: nil, serverUpdatedAt: 31,
-            seedIdentifier: "bench-press", name: "Bench Press", categoryRaw: "strength", equipmentRaw: "barbell",
-            primaryMuscleRaw: "Chest", primaryMuscleGroupRaw: "chest", notes: "", isArchived: false, isSeeded: true
+        var response = exerciseResponse([exerciseRecord(
+            id: remoteID, name: "Bench Press", updatedAt: 20, serverUpdatedAt: 31, seedIdentifier: "bench-press"
         )], cursor: 31)
         // The server still holds the template as this device uploaded it before.
         response.workoutTemplates = [WorkoutTemplateSyncRecord(
@@ -769,47 +747,47 @@ final class SyncClientConvergenceTests: XCTestCase {
         }
     }
 
-    func testStreakOfLocalFailuresStopsTheRun() async throws {
+    func testStreakOfLocalFailuresOrUncodedRejectionsStopsTheRun() async throws {
         struct LocalStoreError: Error {}
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let recorder = SyncOutboxRecorder()
-        for index in 0 ..< 8 {
-            let exercise = ownedExercise("E\(index)", context: context)
-            try recorder.recordUpdate(entityKind: .exercise, entityID: exercise.id, ownerTokenIdentifier: owner, context: context, now: start.addingTimeInterval(Double(index)))
-        }
-        try markBootstrapped(context, upgraded: true)
-        let client = FakeSyncClient()
-        var attempts = 0
-        client.onUpsertExercise = { _ in
-            attempts += 1
-            throw LocalStoreError()
-        }
+        let failures: [any Error] = [LocalStoreError(), SyncServerRejection(code: nil, message: "Server Error")]
+        for failure in failures {
+            let container = try SwiftDataTestSupport.makeInMemoryContainer()
+            let context = container.mainContext
+            let recorder = SyncOutboxRecorder()
+            for index in 0 ..< 8 {
+                let exercise = ownedExercise("E\(index)", context: context)
+                try recorder.recordUpdate(entityKind: .exercise, entityID: exercise.id, ownerTokenIdentifier: owner, context: context, now: start.addingTimeInterval(Double(index)))
+            }
+            try markBootstrapped(context, upgraded: true)
+            let client = FakeSyncClient()
+            var attempts = 0
+            client.onUpsertExercise = { _ in
+                attempts += 1
+                throw failure
+            }
 
-        try await SyncCoordinator(client: client, clock: { self.start }).run(ownerTokenIdentifier: owner, context: context)
+            try await SyncCoordinator(client: client, clock: { self.start }).run(ownerTokenIdentifier: owner, context: context)
 
-        XCTAssertEqual(attempts, SyncRejectionPolicy.uncodedRejectionStreakBeforeStopping)
+            XCTAssertEqual(attempts, SyncRejectionPolicy.uncodedRejectionStreakBeforeStopping, "\(failure)")
+        }
     }
 
     func testEditDuringUploadStaysAboveTheVersionTheServerStored() async throws {
         let container = try SwiftDataTestSupport.makeInMemoryContainer()
         let context = container.mainContext
         let exercise = ownedExercise("Uploading", context: context)
-        exercise.updatedAt = Date(timeIntervalSince1970: 1_800_000_000)
         try SyncOutboxRecorder().recordUpdate(entityKind: .exercise, entityID: exercise.id, ownerTokenIdentifier: owner, context: context, now: start)
         try markBootstrapped(context, upgraded: true)
         let client = FakeSyncClient()
         // The server kept the upload above its own stamp, as after a fast clock.
         client.exerciseMutationResults = [SyncMutationResult(status: "updated", serverUpdatedAt: 9, updatedAt: 1_900_000_000)]
-        let owner = self.owner
-        let start = self.start
         client.whileExerciseUploadInFlight = {
             exercise.name = "Edited While Uploading"
             exercise.touch(now: Date(timeIntervalSince1970: 1_800_000_001))
-            try? SyncOutboxRecorder().recordUpdate(entityKind: .exercise, entityID: exercise.id, ownerTokenIdentifier: owner, context: context, now: start)
+            try? SyncOutboxRecorder().recordUpdate(entityKind: .exercise, entityID: exercise.id, ownerTokenIdentifier: self.owner, context: context, now: self.start)
         }
 
-        try await SyncCoordinator(client: client, clock: { start }).run(ownerTokenIdentifier: owner, context: context)
+        try await SyncCoordinator(client: client, clock: { self.start }).run(ownerTokenIdentifier: owner, context: context)
 
         XCTAssertEqual(exercise.syncBaseUpdatedAt, 1_900_000_000)
         XCTAssertGreaterThan(exercise.updatedAt.timeIntervalSince1970, 1_900_000_000,
@@ -826,10 +804,8 @@ final class SyncClientConvergenceTests: XCTestCase {
         context.insert(bench)
         try SyncOutboxRecorder().recordUpdate(entityKind: .exercise, entityID: bench.id, ownerTokenIdentifier: nil, context: context, now: start)
         try context.save()
-        let remote = ExerciseSyncRecord(
-            clientId: UUID().uuidString.lowercased(), createdAt: 10, updatedAt: 20, deletedAt: nil, serverUpdatedAt: 31,
-            seedIdentifier: "bench-press", name: "Bench Press", categoryRaw: "strength", equipmentRaw: "barbell",
-            primaryMuscleRaw: "Chest", primaryMuscleGroupRaw: "chest", notes: "", isArchived: false, isSeeded: true
+        let remote = exerciseRecord(
+            id: UUID(), name: "Bench Press", updatedAt: 20, serverUpdatedAt: 31, seedIdentifier: "bench-press"
         )
         let client = FakeSyncClient()
         client.fetchResponses = [exerciseResponse([remote], cursor: 31)]
@@ -891,27 +867,6 @@ final class SyncClientConvergenceTests: XCTestCase {
         XCTAssertEqual(attempts, SyncRejectionPolicy.accountWideRejectionsBeforeStopping)
         let entries = try context.fetch(FetchDescriptor<SyncOutboxEntry>())
         XCTAssertTrue(entries.allSatisfy { $0.status == .pending && $0.rejectionCount == 0 })
-    }
-
-    func testStreakOfUncodedRejectionsStopsTheRun() async throws {
-        let container = try SwiftDataTestSupport.makeInMemoryContainer()
-        let context = container.mainContext
-        let recorder = SyncOutboxRecorder()
-        for index in 0 ..< 8 {
-            let exercise = ownedExercise("E\(index)", context: context)
-            try recorder.recordUpdate(entityKind: .exercise, entityID: exercise.id, ownerTokenIdentifier: owner, context: context, now: start.addingTimeInterval(Double(index)))
-        }
-        try markBootstrapped(context, upgraded: true)
-        let client = FakeSyncClient()
-        var attempts = 0
-        client.onUpsertExercise = { _ in
-            attempts += 1
-            throw SyncServerRejection(code: nil, message: "Server Error")
-        }
-
-        try await SyncCoordinator(client: client, clock: { self.start }).run(ownerTokenIdentifier: owner, context: context)
-
-        XCTAssertEqual(attempts, SyncRejectionPolicy.uncodedRejectionStreakBeforeStopping)
     }
 
     func testRetrySendsBlockedEntriesAgainWithAFreshCount() throws {
