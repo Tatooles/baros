@@ -124,6 +124,8 @@ When a user signs in, Baros uses Clerk for authentication and Convex for account
 
 For App Functionality, disclose Email Address, Name, and User ID for account features, Fitness for synced exercise and workout data, and Other User Content for free-form notes. These data types are linked to the signed-in account. The fitness data comes from the Baros log, independently of Apple Health permissions.
 
+If a signed-in user approves a Connected Assistant, its provider can receive synced exercises, completed workouts, and templates to answer training questions. This includes notes on workouts, exercises within a workout, and sets. These are the same account-linked Fitness and Other User Content categories used for App Functionality above. Baros shares no Apple Health data with assistants.
+
 Nightly backups copy the Convex data to a private Cloudflare R2 bucket for 30 days. They hold the same data types for the same purpose, so they add nothing to the App Privacy answers.
 
 ### Tracking
