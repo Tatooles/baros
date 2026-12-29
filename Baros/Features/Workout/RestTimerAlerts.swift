@@ -63,6 +63,7 @@ extension RestTimerCoordinator {
     ) -> RestTimerCoordinator {
         let key = "active-workout-rest-v1"
         let enabledKey = "rest-timers-enabled-v1"
+        let skipsAfterLastSetKey = "rest-timers-skip-after-last-set-v1"
         let restored = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(WorkoutRest.self, from: $0) }
         #if DEBUG
             let isUITest = ProcessInfo.processInfo.arguments.contains("--uitest-in-memory-store")
@@ -79,6 +80,7 @@ extension RestTimerCoordinator {
         return RestTimerCoordinator(
             restoredRest: isUITest ? nil : restored,
             isEnabled: isEnabled,
+            skipsRestAfterLastSet: !isUITest && defaults.bool(forKey: skipsAfterLastSetKey),
             persist: { rest in
                 guard !isUITest else { return }
                 if let rest, let data = try? JSONEncoder().encode(rest) {
@@ -90,6 +92,10 @@ extension RestTimerCoordinator {
             persistEnabled: { enabled in
                 guard !isUITest else { return }
                 defaults.set(enabled, forKey: enabledKey)
+            },
+            persistSkipsRestAfterLastSet: { skips in
+                guard !isUITest else { return }
+                defaults.set(skips, forKey: skipsAfterLastSetKey)
             },
             notifications: notifications
                 ?? (isUITest && !ProcessInfo.processInfo.arguments.contains("--uitest-enable-rest-notifications")

@@ -69,6 +69,7 @@ public struct SilentRestNotifications: RestNotificationScheduling {
 public final class RestTimerCoordinator {
     private var presented: RestTimerPeriod?
     public private(set) var isEnabled: Bool
+    public private(set) var skipsRestAfterLastSet: Bool
     private(set) var inlineIsVisible: Bool?
     @ObservationIgnored private var slots: [UUID: WeakSlot] = [:]
     @ObservationIgnored private var presentedSlot: RestTimerSlot?
@@ -77,6 +78,7 @@ public final class RestTimerCoordinator {
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private let persist: (WorkoutRest?) -> Void
     @ObservationIgnored private let persistEnabled: (Bool) -> Void
+    @ObservationIgnored private let persistSkipsRestAfterLastSet: (Bool) -> Void
     @ObservationIgnored private let notifications: any RestNotificationScheduling
     @ObservationIgnored private let foregroundAlert: () -> Void
     @ObservationIgnored private let voiceOverRunning: () -> Bool
@@ -89,9 +91,11 @@ public final class RestTimerCoordinator {
     public init(
         restoredRest: WorkoutRest? = nil,
         isEnabled: Bool = true,
+        skipsRestAfterLastSet: Bool = false,
         clock: @escaping () -> Date = { .now },
         persist: @escaping (WorkoutRest?) -> Void = { _ in },
         persistEnabled: @escaping (Bool) -> Void = { _ in },
+        persistSkipsRestAfterLastSet: @escaping (Bool) -> Void = { _ in },
         notifications: any RestNotificationScheduling = SilentRestNotifications(),
         foregroundAlert: @escaping () -> Void = {},
         voiceOverRunning: @escaping () -> Bool = { false },
@@ -99,9 +103,11 @@ public final class RestTimerCoordinator {
     ) {
         savedRest = restoredRest
         self.isEnabled = isEnabled
+        self.skipsRestAfterLastSet = skipsRestAfterLastSet
         self.clock = clock
         self.persist = persist
         self.persistEnabled = persistEnabled
+        self.persistSkipsRestAfterLastSet = persistSkipsRestAfterLastSet
         self.notifications = notifications
         self.foregroundAlert = foregroundAlert
         self.voiceOverRunning = voiceOverRunning
@@ -130,6 +136,13 @@ public final class RestTimerCoordinator {
         isEnabled = enabled
         persistEnabled(enabled)
         if !enabled { cancel() }
+    }
+
+    /// Applies from the next completed set. A rest that's already running keeps going.
+    public func setSkipsRestAfterLastSet(_ skips: Bool) {
+        guard skips != skipsRestAfterLastSet else { return }
+        skipsRestAfterLastSet = skips
+        persistSkipsRestAfterLastSet(skips)
     }
 
     func start(sessionID: UUID, setID: UUID, duration: Int, participatingSetIDs: [UUID]? = nil) {
