@@ -60,6 +60,16 @@ struct SettingsView: View {
                             .padding(.trailing, 12)
                     }
                     .accessibilityIdentifier("SettingsRestTimerStepper")
+
+                    Toggle(isOn: skipsRestAfterLastSetBinding) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Skip Rest After Last Set")
+                            Text("Rest only when the exercise has another set.")
+                                .font(.footnote)
+                                .foregroundStyle(AppTheme.textSecondary)
+                        }
+                    }
+                    .accessibilityIdentifier("SettingsSkipRestAfterLastSetToggle")
                 }
 
                 Toggle(isOn: $rpeEnabled) {
@@ -307,6 +317,13 @@ struct SettingsView: View {
             set: { enabled in
                 withAnimation { restTimer.setEnabled(enabled) }
             }
+        )
+    }
+
+    private var skipsRestAfterLastSetBinding: Binding<Bool> {
+        Binding(
+            get: { restTimer.skipsRestAfterLastSet },
+            set: { restTimer.setSkipsRestAfterLastSet($0) }
         )
     }
 

@@ -261,6 +261,22 @@ final class SupersetWorkoutTests: XCTestCase {
         XCTAssertEqual(timer.current?.rest.setIDs, [extra.id], "B has no second set, so A's extra set rests alone")
     }
 
+    func testSkippingRestAfterLastSetRestsUntilTheSupersetsFinalRound() throws {
+        let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, nil], setCount: 1)
+        let timer = RestTimerCoordinator(skipsRestAfterLastSet: true, schedulesTasks: false)
+        let engine = ActiveWorkoutEngine(restTimer: timer)
+        let exercises = session.sortedLoggedExercises
+        let (a, b) = (exercises[0].sortedSets[0], exercises[1].sortedSets[0])
+        let extra = try engine.addSet(to: exercises[0], context: context)
+
+        try engine.toggleSetCompletion(a, context: context)
+        XCTAssertNil(timer.current)
+        try engine.toggleSetCompletion(b, context: context)
+        XCTAssertEqual(timer.current?.rest.setID, b.id, "B is done, but A still has a set in the superset")
+        try engine.toggleSetCompletion(extra, context: context)
+        XCTAssertNil(timer.current, "The next exercise's open set doesn't count")
+    }
+
     func testSheetMovesSupersetsAsBlocksAndKeepsGroupingThroughRemovalsAndAdditions() throws {
         let (context, session) = try makeWorkout(names: ["A", "B", "C", "D", "E"], groups: [nil, 0, 0, 1, 1])
         let engine = ActiveWorkoutEngine()

@@ -122,6 +122,11 @@ final class RestTimerTests: XCTestCase {
         XCTAssertTrue(RestTimerCoordinator.live(defaults: defaults, notifications: notifications).isEnabled)
         disabledLaunch.setEnabled(false)
         XCTAssertFalse(RestTimerCoordinator.live(defaults: defaults, notifications: notifications).isEnabled)
+
+        XCTAssertFalse(disabledLaunch.skipsRestAfterLastSet)
+        disabledLaunch.setSkipsRestAfterLastSet(true)
+        XCTAssertTrue(
+            RestTimerCoordinator.live(defaults: defaults, notifications: notifications).skipsRestAfterLastSet)
     }
 
     private func fixture(timer: RestTimerCoordinator) throws -> (

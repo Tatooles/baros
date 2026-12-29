@@ -412,6 +412,26 @@ final class RestTimerTests: XCTestCase {
         XCTAssertEqual(h.timer.current?.rest.remainingSeconds(at: h.now), 150)
     }
 
+    func testSkippingRestAfterLastSetRestsOnlyWhileTheExerciseHasAnotherSet() throws {
+        let h = Harness()
+        let (context, engine, _, exercise) = try fixture(timer: h.timer)
+        let first = exercise.sortedSets[0]
+        let second = try engine.addSet(to: exercise, context: context)
+        h.timer.setSkipsRestAfterLastSet(true)
+        try engine.toggleSetCompletion(first, context: context)
+        XCTAssertEqual(h.timer.current?.rest.setID, first.id)
+        try engine.toggleSetCompletion(second, context: context)
+        XCTAssertNil(h.timer.current, "The last set also ends the rest before it")
+        XCTAssertNil(h.persisted)
+        XCTAssertEqual(h.notifications.scheduled.count, 1)
+
+        let third = try engine.addSet(to: exercise, context: context)
+        XCTAssertNil(h.timer.current)
+        _ = try engine.addSet(to: exercise, context: context)
+        try engine.toggleSetCompletion(third, context: context)
+        XCTAssertEqual(h.timer.current?.rest.setID, third.id)
+    }
+
     func testDisablingDuringRestCancelsPresentationAlertsAndRestorableState() throws {
         let h = Harness()
         let (context, engine, session, exercise) = try fixture(timer: h.timer)
