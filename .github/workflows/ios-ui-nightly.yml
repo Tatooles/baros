@@ -80,11 +80,13 @@ jobs:
             exit 0
           fi
 
-          # The suite builds only the app, so commits that touch only docs, the site or Convex can't
-          # change its result. Compare with the last commit where it passed; a failure never counts.
+          # Commits that touch only docs, the site, Convex or other CI files can't change the suite's
+          # result. Compare with the last commit where it passed; a failure never counts.
           app_paths=(
             .github/workflows/ios-ui-nightly.yml Baros BarosCore BarosLiveActivity BarosWatch
-            BarosTests BarosUITests Baros.xcodeproj ci_scripts Config scripts/xcode
+            BarosTests BarosUITests Baros.xcodeproj Config scripts/xcode
+            ci_scripts/report_failed_tests.py ci_scripts/report_retried_tests.py
+            ci_scripts/simulator-services.json ci_scripts/slim_simulator.sh
           )
           commits="$(
             gh api "repos/${GH_REPO}/actions/workflows/ios-ui-nightly.yml/runs?branch=main&status=completed&per_page=20" \

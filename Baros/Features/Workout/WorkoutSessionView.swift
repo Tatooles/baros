@@ -227,6 +227,14 @@ struct WorkoutSessionView: View {
                 resignFocus()
             }
         }
+        .onChange(of: session.id, initial: true) { _, sessionID in
+            // Minimizing destroys this view, so its collapsed exercises come back from the store.
+            exerciseCollapseState = engine.exerciseCollapseStore.state(for: sessionID)
+            reconcileExerciseCollapseState()
+        }
+        .onChange(of: exerciseCollapseState) { _, state in
+            engine.exerciseCollapseStore.save(state, for: session.id)
+        }
         .onChange(of: loggedExerciseStructureKey, initial: true) { _, _ in
             cachedSortedLoggedExercises = session.sortedLoggedExercises
             reconcileExerciseCollapseState()
@@ -749,7 +757,7 @@ private struct LoggedExerciseStructureValue: Hashable {
     }
 }
 
-/// Fetches completed history only when one of its inputs changes. A query-backed
+/// Looks up previous sets only when one of their inputs changes. A query-backed
 /// child still refreshes its fetch during focus-only SwiftUI updates, so this
 /// loader listens to model saves and ignores value edits confined to the active
 /// workout graph.
@@ -775,7 +783,6 @@ private struct PreviousSetsCacheLoader: View {
                     session: session,
                     context: modelContext,
                     ownerTokenIdentifier: trigger.ownerTokenIdentifier,
-                    lastSyncedAt: trigger.lastSyncedAt,
                     onUpdate: onUpdate
                 )
             }
@@ -785,140 +792,9 @@ private struct PreviousSetsCacheLoader: View {
                     session: session,
                     context: modelContext,
                     ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
-                    lastSyncedAt: syncScheduler.lastSyncedAt,
                     onUpdate: onUpdate
                 )
             }
-    }
-}
-
-@MainActor
-final class PreviousSetsCacheLoaderCache {
-    private struct ActiveStructureKey: Equatable {
-        private struct ExerciseEntry: Equatable {
-            let id: UUID
-            let routeID: String
-            let sourceLoggedExerciseID: UUID?
-            let setIDs: [UUID]
-        }
-
-        let sessionID: UUID
-        let sourceSessionID: UUID?
-        private let exerciseEntries: [ExerciseEntry]
-
-        init(session: WorkoutSession) {
-            sessionID = session.id
-            sourceSessionID = session.source == .pastWorkout ? session.sourceSessionID : nil
-            exerciseEntries = session.sortedLoggedExercises.map { loggedExercise in
-                ExerciseEntry(
-                    id: loggedExercise.id,
-                    routeID: ExerciseHistoryRoute(loggedExercise: loggedExercise).id,
-                    sourceLoggedExerciseID: loggedExercise.sourceLoggedExerciseID,
-                    setIDs: loggedExercise.sortedSets.map(\.id)
-                )
-            }
-        }
-    }
-
-    private var activeStructureKey: ActiveStructureKey?
-    private var cacheKey: PreviousSetPerformance.CacheKey?
-    private let fetchSessions: @MainActor (ModelContext, String?) throws -> [WorkoutSession]
-
-    init(
-        fetchSessions: (@MainActor (ModelContext, String?) throws -> [WorkoutSession])? = nil
-    ) {
-        self.fetchSessions = fetchSessions ?? Self.fetchCompletedHistory
-    }
-
-    func reloadIfNeeded(
-        after notification: Notification,
-        session: WorkoutSession,
-        context: ModelContext,
-        ownerTokenIdentifier: String?,
-        lastSyncedAt: Date?,
-        onUpdate: ([UUID: [PreviousSetPerformance]]) -> Void
-    ) {
-        if let savedContext = notification.object as? ModelContext,
-           savedContext.container !== context.container {
-            return
-        }
-        let changes = PreviousSetsCacheSaveChanges(notification: notification)
-        guard !changes.containsOnlySyncBookkeeping else { return }
-        guard PreviousSetsCacheReloadPolicy.shouldReload(
-            insertedIDs: changes.insertedIDs,
-            updatedIDs: changes.updatedIDs,
-            deletedIDs: changes.deletedIDs,
-            activeGraphIDs: activeGraphIDs(for: session),
-            activeStructureChanged: activeStructureChanged(for: session),
-            invalidatedAllIdentifiers: changes.invalidatedAllIdentifiers
-        ) else { return }
-
-        reload(
-            session: session,
-            context: context,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            lastSyncedAt: lastSyncedAt,
-            onUpdate: onUpdate
-        )
-    }
-
-    static func fetchCompletedHistory(
-        context: ModelContext,
-        ownerTokenIdentifier: String?
-    ) throws -> [WorkoutSession] {
-        let completedStatus = WorkoutSessionStatus.completed.rawValue
-        return try context.fetch(FetchDescriptor<WorkoutSession>(
-            predicate: #Predicate { session in
-                session.statusRaw == completedStatus
-                    && session.deletedAt == nil
-                    && (session.syncOwnerTokenIdentifier == ownerTokenIdentifier
-                        || session.syncOwnerTokenIdentifier == nil)
-            },
-            sortBy: [SortDescriptor(\.startedAt, order: .reverse)]
-        ))
-    }
-
-    func activeGraphIDs(for session: WorkoutSession) -> Set<PersistentIdentifier> {
-        var identifiers: Set<PersistentIdentifier> = [session.persistentModelID]
-        for loggedExercise in session.loggedExercises {
-            identifiers.insert(loggedExercise.persistentModelID)
-            identifiers.formUnion(loggedExercise.sets.map(\.persistentModelID))
-        }
-        return identifiers
-    }
-
-    func activeStructureChanged(for session: WorkoutSession) -> Bool {
-        ActiveStructureKey(session: session) != activeStructureKey
-    }
-
-    func reload(
-        session: WorkoutSession,
-        context: ModelContext,
-        ownerTokenIdentifier: String?,
-        lastSyncedAt: Date?,
-        onUpdate: ([UUID: [PreviousSetPerformance]]) -> Void
-    ) {
-        guard let sessions = try? fetchSessions(context, ownerTokenIdentifier) else { return }
-
-        let nextActiveStructureKey = ActiveStructureKey(session: session)
-        let nextCacheKey = PreviousSetPerformance.CacheKey(
-            session: session,
-            sessions: sessions,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            lastSyncedAt: lastSyncedAt
-        )
-        activeStructureKey = nextActiveStructureKey
-        guard nextCacheKey != cacheKey else { return }
-
-        cacheKey = nextCacheKey
-        onUpdate(
-            PreviousSetPerformance.lastCompletedSetsByExerciseID(
-                for: session.sortedLoggedExercises,
-                in: sessions,
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                sourceSessionID: session.source == .pastWorkout ? session.sourceSessionID : nil
-            )
-        )
     }
 }
 

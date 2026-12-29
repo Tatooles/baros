@@ -22,6 +22,10 @@ public struct ExerciseHistoryRoute: Hashable, Identifiable {
         self.equipmentRaw = equipmentRaw
     }
 
+    init(exercise: Exercise) {
+        self.init(exerciseID: exercise.id, name: exercise.name, equipmentRaw: exercise.equipmentRaw)
+    }
+
     public init(summary: ExerciseHistorySummary) {
         self.init(exerciseID: summary.exerciseID, name: summary.name, equipmentRaw: summary.equipmentRaw)
     }

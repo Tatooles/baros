@@ -46,10 +46,16 @@ public final class ActiveWorkoutEngine {
     @ObservationIgnored private let reportSetSaveFailure: (ActiveWorkoutSetSaveFailure) -> Void
 
     @ObservationIgnored public let restTimer: RestTimerCoordinator
+    @ObservationIgnored public let exerciseCollapseStore: WorkoutExerciseCollapseStore
     @ObservationIgnored public var restSettingsOwnerTokenIdentifier: String?
 
-    public init(restTimer: RestTimerCoordinator = RestTimerCoordinator(), reportSetSaveFailure: @escaping (ActiveWorkoutSetSaveFailure) -> Void = { _ in }) {
+    public init(
+        restTimer: RestTimerCoordinator = RestTimerCoordinator(),
+        exerciseCollapseStore: WorkoutExerciseCollapseStore = WorkoutExerciseCollapseStore(defaults: nil),
+        reportSetSaveFailure: @escaping (ActiveWorkoutSetSaveFailure) -> Void = { _ in }
+    ) {
         self.restTimer = restTimer
+        self.exerciseCollapseStore = exerciseCollapseStore
         self.reportSetSaveFailure = reportSetSaveFailure
     }
 
@@ -132,7 +138,12 @@ public final class ActiveWorkoutEngine {
 
         let newerSetKindsByPastExerciseID = PreviousSetPerformance.newerCompletedSetKindsByExerciseID(
             for: pastSession,
-            in: try context.fetch(FetchDescriptor<WorkoutSession>()),
+            in: try PreviousSetPerformance.decidingSessions(
+                for: pastSession.sortedLoggedExercises.map(ExerciseHistoryRoute.init(loggedExercise:)),
+                sourceSessionID: pastSession.id,
+                ownerTokenIdentifier: ownerTokenIdentifier,
+                context: context
+            ),
             ownerTokenIdentifier: ownerTokenIdentifier
         )
         let session = WorkoutSession(
@@ -216,12 +227,17 @@ public final class ActiveWorkoutEngine {
         isStartingWorkout = true
         defer { isStartingWorkout = false }
 
-        let history = try context.fetch(FetchDescriptor<WorkoutSession>())
         let exercisesByID = Dictionary(
             try context.fetch(FetchDescriptor<Exercise>())
                 .filter { !$0.isDeleted && $0.isVisible(to: ownerTokenIdentifier) }
                 .map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
+        )
+        let entries = template.entries
+        let history = try PreviousSetPerformance.decidingSessions(
+            for: entries.compactMap { $0.exerciseID.flatMap { exercisesByID[$0] } }.map(ExerciseHistoryRoute.init(exercise:)),
+            ownerTokenIdentifier: ownerTokenIdentifier,
+            context: context
         )
 
         let session = WorkoutSession(
@@ -236,7 +252,6 @@ public final class ActiveWorkoutEngine {
         )
         context.insert(session)
 
-        let entries = template.entries
         let copiedGroupIDs = SupersetGrouping.copied(entries.map(\.supersetGroupID))
         for (index, (entry, supersetGroupID)) in zip(entries, copiedGroupIDs).enumerated() {
             let exercise = entry.exerciseID.flatMap { exercisesByID[$0] }
@@ -286,7 +301,10 @@ public final class ActiveWorkoutEngine {
         var seen = Set(session.sortedLoggedExercises.compactMap { $0.exercise?.id })
         let picks = exercises.filter { seen.insert($0.id).inserted }
         guard !picks.isEmpty else { return [] }
-        let history = try context.fetch(FetchDescriptor<WorkoutSession>())
+        let history = try PreviousSetPerformance.decidingSessions(
+            for: picks.map(ExerciseHistoryRoute.init(exercise:)), activeSession: session,
+            ownerTokenIdentifier: ownerTokenIdentifier, context: context
+        )
         var draft = WorkoutExerciseListDraft(session: session)
         draft.append(picks, asSuperset: asSuperset) {
             self.initialSetKinds(for: $0, ownerTokenIdentifier: ownerTokenIdentifier, sessions: history)
@@ -367,10 +385,13 @@ public final class ActiveWorkoutEngine {
             throw ActiveWorkoutEngineError.invalidExerciseSwap
         }
 
-        let setKinds = try initialSetKinds(
+        let setKinds = initialSetKinds(
             for: exercise,
             ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
+            sessions: try PreviousSetPerformance.decidingSessions(
+                for: [ExerciseHistoryRoute(exercise: exercise)], activeSession: session,
+                ownerTokenIdentifier: ownerTokenIdentifier, context: context
+            )
         )
         let originalSessionUpdatedAt = session.updatedAt
         let originalLoggedExerciseUpdatedAt = loggedExercise.updatedAt
@@ -1071,6 +1092,7 @@ public final class ActiveWorkoutEngine {
         }
         for session in sessions {
             restTimer.cancel(sessionID: session.id)
+            exerciseCollapseStore.clear(sessionID: session.id)
             if activeSessionID == session.id { activeSessionID = nil }
         }
     }
@@ -1106,20 +1128,30 @@ public final class ActiveWorkoutEngine {
         guard !isAccountTransitionInProgress, !isAccountManagementPresented else {
             throw ActiveWorkoutEngineError.accountTransitionInProgress
         }
-        let sessions = try context.fetch(FetchDescriptor<WorkoutSession>()).filter { $0.status == .active && !$0.isDeleted }
+        let sessions = try activeSessions(context: context)
         guard sessions.count <= 1 else { throw ActiveWorkoutEngineError.multipleActiveWorkouts }
         if sessions.contains(where: {
-            $0.status == .active && !$0.isDeleted
-                && $0.syncOwnerTokenIdentifier != nil
+            $0.syncOwnerTokenIdentifier != nil
                 && $0.syncOwnerTokenIdentifier != ownerTokenIdentifier
         }) {
             throw ActiveWorkoutEngineError.anotherOwnerHasActiveWorkout
         }
     }
 
+    /// Every active workout on this device, whoever owns it, including unsaved changes.
+    ///
+    /// Don't add a `fetchLimit`: the start guard has to see a second active workout, and SQLite
+    /// applies a limit before SwiftData drops rows with unsaved changes.
+    private func activeSessions(context: ModelContext) throws -> [WorkoutSession] {
+        let active = WorkoutSessionStatus.active.rawValue
+        return try context.fetch(FetchDescriptor<WorkoutSession>(
+            predicate: #Predicate { $0.statusRaw == active && $0.deletedAt == nil }
+        ))
+    }
+
     private func currentActiveSession(ownerTokenIdentifier: String?, context: ModelContext) throws -> WorkoutSession? {
         let activeSessions = WorkoutSession.visibleActiveSessions(
-            from: try context.fetch(FetchDescriptor<WorkoutSession>()),
+            from: try activeSessions(context: context),
             ownerTokenIdentifier: ownerTokenIdentifier
         )
             .sorted { $0.startedAt > $1.startedAt }
@@ -1132,22 +1164,12 @@ public final class ActiveWorkoutEngine {
         ownerTokenIdentifier: String?,
         context: ModelContext
     ) throws -> Bool {
-        WorkoutSession.visibleCompletedSessions(
-            from: try context.fetch(FetchDescriptor<WorkoutSession>()),
+        let id = session.id
+        return !WorkoutSession.visibleCompletedSessions(
+            from: try context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.id == id })),
             ownerTokenIdentifier: ownerTokenIdentifier
         )
-        .contains { $0.id == session.id }
-    }
-
-    private func initialSetKinds(
-        for exercise: Exercise,
-        ownerTokenIdentifier: String?,
-        context: ModelContext
-    ) throws -> [SetKind] {
-        initialSetKinds(
-            for: exercise, ownerTokenIdentifier: ownerTokenIdentifier,
-            sessions: try context.fetch(FetchDescriptor<WorkoutSession>())
-        )
+        .isEmpty
     }
 
     public func initialSetKinds(
@@ -1155,13 +1177,8 @@ public final class ActiveWorkoutEngine {
         ownerTokenIdentifier: String?,
         sessions: [WorkoutSession]
     ) -> [SetKind] {
-        let route = ExerciseHistoryRoute(
-            exerciseID: exercise.id,
-            name: exercise.name,
-            equipmentRaw: exercise.equipmentRaw
-        )
         let kinds = PreviousSetPerformance.lastCompletedSetKinds(
-            for: route,
+            for: ExerciseHistoryRoute(exercise: exercise),
             in: sessions,
             ownerTokenIdentifier: ownerTokenIdentifier
         )
