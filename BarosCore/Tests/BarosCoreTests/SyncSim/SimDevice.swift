@@ -73,6 +73,8 @@ final class SimDevice {
         coordinator = SyncCoordinator(
             client: SimDeviceClient(device: self),
             maxPendingPushEntriesPerRun: 8,
+            // Under the server's page of 4, so pulls also apply in chunks.
+            pullApplyLimit: 3,
             clock: { [unowned self] in self.nowDate }
         )
     }
