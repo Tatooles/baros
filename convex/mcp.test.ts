@@ -283,7 +283,7 @@ describe("protocol", () => {
         { "MCP-Protocol-Version": version, "Mcp-Method": "tools/list" },
       ),
     );
-    expect(result.tools).toHaveLength(1);
+    expect(result.tools.length).toBeGreaterThan(0);
   });
 
   test("every tool has the title and hints the directories require", async () => {

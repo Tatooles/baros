@@ -116,6 +116,14 @@ export default defineSchema({
     healthLinkID: nullableString,
     sourceTemplateID: v.optional(nullableString),
   })
+    // Exactly the workouts History shows, in its order (mcp/training.ts). The
+    // full field name would pass Convex's 64-character limit.
+    .index("by_owner_and_statusRaw_and_deletedAt_and_startedAt", [
+      "ownerTokenIdentifier",
+      "statusRaw",
+      "deletedAt",
+      "startedAt",
+    ])
     .index("by_ownerTokenIdentifier_and_clientId", [
       "ownerTokenIdentifier",
       "clientId",
@@ -152,6 +160,10 @@ export default defineSchema({
     .index("by_ownerTokenIdentifier_and_sessionClientId", [
       "ownerTokenIdentifier",
       "sessionClientId",
+    ])
+    .index("by_ownerTokenIdentifier_and_exerciseClientId", [
+      "ownerTokenIdentifier",
+      "exerciseClientId",
     ])
     .index("by_ownerTokenIdentifier_and_serverUpdatedAt", [
       "ownerTokenIdentifier",
