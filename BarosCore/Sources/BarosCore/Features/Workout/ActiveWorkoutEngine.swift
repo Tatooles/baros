@@ -923,8 +923,11 @@ public final class ActiveWorkoutEngine {
             if before.isCompleted != set.isCompleted {
                 if set.isCompleted, restTimer.isEnabled, let exercise = set.loggedExercise,
                    let session = exercise.session, session.status == .active {
-                    let round = roundSets(for: set)
-                    if round.allSatisfy(\.isCompleted) {
+                    let members = supersetMembers(for: exercise, in: session)
+                    let round = roundSets(for: set, members: members)
+                    let restsAfterRound = !restTimer.skipsRestAfterLastSet
+                        || members.contains { $0.sortedSets.contains { !$0.isCompleted } }
+                    if round.allSatisfy(\.isCompleted), restsAfterRound {
                         let records = (try? context.fetch(FetchDescriptor<UserSettings>())) ?? []
                         let settings = UserSettings.visibleSettingsRecords(from: records,
                             ownerTokenIdentifier: restSettingsOwnerTokenIdentifier ?? session.syncOwnerTokenIdentifier).first
@@ -932,7 +935,7 @@ public final class ActiveWorkoutEngine {
                             duration: RestDurationLookup.seconds(settings: settings),
                             participatingSetIDs: round.map(\.id))
                     } else {
-                        // Starting the next round ends the last rest, as completing any set does.
+                        // Completing any set ends the last rest, even when it doesn't start a new one.
                         restTimer.cancel(sessionID: session.id)
                     }
                 } else {
@@ -951,13 +954,16 @@ public final class ActiveWorkoutEngine {
         }
     }
 
+    /// The exercise and its superset partners, or just the exercise when it isn't in a superset.
+    private func supersetMembers(for exercise: LoggedExercise, in session: WorkoutSession) -> [LoggedExercise] {
+        SupersetGrouping.blocks(session.sortedLoggedExercises, groupID: \.supersetGroupID)
+            .first { $0.members.contains { $0.id == exercise.id } }?.members ?? [exercise]
+    }
+
     /// A superset member with no set at this position sits the round out.
-    private func roundSets(for set: LoggedSet) -> [LoggedSet] {
-        guard let exercise = set.loggedExercise, let session = exercise.session,
-              let position = exercise.sortedSets.firstIndex(where: { $0.id == set.id }),
-              let block = SupersetGrouping.blocks(session.sortedLoggedExercises, groupID: \.supersetGroupID)
-                .first(where: { $0.members.contains { $0.id == exercise.id } }) else { return [set] }
-        return block.members.compactMap { member in
+    private func roundSets(for set: LoggedSet, members: [LoggedExercise]) -> [LoggedSet] {
+        guard let position = set.loggedExercise?.sortedSets.firstIndex(where: { $0.id == set.id }) else { return [set] }
+        return members.compactMap { member in
             let sets = member.sortedSets
             return sets.indices.contains(position) ? sets[position] : nil
         }
