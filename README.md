@@ -173,6 +173,26 @@ pnpm exec convex dev --once
 
 Do not rely on a backend fallback for this value. Staging and production deployments should set their own Clerk issuer domain before deploying Convex functions.
 
+### Copy your account to dev
+
+`scripts/copy-account-to-dev.mjs` makes your dev account match your production account, so dev has real history to test on. It replaces the dev account's workouts, exercises, templates and settings, and touches no other account. Production is only read.
+
+1. Sign in to Convex once per Mac with `pnpm exec convex login`.
+2. Put the two Clerk user ids in `~/.config/baros/copy-account.json`:
+
+   ```json
+   { "productionUserId": "user_…", "devUserId": "user_…" }
+   ```
+
+3. Preview, then copy:
+
+   ```sh
+   node scripts/copy-account-to-dev.mjs
+   node scripts/copy-account-to-dev.mjs --apply
+   ```
+
+Run it again whenever dev gets stale. It uploads only what differs, and undoes anything you changed or deleted in dev. Each copy first saves the dev account to `~/.config/baros/dev-backups/`. Those files hold your workouts, so never attach one to an issue or PR.
+
 ### Connected Assistants (MCP)
 
 `convex/http.ts` serves the MCP server that Connected Assistants use (ADR `0005-connect-assistants-through-one-baros-owned-mcp-endpoint.md`). It answers 503 until the deployment has these variables as well as `CLERK_JWT_ISSUER_DOMAIN`:
