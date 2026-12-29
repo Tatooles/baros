@@ -9,7 +9,9 @@ struct ExerciseQuickHistorySheet: View {
     @AccessibilityFocusState private var focusedWorkoutID: UUID?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
+    @State private var exerciseHistoryState = ExerciseHistoryViewState()
     @Query(sort: \Exercise.name) private var exercises: [Exercise]
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \UserSettings.createdAt) private var settingsRecords: [UserSettings]
@@ -28,7 +30,7 @@ struct ExerciseQuickHistorySheet: View {
     var body: some View {
         let ownerTokenIdentifier = currentOwnerCoordinator.localDataOwnerTokenIdentifier
         let historyRoute = route
-        let historySnapshot = ExerciseHistoryViewSnapshot(
+        let historySnapshot = exerciseHistoryState.snapshot(
             sessions: sessions,
             exercises: exercises,
             ownerTokenIdentifier: ownerTokenIdentifier
@@ -139,6 +141,9 @@ struct ExerciseQuickHistorySheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { notification in
+            exerciseHistoryState.recordSave(notification, in: modelContext)
+        }
     }
 
     private func showFullHistory(_ historyRoute: ExerciseHistoryRoute) {
