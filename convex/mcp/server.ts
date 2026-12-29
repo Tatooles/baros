@@ -300,10 +300,11 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
   return server;
 }
 
+/** In epoch seconds, as the phone's dates are stored. */
 function epochRange({ from, to }: { from?: string; to?: string }) {
   return {
-    ...(from === undefined ? {} : { from: Date.parse(from) }),
-    ...(to === undefined ? {} : { to: Date.parse(to) }),
+    ...(from === undefined ? {} : { from: Date.parse(from) / 1000 }),
+    ...(to === undefined ? {} : { to: Date.parse(to) / 1000 }),
   };
 }
 

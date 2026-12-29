@@ -118,7 +118,7 @@ function addWorkout(
       ...synced(user),
       clientId,
       title: "Workout",
-      startedAt: Date.parse(startedAt),
+      startedAt: Date.parse(startedAt) / 1000, // The phone syncs epoch seconds.
       endedAt: null,
       durationSeconds: 3600,
       notes: "",
@@ -365,6 +365,16 @@ describe("list_workouts", () => {
       durationSeconds: 3600,
       exercises: [{ exerciseId: "bench", name: "Bench Press", completedSets: 2 }],
     });
+  });
+
+  test("works out the length from the start and end when none was saved", async () => {
+    const t = testDb();
+    await addWorkout(t, "w1", "2026-12-01T12:00:00Z", [], {
+      durationSeconds: 0,
+      endedAt: Date.parse("2026-12-01T12:30:00Z") / 1000,
+    });
+    const { workouts } = await read(t, "list_workouts");
+    expect(workouts[0].durationSeconds).toBe(1800);
   });
 
   test("filters by date, honoring the person's UTC offset", async () => {

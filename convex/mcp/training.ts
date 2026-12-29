@@ -17,9 +17,11 @@ const maxHistoryRows = 1000;
 const maxNotesLength = 1000;
 
 const owner = { ownerTokenIdentifier: v.string() };
+// The phone's dates sync as epoch seconds (SyncPayloads.swift), unlike the
+// milliseconds of server times such as serverUpdatedAt.
 const startedAtRange = {
-  from: v.optional(v.number()), // inclusive, epoch ms
-  to: v.optional(v.number()), // exclusive, epoch ms
+  from: v.optional(v.number()), // inclusive, epoch seconds
+  to: v.optional(v.number()), // exclusive, epoch seconds
 };
 /** Set by any read that hits its cap, so no result passes for complete when it isn't. */
 type ReadStatus = { isTruncated: boolean };
@@ -430,7 +432,7 @@ function inRange(value: number | null | undefined, min: number, max: number) {
 }
 
 function workoutHeading(session: Doc<"workoutSessions">) {
-  const elapsed = session.endedAt === null ? 0 : (session.endedAt - session.startedAt) / 1000;
+  const elapsed = session.endedAt === null ? 0 : session.endedAt - session.startedAt;
   return {
     id: session.clientId,
     title: session.title,
@@ -507,6 +509,6 @@ function notesOf({ notes }: { notes: string }) {
   };
 }
 
-function isoDate(epochMs: number) {
-  return new Date(epochMs).toISOString();
+function isoDate(epochSeconds: number) {
+  return new Date(epochSeconds * 1000).toISOString();
 }
