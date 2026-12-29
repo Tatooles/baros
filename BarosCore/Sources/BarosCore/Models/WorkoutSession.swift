@@ -100,6 +100,18 @@ public final class WorkoutSession: Identifiable {
         sortedLoggedExercises.count
     }
 
+    /// The unfinished workouts, of any owner. Views open during a workout refetch their query on every
+    /// save, so they ask for these rows instead of the whole log.
+    public static var activeRows: Predicate<WorkoutSession> {
+        let active = WorkoutSessionStatus.active.rawValue
+        return #Predicate { $0.statusRaw == active }
+    }
+
+    public static var completedRows: Predicate<WorkoutSession> {
+        let completed = WorkoutSessionStatus.completed.rawValue
+        return #Predicate { $0.statusRaw == completed }
+    }
+
     public static func visibleCompletedSessions(
         from sessions: [WorkoutSession],
         ownerTokenIdentifier: String? = nil

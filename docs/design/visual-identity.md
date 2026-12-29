@@ -52,9 +52,8 @@ hex value directly.
 
 `#4D94FF` is a dark foreground/accessibility resolution of the cobalt family,
 not another primary brand color. It is not used in the production icon,
-marketing palette, or solid control fills. This distinction follows the
-evidence captured in the
-[#170 color-variant research](brand/issue-170/color-variant-research.md).
+marketing palette, or solid control fills. Small text needs it because
+`#1768E5` reaches only 3.87:1 on `#0A0C10`, while `#4D94FF` reaches 6.52:1.
 
 ### Record roles
 
@@ -105,17 +104,9 @@ not a new status meaning. Brand colors must not override status meaning.
 
 ## App surface hierarchy
 
-Light and dark appearances express the same semantic depth without being
-literal inversions.
-
-| Semantic role | Light appearance | Dark appearance | Boundary |
-| --- | --- | --- | --- |
-| Root canvas | Warm neutral `#F7F6F3` | True black `#000000` | App-owned full-screen content background |
-| Ordinary grouped surface | Elevated white `#FFFFFF` or an equivalent system semantic surface | Neutral system near-black, typically `secondarySystemBackground` | Ordinary bounded groups that need separation from the canvas |
-| Focus surface | Elevated white with restrained neutral separation | Branded charcoal `#0A0C10` to `#050608` | Selective hero or focused content, such as the active exercise boundary; never the default for every card |
-| Editable field | Cool neutral `#ECECF0` | Neutral gray `#2C2C2E` | The actual editable region, not its surrounding section |
-| Border or divider | Blue-black at about 9% opacity | White at about 11% opacity | Only when spacing and surface contrast do not establish the boundary |
-| Glass-adjacent chrome | Native platform material | Native platform material | Preserve system material behavior; do not tint glass navy or cobalt |
+A focus surface is for selective hero or focused content, never the default for
+every card. Use a border or divider only when spacing and surface contrast do
+not establish the boundary.
 
 App-owned custom colors need increased-contrast variants when the standard pair
 does not remain sufficiently distinct. Issue #170 establishes the standard
@@ -212,6 +203,11 @@ background or enclosure. Keep those references linked to `Baros/AppIcon.icon`;
 do not copy the paths, flatten a substitute, or reproduce Icon Composer's
 materials outside the icon package.
 
+Dev builds use `Baros/AppIconDev.icon`, the same icon with an amber DEV band, so
+Baros Dev and Baros are easy to tell apart on the iPhone and the Watch. Icon
+Composer can't link to another icon's layers, so it holds copies of both SVGs;
+`scripts/dev-app-icon.test.mjs` fails if they stop matching.
+
 Default, Dark, and Mono use identical, optically centered geometry. The
 foreground bounds and optical offset remain as documented in the
 [#169 production handoff](brand/issue-169/README.md). App-wide color changes
@@ -228,9 +224,7 @@ must not alter the icon package or substitute a generated appearance sheet.
 - Do not rely on cobalt, red, or green as the sole indicator of selection,
   completion, failure, or success. Pair color with text, shape, placement, or a
   symbol.
-- Verify the standard tokens in both light and dark appearances for #170.
-- Track app-wide Increased Contrast and combined Reduce Transparency coverage,
-  including any dedicated custom-color variants, through #140.
+- Verify the standard tokens in both light and dark appearances.
 - Use a grayscale or Differentiate Without Color pass to find color-only state.
 - Perform a representative enlarged Dynamic Type pass for clipping and lost
   hierarchy.

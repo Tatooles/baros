@@ -38,39 +38,36 @@ final class TimedExerciseTests: XCTestCase {
         XCTAssertEqual(input.text(for: .duration, values: stored, weightUnit: .pounds), "1:30")
     }
 
-    func testCompletingAnEmptyTimedSetFillsFromTheSetAboveThenLastTime() {
-        let previous = PreviousSetPerformance(weight: 25, reps: nil, durationSeconds: 60, trackingMethod: .duration)
+    func testCompletingAnEmptyTimedSetRecordsTheSuggestedTime() {
+        let suggestions = ActiveWorkoutSetInput.Values(weight: 25, durationSeconds: 75)
         var input = ActiveWorkoutSetInput()
-        XCTAssertEqual(
-            input.preparedValuesForSetAction(
-                current: .init(), weightUnit: .pounds, completesSet: true, isCompleted: false,
-                previous: previous, suggestions: .init(durationSeconds: 75)
-            ),
-            .init(weight: 25, durationSeconds: 75)
-        )
-        XCTAssertEqual(input.suggestionText(for: .duration, current: .init(), suggestions: .init(durationSeconds: 75),
+        XCTAssertEqual(input.suggestionText(for: .duration, current: .init(), suggestions: suggestions,
                                             weightUnit: .pounds), "1:15")
+        XCTAssertEqual(input.preparedValuesForSetAction(
+            current: .init(), weightUnit: .pounds, completesSet: true, isCompleted: false, suggestions: suggestions
+        ), suggestions)
     }
 
-    func testSuggestionsCarryTimeDownTheSets() {
+    func testTimedSuggestionsStartFromLastTimeThenCarryDownTheSets() {
+        let previous = PreviousSetPerformance(weight: 25, reps: nil, durationSeconds: 60, trackingMethod: .duration)
         XCTAssertEqual(ActiveWorkoutSetSuggestions.resolve(for: [
-            .init(weight: 25, durationSeconds: 60), .init(), .init(durationSeconds: 45), .init(),
-        ]), [
-            .init(), .init(weight: 25, durationSeconds: 60),
-            .init(weight: 25, durationSeconds: 60), .init(weight: 25, durationSeconds: 45),
+            .init(), .init(durationSeconds: 45), .init(),
+        ], previous: [previous, previous]), [
+            .init(weight: 25, durationSeconds: 60), .init(weight: 25, durationSeconds: 60),
+            .init(weight: 25, durationSeconds: 45),
         ])
     }
 
-    func testPreviousColumnShowsTimeAndOmitsAMissingWeight() {
-        func text(_ weight: Double?, _ seconds: Int?) -> String {
+    func testLastTimeShowsTimeAndOmitsAMissingValue() {
+        func text(_ weight: Double?, _ seconds: Int?) -> String? {
             PreviousSetPerformance(weight: weight, reps: nil, durationSeconds: seconds, trackingMethod: .duration)
                 .displayText(weightUnit: .pounds)
         }
         XCTAssertEqual(text(nil, 90), "1:30")
         XCTAssertEqual(text(70, 90), "70 × 1:30")
-        XCTAssertEqual(text(70, nil), "70 × -")
-        XCTAssertEqual(text(nil, nil), "—")
-        XCTAssertEqual(PreviousSetPerformance(weight: nil, reps: 8).displayText(weightUnit: .pounds), "- × 8")
+        XCTAssertEqual(text(70, nil), "70 lbs")
+        XCTAssertNil(text(nil, nil))
+        XCTAssertEqual(PreviousSetPerformance(weight: nil, reps: 8).displayText(weightUnit: .pounds), "8 reps")
     }
 
     func testExercisesAndWorkoutsFromBeforeTimedExercisesAreRepBased() throws {
@@ -208,12 +205,6 @@ final class TimedExerciseTests: XCTestCase {
 
         let previous = PreviousSetPerformance.lastCompletedSets(for: logged, in: sessions, ownerTokenIdentifier: nil)
         XCTAssertEqual(previous.map { $0.displayText(weightUnit: .pounds) }, ["1:00", "10 × 1:15"])
-
-        let set = try XCTUnwrap(logged.sortedSets.first)
-        try engine.fillSetFromPrevious(set, previous: previous[1], context: context)
-        XCTAssertEqual(set.durationSeconds, 75)
-        XCTAssertEqual(set.weight, 10)
-        XCTAssertNil(set.reps)
 
         plank.trackingMethod = .reps
         let repLogged = try engine.swapLoggedExercise(

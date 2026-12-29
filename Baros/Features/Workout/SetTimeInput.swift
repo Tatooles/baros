@@ -34,17 +34,24 @@ extension View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .background {
+        .reportsEditedSetCell(isEditing)
+    }
+
+    func reportsEditedSetCell(_ isEditing: Bool) -> some View {
+        background {
             if isEditing {
                 GeometryReader { proxy in
-                    Color.clear.preference(key: SetTimeCellBottomKey.self, value: proxy.frame(in: .global).maxY)
+                    Color.clear.preference(key: EditedSetCellBottomKey.self, value: proxy.frame(in: .global).maxY)
                 }
             }
         }
     }
 
-    func revealsSetTimeCell(editing: AnyHashable?) -> some View {
-        modifier(SetTimeCellReveal(editing: editing))
+    /// Scrolls the edited cell clear of the keyboard. The system never does this for the time
+    /// wheels. It does for a text field, except when its keyboard replaces the wheels, so
+    /// `systemReveals` waits for the system's scroll and corrects it only if the cell is still covered.
+    func revealsEditedSetCell(editing: AnyHashable?, systemReveals: Bool) -> some View {
+        modifier(EditedSetCellReveal(editing: editing, systemReveals: systemReveals))
     }
 }
 
@@ -215,7 +222,7 @@ private final class SetTimeWheelsInputView: UIInputView, UIPickerViewDataSource,
     }
 }
 
-private struct SetTimeCellBottomKey: PreferenceKey {
+private struct EditedSetCellBottomKey: PreferenceKey {
     static let defaultValue: CGFloat? = nil
 
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
@@ -223,16 +230,22 @@ private struct SetTimeCellBottomKey: PreferenceKey {
     }
 }
 
-private struct SetTimeCellReveal: ViewModifier {
+private struct EditedSetCellReveal: ViewModifier {
     let editing: AnyHashable?
+    let systemReveals: Bool
     @State private var position = ScrollPosition()
     @State private var geometry = Geometry()
+    @State private var settledReveal: Task<Void, Never>?
 
     private final class Geometry: @unchecked Sendable {
         var offset: CGFloat = 0
         var topInset: CGFloat = 0
         var visibleBottom: CGFloat = 0
         var cellBottom: CGFloat?
+
+        var covered: CGFloat? {
+            cellBottom.map { $0 - offset - visibleBottom }
+        }
     }
 
     private struct Scroll: Equatable {
@@ -252,17 +265,23 @@ private struct SetTimeCellReveal: ViewModifier {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
                 geometry.visibleBottom = $0
                 guard editing != nil else { return }
+                guard !systemReveals else { return revealOnceSettled() }
                 reveal()
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(350))
                     reveal()
                 }
             }
-            .onPreferenceChange(SetTimeCellBottomKey.self) { [geometry] bottom in
+            .onPreferenceChange(EditedSetCellBottomKey.self) { [geometry] bottom in
                 geometry.cellBottom = bottom.map { $0 + geometry.offset }
             }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { settledReveal?.cancel() }
+            }
             .onChange(of: editing) { _, editing in
+                settledReveal?.cancel()
                 guard editing != nil else { return }
+                guard !systemReveals else { return revealOnceSettled() }
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(80))
                     reveal()
@@ -270,10 +289,24 @@ private struct SetTimeCellReveal: ViewModifier {
             }
     }
 
+    private func revealOnceSettled() {
+        settledReveal?.cancel()
+        settledReveal = Task { @MainActor in
+            var last = geometry.covered
+            var stillSamples = 0
+            while stillSamples < 3 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+                stillSamples = geometry.covered == last ? stillSamples + 1 : 0
+                last = geometry.covered
+            }
+            reveal()
+        }
+    }
+
     private func reveal() {
-        guard let cellBottom = geometry.cellBottom else { return }
-        let covered = cellBottom - geometry.offset + 12 - geometry.visibleBottom
-        guard covered > 0 else { return }
+        // The system's own reveal stops here, inside the clear room above `KeyboardBar`.
+        guard let covered = geometry.covered, covered > 12 else { return }
         withAnimation(.smooth(duration: 0.25)) {
             // The offset counts from under the top bars; a scroll target counts from below them.
             position.scrollTo(y: geometry.offset + geometry.topInset + covered)

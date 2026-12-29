@@ -1,6 +1,5 @@
 // The watchOS app, embedded in the iPhone app.
 
-PRODUCT_NAME = BarosWatch
 SDKROOT = watchos
 TARGETED_DEVICE_FAMILY = 4
 WATCHOS_DEPLOYMENT_TARGET = 26.0

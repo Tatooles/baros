@@ -1,0 +1,6 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>Baros Dev Icon Badge Layer</title>
+  <desc>Transparent full-canvas layer containing the band behind the DEV label. It runs edge to edge so every icon mask crops it cleanly.</desc>
+
+  <rect id="badge" y="660" width="1024" height="248" fill="#FF9F0A"/>
+</svg>

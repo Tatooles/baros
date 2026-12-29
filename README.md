@@ -11,6 +11,7 @@ Native SwiftUI workout tracker for iPhone with a SwiftData-backed offline workou
 
 - Open `Baros.xcodeproj`. It is the committed source of truth: folders sync into their targets, so new files need no project edit, and build settings live in `Config/*.xcconfig`.
 - Check what the branch changed before pushing: `scripts/check-changed.sh` (runs the matching CI checks, builds the app and test targets, and checks test hygiene)
+- Queue a build behind other worktrees' builds: `scripts/build-slot.py <command>` (`--status` shows who is building)
 - Run logic tests (macOS, no simulator): `swift test --package-path BarosCore`
 - Build simulator app: `xcodebuild build -project Baros.xcodeproj -scheme Baros -destination generic/platform=iOS\ Simulator -derivedDataPath /private/tmp/codex-ios-app-derived-data`
 - Run hosted unit and UI tests (pair with the logic tests above for full coverage): `xcodebuild test -project Baros.xcodeproj -scheme Baros -destination platform=iOS\ Simulator,name=iPhone\ 17,OS=26.0 -derivedDataPath /private/tmp/codex-ios-app-derived-data`
@@ -36,21 +37,46 @@ declares a protocol or closure and the app supplies the adapter.
 
 ## CI
 
-Pull requests classify changed paths before selecting the relevant GitHub
-Actions checks. Pushes to `main` use the same path boundaries. The checks are:
+Pull requests classify changed paths before selecting the app checks; the
+other checks run on every pull request. Pushes to `main` use path boundaries for
+every workflow. A push also skips the app checks when its merged pull request
+passed them on exactly the same files, which is the case whenever the branch was
+up to date. If another change landed first, or the lookup fails, the push runs
+them. The checks are:
 
 - `baros-core-tests`: runs `swift test --package-path BarosCore` on macOS, with no simulator. It does not retry failed tests: without a simulator, a failure is almost always real.
-- `ios-tests`: builds the app and both test targets once, then runs the hosted `BarosTests` and the four UI smoke tests on the same simulator. Two required checks report its parts:
+- `ios-tests`: builds the app and both test targets once, then runs the hosted `BarosTests` and the four UI smoke tests on the same simulator. `ci_scripts/slim_simulator.sh` first turns off simulator services Baros doesn't use. If a new test needs one, add it to `keep` in `ci_scripts/simulator-services.json`. Two required checks report its parts:
   - `ios-unit-tests`: the hosted `BarosTests`.
   - `ios-ui-smoke`: four deterministic UI tests covering completed workout logging, workout/tab navigation, a settings-triggered sync request, and signed-out local-data reset.
 - `convex-checks`: runs Convex Vitest coverage and Convex typecheck.
 - `support-site-checks`: builds, checks, and tests the Astro support site, including any tracked release-asset contracts.
 - `test-hygiene`: runs on every PR and fails when an added line in a Swift test target sleeps without an `allow-sleep:` reason, or skips a test without naming an issue or an `allow-skip:` reason. Rules live in `scripts/pr-checks.mjs`.
 
-The app jobs report as skipped on support-site-only or unrelated pull
-requests, which preserves their required-check results without reserving a
-macOS runner. Changes to `convex/auth.config.ts` are app-relevant because the
-Swift unit suite validates that file's Clerk audience and OIDC contract.
+The Mac tests run only when something they build, read or run changes: the app, its
+tests, its project or build settings, `app-ci.yml`, or a `ci_scripts/` file that
+`app-ci.yml` uses. They also read `convex/auth.config.ts` and
+`convex/syncSim/merge-vectors.json`, to check that the app and server agree. On any
+other pull request the app jobs report as skipped, which satisfies the required checks
+without using a Mac.
+`convex-checks` and `support-site-checks` take about a minute, so they run on
+every pull request, which lets `main` require them; their pushes to `main` keep
+the path filters.
+
+Dependabot opens one grouped PR per ecosystem for minor and patch updates, and
+waits 7 days after a release before proposing it: weekly on Monday morning for
+root npm and Swift packages, monthly for the support site and GitHub Actions.
+Major updates arrive as separate PRs. `.github/workflows/dependabot-auto-merge.yml`
+turns on auto-merge for the root npm dev-tools group (except root TypeScript) and the
+support-site group when Dependabot opens the PR, but only while the repository
+variable `DEPENDABOT_AUTO_MERGE` is `true`. Set it only while `main` requires
+`convex-checks` and `support-site-checks`. Clearing it stops new PRs from being
+armed; turn auto-merge off by hand on any PR already armed. GitHub Actions,
+root TypeScript, Swift packages, root npm runtime dependencies such as `convex`, and
+every major update wait for review.
+
+`baros-core-tests` and `phone-build` run on GitHub's Intel Macs (`macos-26-intel`), which are less often all in use. `ios-tests` and the nightly UI suite need Apple silicon (`macos-26`), because ConvexMobile has no Intel simulator library.
+
+GitHub sometimes has no Mac free and gives up on a job after about 15 minutes, which fails the run without testing or uploading anything. `.github/workflows/retry-no-runner.yml` re-runs those jobs, for App CI, the nightly UI suite and phone build uploads, up to six attempts in all. It never re-runs a test or an upload that failed.
 
 The iOS job uses two caches. `main` pushes save the Swift packages and Xcode's compile cache, and pull requests restore them, so a pull request recompiles only what it changed. `main` never restores compiled code, so it still builds everything from scratch. If a pull request build looks wrong in a way a clean build doesn't, delete the `xcode-compile-v1-` caches under Actions → Caches and rerun it.
 
@@ -80,10 +106,10 @@ Before adding a UI test, read the UI-test policy in `AGENTS.md` → "UI tests"; 
 
 ### Nightly full UI suite
 
-`.github/workflows/ios-ui-nightly.yml` runs the whole `BarosUITests` target (`-only-testing:BarosUITests`) every night at 12:23 AM Central (`timezone: "America/Chicago"`, so it follows daylight saving) on `main`, unless the suite has already run on `main`'s current commit (see below). It has no `pull_request` or `push` trigger, so it is never a PR check. Its `ios-ui-full` job uses the smoke job's Xcode 26.5 / iOS 26.5 simulator setup and runs on one simulator with parallel testing disabled. It retries a test that fails an assertion once, like the smoke gate.
+`.github/workflows/ios-ui-nightly.yml` runs the whole `BarosUITests` target (`-only-testing:BarosUITests`) every night at 12:23 AM Central (`timezone: "America/Chicago"`, so it follows daylight saving) on `main`, unless the suite has already run on `main`'s current commit (see below). It has no `pull_request` or `push` trigger, so it is never a PR check. Its `ios-ui-full` job uses the smoke job's Xcode 26.5 / iOS 26.5 simulator setup, with the same services off, and runs on one simulator with parallel testing disabled. It retries a test that fails an assertion once, like the smoke gate.
 
 - **Per-test limit:** each test attempt gets at most 30 minutes. A test that exceeds it fails without a retry, and the suite continues, so one stuck test can't use up the run. The limit guards against hangs, not slowness: the slowest healthy test, `testLinkModeKeepsScrolledCardsInPlaceInBothLists`, takes about 8 minutes locally and is projected to take 19–28 minutes on the hosted runner.
-- **Step and job limits:** the test step has 240 minutes and the job 255. The hosted runner ran the first nightly's tests about 2.5 times slower than a local Mac, so the whole target projects to roughly 130 minutes there, plus a 9-minute build. Sharding by test class is the next step if it outgrows that.
+- **Step and job limits:** the test step has 240 minutes and the job 255. A full run takes about an hour and a half on a hosted runner, including the build. Sharding by test class is the next step if it outgrows that.
 
 The run log and step summary list:
 
@@ -96,6 +122,8 @@ A failed run uploads its `.xcresult` and log as the `BarosUIFull-xcresult` artif
 GitHub starts scheduled runs on a best-effort basis and can delay them by hours when it is busy, so a "nightly" failure email may arrive in the afternoon.
 
 Before any macOS job, a cheap `nightly-change-detection` job on `ubuntu-latest` checks whether an `ios-ui-full` job has already run the suite on `main`'s HEAD commit, meaning its check run ended `success`, `failure`, or `timed_out`. If one has, the scheduled run skips `ios-ui-full` and never reserves a macOS runner, and the tracking issue is left as it is. A job that no macOS runner picked up ends `cancelled` (its run still reports `failure`), and a gated-off job ends `skipped` (its run reports `success`). Neither counts, so the next night retries the same commit. The check runs belong to the commit, not a branch, so a manual run of the suite on that exact commit, from any branch, also counts. A manual `workflow_dispatch` always runs the suite. A re-run of a scheduled run also always runs it. If the check runs can't be read, the gate runs the suite rather than skipping it.
+
+The gate also skips a scheduled run when the suite passed on the last commit it ran on and nothing it builds or runs has changed since, so a night of only docs, site or Convex commits costs no macOS time. If that last run failed, the suite runs again.
 
 Runs on `main` keep one tracking issue, **Nightly full UI suite is failing**, in sync. A failed run opens the issue, or comments on it if it is already open, with the run link and the failed test names. The next passing run closes it. Runs on other branches leave the issue alone.
 
@@ -118,6 +146,16 @@ pnpm install --frozen-lockfile
 pnpm run convex:test
 pnpm run convex:typecheck
 ```
+
+### Phone builds for pull requests
+
+Every pull request that changes the app itself, not only its tests or CI, gets a TestFlight build you can install from anywhere. When its App CI checks pass, the pull request gets a comment with the build number and a link that opens **Baros Dev** in TestFlight. Baros Dev is a separate app in App Store Connect (`com.kevintatooles.LiftingLog.dev`), so these builds never mix with production Baros, and Apple marks them internal-only.
+
+- Build numbers end with the pull request's number: `29713546.669` is #669. The first part is the upload time, so newer uploads always sort first. To try another pull request, install its build from the earlier builds in TestFlight. Only one Baros Dev is installed at a time. Turn off automatic updates for Baros Dev in TestFlight, or it replaces the build you chose.
+- A phone build is the Debug app Xcode installs: dev Convex and Clerk, and developer diagnostics. It uses the shared dev Convex deployment, so push a pull request's backend changes there before testing them.
+- `phone-build` in `app-ci.yml` archives the app without any secrets. `phone-build.yml` then signs and uploads it from `main`'s code, so pull request code never runs beside the signing certificate. Dependabot and fork pull requests get no build.
+- Apple stops an app's uploads for a day after about 20. When that happens, `upload-phone-build` fails; re-run it the next day. It isn't a required check.
+- The `testflight` GitHub environment, which only `main` can use, holds `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY` (the .p8 file's text), `DISTRIBUTION_CERTIFICATE` (a base64 .p12) and `DISTRIBUTION_CERTIFICATE_PASSWORD`. The certificate lasts a year. A new entitlement or app extension must also be set up under Identifiers in the Apple developer account.
 
 ## Convex Setup
 

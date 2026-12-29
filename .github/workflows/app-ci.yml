@@ -1,5 +1,7 @@
 name: App CI
 
+# GitHub often runs short of Macs, so the Mac tests run only when something they build, read or run
+# changes. The list below names each ci_scripts file they use.
 on:
   pull_request:
   push:
@@ -15,7 +17,9 @@ on:
       - "BarosUITests/**"
       - "Baros.xcodeproj/**"
       - "LiftingLog.xcodeproj/**"
-      - "ci_scripts/**"
+      - "ci_scripts/report_retried_tests.py"
+      - "ci_scripts/simulator-services.json"
+      - "ci_scripts/slim_simulator.sh"
       - "Config/**"
       - "scripts/xcode/**"
       - "convex/auth.config.ts"
@@ -34,8 +38,13 @@ jobs:
   app-changes:
     name: app-change-detection
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
-      changed: ${{ steps.detect.outputs.changed }}
+      changed: ${{ steps.tested.outputs.already == 'true' && 'false' || steps.detect.outputs.changed }}
+      phone: ${{ steps.phone.outputs.changed }}
 
     steps:
       - name: Check out repository history
@@ -82,7 +91,9 @@ jobs:
             'BarosUITests/**' \
             'Baros.xcodeproj/**' \
             'LiftingLog.xcodeproj/**' \
-            'ci_scripts/**' \
+            ci_scripts/report_retried_tests.py \
+            ci_scripts/simulator-services.json \
+            ci_scripts/slim_simulator.sh \
             'Config/**' \
             'scripts/xcode/**' \
             convex/auth.config.ts \
@@ -92,11 +103,70 @@ jobs:
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
 
+      # A change to only the tests or CI would build the same phone app as main.
+      - name: Detect changes to the app itself
+        id: phone
+        if: github.event_name == 'pull_request' && steps.detect.outputs.changed == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=true
+          if git diff --quiet "${BASE_SHA}...${HEAD_SHA}" -- \
+            Baros BarosCore BarosLiveActivity BarosWatch Baros.xcodeproj Config scripts/xcode \
+            ':(exclude)BarosCore/Tests' ':(exclude)Config/BarosTests.xcconfig' \
+            ':(exclude)Config/BarosUITests.xcconfig'; then
+            changed=false
+          fi
+          echo "changed=${changed}" >> "${GITHUB_OUTPUT}"
+
+      # A PR that was up to date when it merged leaves main with exactly the files its checks
+      # tested. Anything unexpected leaves "already" unset, so the tests run.
+      - name: Skip a push whose files already passed on its pull request
+        id: tested
+        if: github.event_name == 'push' && steps.detect.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          pull="$(
+            gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/pulls" \
+              --jq '[.[] | select(.merge_commit_sha == env.HEAD_SHA)][0] // empty | "\(.number) \(.head.sha)"'
+          )" || pull=""
+          read -r number pull_sha <<< "${pull}" || true
+          if [[ -z "${pull_sha}" ]] || ! git fetch --quiet origin "refs/pull/${number}/head"; then
+            echo "No merged pull request found for ${HEAD_SHA}, so running the tests."
+            exit 0
+          fi
+
+          pull_tree="$(git rev-parse --verify --quiet "${pull_sha}^{tree}")" || pull_tree="unknown"
+          if [[ "${pull_tree}" != "$(git rev-parse "${HEAD_SHA}^{tree}")" ]]; then
+            echo "main differs from what #${number} tested, so running the tests."
+            exit 0
+          fi
+
+          passed="$(
+            gh api "repos/${GH_REPO}/commits/${pull_sha}/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name]
+                | map(select(IN("baros-core-tests", "ios-unit-tests", "ios-ui-smoke"))) | unique | length'
+          )" || passed=0
+          if [[ "${passed}" != "3" ]]; then
+            echo "#${number} has ${passed} of 3 required checks passing, so running the tests."
+            exit 0
+          fi
+
+          message="Skipped: #${number} already passed the app checks on these exact files."
+          echo "${message}"
+          echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "already=true" >> "${GITHUB_OUTPUT}"
+
   baros-core-tests:
     name: baros-core-tests
     needs: app-changes
     if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
-    runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26' || 'ubuntu-latest' }}
+    # An Intel Mac: GitHub often has none of its Apple silicon Macs free.
+    runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26-intel' || 'ubuntu-latest' }}
     timeout-minutes: 15
 
     steps:
@@ -127,6 +197,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Needs Apple silicon: ConvexMobile ships no Intel simulator library.
   # Builds the app once and runs both iOS test targets on one booted simulator. The two required
   # checks below, ios-unit-tests and ios-ui-smoke, each report their own part of this job.
   ios-tests:
@@ -215,6 +286,8 @@ jobs:
             xcrun simctl list devices available --json |
               jq -er '.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"] | map(select(.name == "iPhone 17"))[0].udid'
           )"
+          # Must come before the boot, which starts every service that is still on.
+          ci_scripts/slim_simulator.sh "${udid}"
           xcrun simctl boot "${udid}"
 
       - name: Run Baros unit tests
@@ -343,3 +416,56 @@ jobs:
         run: |
           echo "ios-tests reported: ${RESULT:-no passing result}"
           [[ "${RESULT}" == "passed" ]]
+
+  # Archives the dev app once the required checks pass. This job runs the pull request's code, so it
+  # gets no secrets: phone-build.yml signs the archive and sends it to TestFlight.
+  phone-build:
+    name: phone-build
+    needs: [app-changes, baros-core-tests, ios-unit-tests, ios-ui-smoke]
+    if: >-
+      github.event_name == 'pull_request' &&
+      needs.app-changes.outputs.phone == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    # An Intel Mac, as for baros-core-tests. It still builds the phone's arm64 app.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+
+    steps:
+      # The pull request merged into main, as the tests use, so a branch older than this job works.
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Developer diagnostics shows the branch. TestFlight's notes have the pull request's commit.
+      - name: Name the branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: git switch --create "${HEAD_REF}"
+
+      - name: Select Xcode 26.5
+        run: sudo xcode-select -s /Applications/Xcode_26.5.app
+
+      # ios-tests saves these on an Apple silicon Mac. They're the same files on Intel.
+      - name: Restore Swift packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: xcode-packages-v1-${{ runner.os }}-ARM64-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      - name: Archive the dev app
+        run: |
+          scripts/xcode/archive-phone-build.sh "${RUNNER_TEMP}/phone-build" \
+            -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
+            -derivedDataPath "${RUNNER_TEMP}/BarosDerivedData" \
+            -quiet
+
+      - name: Hand the archive to the signing workflow
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-build
+          path: ${{ runner.temp }}/phone-build/Baros.xcarchive.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

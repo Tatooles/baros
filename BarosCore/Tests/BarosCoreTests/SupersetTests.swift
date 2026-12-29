@@ -175,6 +175,53 @@ final class SupersetWorkoutTests: XCTestCase {
         XCTAssertNil(timer.current, "Starting the next round ends the last round's rest")
     }
 
+    func testRoundRestAndSkipAppearOnlyOnTheSetThatCompletedTheRound() throws {
+        let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, 0])
+        let timer = RestTimerCoordinator(schedulesTasks: false)
+        let engine = ActiveWorkoutEngine(restTimer: timer)
+        let sets = session.sortedLoggedExercises.map { $0.sortedSets[0] }
+        let slots = sets.map { timer.slot(for: $0.id) }
+        for set in sets { try engine.toggleSetCompletion(set, context: context) }
+        let period = try XCTUnwrap(timer.current)
+        XCTAssertNil(slots[0].period)
+        XCTAssertNil(slots[1].period)
+        XCTAssertTrue(slots[2].period === period)
+        let end = period.rest.endsAt
+        timer.adjust(by: 30)
+        XCTAssertEqual(slots[2].period?.rest.endsAt, end.addingTimeInterval(30))
+
+        try engine.toggleSetCompletion(sets[1], context: context)
+        XCTAssertNil(timer.current)
+        XCTAssertTrue(slots.allSatisfy { $0.period == nil })
+        try engine.toggleSetCompletion(sets[1], context: context)
+        timer.skip()
+        XCTAssertNil(slots[0].period)
+        XCTAssertEqual(slots[1].period?.rest.wasSkipped, true)
+        XCTAssertNil(slots[2].period)
+        try engine.toggleSetCompletion(sets[1], context: context)
+        XCTAssertTrue(slots.allSatisfy { $0.period == nil })
+    }
+
+    func testRestoredRoundKeepsTheCompletingSetAndRequiresEveryPartner() throws {
+        let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, 0])
+        let timer = RestTimerCoordinator(schedulesTasks: false)
+        let engine = ActiveWorkoutEngine(restTimer: timer)
+        let sets = session.sortedLoggedExercises.map { $0.sortedSets[0] }
+        for set in [sets[0], sets[2], sets[1]] { try engine.toggleSetCompletion(set, context: context) }
+        let saved = try JSONEncoder().encode(XCTUnwrap(timer.current).rest)
+        let restored = RestTimerCoordinator(restoredRest: try JSONDecoder().decode(WorkoutRest.self, from: saved), schedulesTasks: false)
+        restored.reconcile(with: session)
+        let period = try XCTUnwrap(restored.current)
+        XCTAssertNil(restored.slot(for: sets[0].id).period)
+        XCTAssertTrue(restored.slot(for: sets[1].id).period === period)
+        XCTAssertNil(restored.slot(for: sets[2].id).period)
+
+        try engine.removeSet(sets[2], context: context)
+        XCTAssertNil(timer.current, "Deleting a partner cancels round rest")
+        restored.reconcile(with: session)
+        XCTAssertNil(restored.current, "Restoration also rejects a removed participant")
+    }
+
     func testFailedSaveOfTheRoundsLastSetStartsNoRestAndRetryRestsTheRound() throws {
         let (context, session) = try makeWorkout(names: ["A", "B"], groups: [0, 0], setCount: 1)
         let timer = RestTimerCoordinator(schedulesTasks: false)
@@ -212,6 +259,22 @@ final class SupersetWorkoutTests: XCTestCase {
 
         try engine.toggleSetCompletion(extra, context: context)
         XCTAssertEqual(timer.current?.rest.setIDs, [extra.id], "B has no second set, so A's extra set rests alone")
+    }
+
+    func testSkippingRestAfterLastSetRestsUntilTheSupersetsFinalRound() throws {
+        let (context, session) = try makeWorkout(names: ["A", "B", "C"], groups: [0, 0, nil], setCount: 1)
+        let timer = RestTimerCoordinator(skipsRestAfterLastSet: true, schedulesTasks: false)
+        let engine = ActiveWorkoutEngine(restTimer: timer)
+        let exercises = session.sortedLoggedExercises
+        let (a, b) = (exercises[0].sortedSets[0], exercises[1].sortedSets[0])
+        let extra = try engine.addSet(to: exercises[0], context: context)
+
+        try engine.toggleSetCompletion(a, context: context)
+        XCTAssertNil(timer.current)
+        try engine.toggleSetCompletion(b, context: context)
+        XCTAssertEqual(timer.current?.rest.setID, b.id, "B is done, but A still has a set in the superset")
+        try engine.toggleSetCompletion(extra, context: context)
+        XCTAssertNil(timer.current, "The next exercise's open set doesn't count")
     }
 
     func testSheetMovesSupersetsAsBlocksAndKeepsGroupingThroughRemovalsAndAdditions() throws {

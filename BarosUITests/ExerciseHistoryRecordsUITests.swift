@@ -43,6 +43,39 @@ final class ExerciseHistoryRecordsUITests: XCTestCase {
         attachScreenshot(named: "Inline source record glyphs", app: app)
     }
 
+    func testRecordsFarDownALongHistoryAreRevealedAndKeepTheirPlace() {
+        for (record, title) in [("estimated1RM", "Estimated 1RM"), ("heaviestRep", "Heaviest Rep")] {
+            let app = openRecords(extraArguments: ["--uitest-strength-records-scenario", "long-history"])
+            let card = app.buttons["ExerciseRecord-\(record)"]
+            XCTAssertTrue(card.waitToExist(timeout: 5))
+            let source = app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "ExercisePerformanceWorkoutButton-", "\(title) record"
+            )).firstMatch
+
+            card.tap()
+            var position = CGFloat.nan
+            XCTAssertTrue(waitUntil(timeout: 5) {
+                guard source.exists, source.isHittable else { return false }
+                defer { position = source.frame.midY }
+                return source.frame.midY == position
+            }, title)
+            XCTAssertFalse(card.exists && card.isHittable)
+            if record == "estimated1RM" {
+                XCTAssertEqual(position, app.frame.midY, accuracy: 150)
+            }
+            attachScreenshot(named: "Revealed \(title) far down a long history", app: app)
+            // The highlight fades 1.6 s after the tap, which must not scroll the list.
+            XCTAssertFalse(waitUntil(timeout: 3) { abs(source.frame.midY - position) > 5 }, title)
+
+            source.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["WorkoutHistoryHeading"].waitToExist(timeout: 5))
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(waitUntil(timeout: 5) { source.exists && source.isHittable })
+            XCTAssertEqual(source.frame.midY, position, accuracy: 5, title)
+            app.terminate()
+        }
+    }
+
     func testExerciseHistoryDetailPresentsJournalSectionsAndCompleteSetAnnouncements() {
         for appearance in ["dark"] {
             let app = openRecords(extraArguments: ["-Baros.AppAppearance.preference", appearance])

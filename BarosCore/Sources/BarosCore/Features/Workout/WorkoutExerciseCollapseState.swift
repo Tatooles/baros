@@ -29,7 +29,7 @@ public struct WorkoutExerciseCollapseItem: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct WorkoutExerciseCollapseState: Equatable, Sendable {
+public struct WorkoutExerciseCollapseState: Codable, Equatable, Sendable {
     private var collapsedExerciseIDs: Set<UUID>
     private var manuallyExpandedCompleteExerciseIDs: Set<UUID>
 

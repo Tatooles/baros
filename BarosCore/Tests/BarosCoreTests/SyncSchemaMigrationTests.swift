@@ -137,5 +137,16 @@ final class SyncSchemaMigrationTests: XCTestCase {
         XCTAssertEqual(settings.id, settingsID)
         XCTAssertEqual(settings.weightUnitRaw, "kilograms")
         XCTAssertNil(settings.syncBaseUpdatedAt)
+
+        let session = WorkoutSession(
+            title: "Push", startedAt: .now, status: .completed, source: .blank,
+            loggedExercises: [LoggedExercise(orderIndex: 0, sets: [LoggedSet(orderIndex: 0, isCompleted: true)])]
+        )
+        context.insert(session)
+        try context.save()
+        XCTAssertEqual(
+            ExerciseHistoryStoreReader.entries(for: [session])?.count, 1,
+            "Exercise History reads a migrated store directly, without the slower walk."
+        )
     }
 }

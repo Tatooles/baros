@@ -10,6 +10,16 @@ public enum WorkoutRecovery {
         }
     }
 
+    /// Whether any account on this device has an unfinished workout. True if the
+    /// store can't say, so that signing out still warns about one.
+    public static func hasActiveSession(context: ModelContext) -> Bool {
+        let active = WorkoutSessionStatus.active.rawValue
+        let count = try? context.fetchCount(FetchDescriptor<WorkoutSession>(
+            predicate: #Predicate { $0.statusRaw == active && $0.deletedAt == nil }
+        ))
+        return count != 0
+    }
+
     public static func hiddenSessions(in sessions: [WorkoutSession], owner: String?) -> [WorkoutSession] {
         activeSessions(in: sessions).filter { !$0.allowsHistoryMutation(ownerTokenIdentifier: owner) }
     }
