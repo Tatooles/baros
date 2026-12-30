@@ -14,6 +14,7 @@ const maxLibraryRows = 2000;
 const maxExercisesPerWorkout = 500;
 const maxSetsPerExercise = 500;
 const maxHistoryRows = 1000;
+const maxLoggedRows = 10_000;
 const maxNotesLength = 1000;
 
 const owner = { ownerTokenIdentifier: v.string() };
@@ -159,7 +160,7 @@ export const exerciseHistory = internalQuery({
     }
 
     const linked = await rowsLinkedTo(ctx, ownerTokenIdentifier, exerciseId);
-    const unlinked = await unlinkedRowsNaming(ctx, exercise);
+    const unlinked = await unlinkedRowsOf(ctx, exercise, linked);
     const rowsBySession = new Map<string, Doc<"loggedExercises">[]>();
     for (const row of [...linked, ...unlinked.rows].filter((row) => row.deletedAt === null)) {
       rowsBySession.set(row.sessionClientId, [
@@ -354,38 +355,105 @@ async function rowsLinkedTo(
 }
 
 /**
- * Logged exercises with no library link that carry this exercise's name and
- * equipment. As in ExerciseHistorySummary.swift, they count as its history unless
- * another exercise in the library could claim them too.
+ * Logged exercises that lost their library link but belong to this exercise, by the
+ * rule in ExerciseHistorySummary.swift. The name and equipment saved with one say whose
+ * it is: the one exercise with linked workouts saved under that name, so a rename keeps
+ * its history. An active exercise that has the name now comes first, if it is the only
+ * one and no other active exercise has such workouts.
  */
-async function unlinkedRowsNaming(ctx: QueryCtx, exercise: Doc<"exercises">) {
-  const unlinked = await rowsLinkedTo(ctx, exercise.ownerTokenIdentifier, null);
-  const name = exercise.name.toLowerCase();
-  const rows = unlinked.filter(
-    (row) =>
-      row.exerciseSnapshotName.toLowerCase() === name &&
-      snapshotRaw(row, row.exerciseSnapshotEquipmentRaw) === exercise.equipmentRaw,
+async function unlinkedRowsOf(
+  ctx: QueryCtx,
+  exercise: Doc<"exercises">,
+  linked: Doc<"loggedExercises">[],
+) {
+  const { ownerTokenIdentifier } = exercise;
+  const names = new Set([
+    snapshotIdentity(exercise.name, exercise.equipmentRaw),
+    ...linked
+      .filter((row) => row.deletedAt === null)
+      .map((row) => loggedIdentity(row, exercise)),
+  ]);
+  const unlinked = await rowsLinkedTo(ctx, ownerTokenIdentifier, null);
+  const isTruncated = unlinked.length === maxHistoryRows;
+  const candidates = unlinked.filter(
+    (row) => row.deletedAt === null && names.has(loggedIdentity(row, null)),
   );
-  if (rows.length > 0) {
-    const library = await ctx.db
+  if (candidates.length === 0) {
+    return { rows: [], isTruncated };
+  }
+
+  // Rare enough to read everything: most accounts have no unlinked rows at all.
+  const [library, logged] = await Promise.all([
+    ctx.db
       .query("exercises")
       .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-        q.eq("ownerTokenIdentifier", exercise.ownerTokenIdentifier),
+        q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
       )
-      .take(maxLibraryRows);
-    const isShared = library.some(
-      (other) =>
-        other._id !== exercise._id &&
-        other.deletedAt === null &&
-        !other.isArchived &&
-        other.name.toLowerCase() === name &&
-        other.equipmentRaw === exercise.equipmentRaw,
-    );
-    if (isShared) {
-      return { rows: [], isTruncated: false };
+      .take(maxLibraryRows + 1),
+    ctx.db
+      .query("loggedExercises")
+      .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
+        q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
+      )
+      .take(maxLoggedRows + 1),
+  ]);
+  if (library.length > maxLibraryRows || logged.length > maxLoggedRows) {
+    // Leave them out rather than guess whose they are.
+    return { rows: [], isTruncated: true };
+  }
+
+  const exercisesById = new Map(library.map((row) => [row.clientId, row]));
+  const active = library.filter((row) => row.deletedAt === null && !row.isArchived);
+  const activeIds = new Set(active.map((row) => row.clientId));
+  const owned = new Set<string>();
+  for (const name of new Set(candidates.map((row) => loggedIdentity(row, null)))) {
+    const rowsByExercise = new Map<string, Doc<"loggedExercises">[]>();
+    for (const row of logged) {
+      const id = row.exerciseClientId;
+      if (
+        id !== null &&
+        row.deletedAt === null &&
+        loggedIdentity(row, exercisesById.get(id) ?? null) === name
+      ) {
+        rowsByExercise.set(id, [...(rowsByExercise.get(id) ?? []), row]);
+      }
+    }
+    const tied: string[] = [];
+    for (const [id, rows] of rowsByExercise) {
+      if (await anyPerformed(ctx, rows)) {
+        tied.push(id);
+      }
+    }
+    const named = active.filter((row) => snapshotIdentity(row.name, row.equipmentRaw) === name);
+    const owners =
+      named.length === 1 && !tied.some((id) => activeIds.has(id)) ? [named[0].clientId] : tied;
+    if (owners.length === 1 && owners[0] === exercise.clientId) {
+      owned.add(name);
     }
   }
-  return { rows, isTruncated: unlinked.length === maxHistoryRows };
+  return { rows: candidates.filter((row) => owned.has(loggedIdentity(row, null))), isTruncated };
+}
+
+/** Whether History shows any of these: a completed set in a completed workout. */
+async function anyPerformed(ctx: QueryCtx, rows: Doc<"loggedExercises">[]) {
+  for (const row of rows) {
+    if (
+      (await visibleSession(ctx, row.ownerTokenIdentifier, row.sessionClientId)) !== null &&
+      (await setsIn(ctx, row, { isTruncated: false })).some((set) => set.isCompleted)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function loggedIdentity(row: Doc<"loggedExercises">, exercise: Doc<"exercises"> | null) {
+  const equipmentRaw = snapshotRaw(row, row.exerciseSnapshotEquipmentRaw);
+  return snapshotIdentity(row.exerciseSnapshotName, equipmentRaw ?? exercise?.equipmentRaw ?? null);
+}
+
+function snapshotIdentity(name: string, equipmentRaw: string | null) {
+  return JSON.stringify([name.toLowerCase(), equipmentRaw?.toLowerCase() ?? null]);
 }
 
 // Values
