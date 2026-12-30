@@ -22,7 +22,7 @@ beforeEach(() => {
       client_id: "https://claude.ai/oauth/client.json",
       type: "oauth:access_token",
       subject: JSON.parse(String(init?.body)).access_token.replace("oat_", ""),
-      scopes: ["openid"],
+      scopes: ["training:read", "templates:create"],
       revoked: false,
       revocation_reason: null,
       expired: false,

@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api } from "./_generated/api";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.{ts,js}");
@@ -14,6 +15,7 @@ type ClerkToken = {
   revoked?: boolean;
   expired?: boolean;
   expiration?: number;
+  scopes?: string[];
 };
 
 // Clerk's side of the verify call: what it knows about each token right now.
@@ -33,7 +35,7 @@ const clerkFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit
     id: "oat_id",
     client_id: "https://claude.ai/oauth/client.json",
     type: "oauth:access_token",
-    scopes: ["openid"],
+    scopes: ["openid", "training:read", "templates:create"],
     revoked: false,
     revocation_reason: null,
     expired: false,
@@ -175,7 +177,7 @@ describe("sign-in", () => {
     );
   });
 
-  test("the metadata names Clerk, the permanent address and only the openid scope", async () => {
+  test("the metadata names Clerk, the permanent address and only the scopes Baros needs", async () => {
     const t = testDb();
     for (const path of [
       "/.well-known/oauth-protected-resource/mcp",
@@ -186,7 +188,7 @@ describe("sign-in", () => {
       expect(await response.json()).toMatchObject({
         resource,
         authorization_servers: [issuer],
-        scopes_supported: ["openid"],
+        scopes_supported: ["openid", "training:read", "templates:create"],
       });
     }
   });
@@ -213,6 +215,20 @@ describe("sign-in", () => {
     expect(response.status).toBe(401);
     expect(clerkFetch).not.toHaveBeenCalled();
   });
+
+  test.each([["training:read"], ["templates:create"], ["openid"]])(
+    "asks for approval again when only %s was approved",
+    async (scope) => {
+      clerkTokens.set("oat_x", { subject: "user_a", scopes: [scope] });
+
+      const response = await rpc(testDb(), "oat_x", "tools/list");
+
+      expect(response.status).toBe(403);
+      const challenge = response.headers.get("WWW-Authenticate");
+      expect(challenge).toContain('error="insufficient_scope"');
+      expect(challenge).toContain('scope="training:read templates:create"');
+    },
+  );
 
   test("disconnecting refuses the next request", async () => {
     const t = testDb();
@@ -349,4 +365,53 @@ describe("get_account_summary", () => {
     expect(deleting.structuredContent).toBeUndefined();
     expect((await accountSummary(t, "oat_b")).isError).toBeFalsy();
   });
+});
+
+describe("deleting the Baros account", () => {
+  const createTemplate = (t: TestDb) =>
+    rpc(t, "oat_a", "tools/call", {
+      name: "create_template",
+      arguments: { name: "Push", exerciseIds: ["bench"], requestKey: "request-1" },
+    });
+
+  test("ends a connection made before it, for reading and adding", async () => {
+    const t = testDb();
+    await addExercise(t, "user_a", "bench");
+    expect((await accountSummary(t, "oat_a")).isError).toBeFalsy();
+
+    // Baros deletes the synced data first, then the sign-in account.
+    await t
+      .withIdentity({ tokenIdentifier: `${issuer}|user_a` })
+      .action(api.sync.deleteAccountData, { cancellationToken: "cancel" });
+    expect((await accountSummary(t, "oat_a")).isError).toBe(true);
+    expect((await resultOf(await createTemplate(t))).isError).toBe(true);
+
+    clerkTokens.delete("oat_a");
+    expect((await rpc(t, "oat_a", "tools/list")).status).toBe(401);
+    expect((await createTemplate(t)).status).toBe(401);
+    expect(await t.run((ctx) => ctx.db.query("workoutTemplates").take(1))).toEqual([]);
+  });
+});
+
+test("tool input and output stay out of the logs", async () => {
+  const logs = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
+    vi.spyOn(console, level).mockImplementation(() => {}),
+  );
+  const t = testDb();
+  await addExercise(t, "user_a", "bench");
+  await addWorkout(t, "user_a", "monday");
+  const calls: [string, object][] = [
+    ["list_exercises", { search: "bench" }],
+    ["get_workouts", { workoutIds: ["monday"] }],
+    ["get_exercise_history", { exerciseId: "missing" }],
+    ["create_template", { name: "Push", exerciseIds: ["bench"], requestKey: "request-1" }],
+    ["create_template", { name: "Push", sets: "3x5 bench" }],
+  ];
+  for (const [name, args] of calls) {
+    await rpc(t, "oat_a", "tools/call", { name, arguments: args });
+  }
+
+  const logged = JSON.stringify(logs.flatMap((log) => log.mock.calls));
+  expect(logged).not.toMatch(/bench|monday|push|3x5/i);
+  logs.forEach((log) => log.mockRestore());
 });

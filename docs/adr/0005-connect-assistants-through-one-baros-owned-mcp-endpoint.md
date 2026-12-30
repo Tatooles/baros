@@ -17,6 +17,10 @@ stored under. The owner never comes from tool input.
 Assistants can read and add, never change or delete. A bad tool call can't
 destroy existing data.
 
+Each kind of access is a named Clerk scope, so the approval screen says what an
+assistant may do. A later kind, such as logging workouts, gets its own scope, and
+people already connected approve it before it works for them.
+
 Disconnecting ends access on the next request. The server doesn't trust a
 self-contained access token for its full lifetime; it uses opaque tokens or
 checks revocation with Clerk.
