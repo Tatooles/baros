@@ -256,8 +256,21 @@ final class WatchWorkoutStateTests: XCTestCase {
                 remembering((claim, .savedWhileLocked)), sessionCleared + acknowledged(.savedWhileLocked, claim)
             ),
             row(
+                "saving failed: Health is checked first, since a recovered session may already be saved",
+                ending, .sessionFinished(claim, .failure(.endCollection)), ending, [.checkForSave(claim, afterFailure: .endCollection)]
+            ),
+            row(
+                "saving failed but Health has the workout: it's reported saved",
+                ending, .saveChecked(claim, afterFailure: .endCollection, isSaved: true),
+                remembering((claim, .saved)), sessionCleared + acknowledged(.saved, claim)
+            ),
+            row(
+                "saving failed and Health can't be read: nothing is answered, and the claim is kept for the next finish",
+                ending, .saveChecked(claim, afterFailure: .endCollection, isSaved: nil), kept, [.cancelTimers(State.sessionTimers)]
+            ),
+            row(
                 "the reason survives clearing the session even if saving never started",
-                ending, .sessionFinished(claim, .failure(.stopTimedOut)),
+                ending, .saveChecked(claim, afterFailure: .stopTimedOut, isSaved: false),
                 remembering((claim, .failed), failure: .stopTimedOut),
                 sessionCleared + acknowledged(.failed, claim, failure: .stopTimedOut)
             ),
@@ -332,6 +345,9 @@ final class WatchWorkoutStateTests: XCTestCase {
         var waitArmed = kept
         waitArmed.recovery = .pending(isWaitArmed: true)
         let settledAfterRecovery = State(phase: .recording(recovered, claim), storedClaim: claim)
+        let otherClaim = WatchClaim(workoutID: otherWorkoutID, token: otherToken)
+        var waitingWithKeptClaim = kept
+        waitingWithKeptClaim.phase = .waitingForClaim(launched)
 
         XCTAssertTrue(kept.isAwaitingRecovery, "a kept claim waits for recovery, and a launch asks first")
         XCTAssertFalse(State(storedClaim: nil, outcomes: WatchOutcomeMemory()).isAwaitingRecovery)
@@ -390,15 +406,53 @@ final class WatchWorkoutStateTests: XCTestCase {
             ),
             row("a recovered session that was never claimed discards", idle, .sessionRecovered(sessionID: sessionID, startedAt: nil, at: now), idle, discarded),
             row(
-                "no session came back: held commands are answered",
+                "no session came back: Health is checked before anything is answered",
                 heldCommands([finish], in: waitArmed), .nothingRecovered,
+                heldCommands([finish], in: waitArmed), [.checkForSave(claim, afterFailure: nil)]
+            ),
+            row(
+                "the recovery wait passes with no session: the same",
+                heldCommands([finish], in: waitArmed), .timerFired(.recoveryWait),
+                heldCommands([finish], in: waitArmed), [.checkForSave(claim, afterFailure: nil)]
+            ),
+            row(
+                "Health has the workout: it's reported saved, and a repeated finish gets the same answer",
+                heldCommands([finish], in: waitArmed), .saveChecked(claim, afterFailure: nil, isSaved: true),
+                remembering((claim, .saved)), [.clearStoredClaim] + acknowledged(.saved, claim) + [.cancelTimers([.recoveryWait])]
+            ),
+            row(
+                "Health doesn't have it: held commands are answered",
+                heldCommands([finish], in: waitArmed), .saveChecked(claim, afterFailure: nil, isSaved: false),
                 remembering((claim, .failed), failure: .missingSession),
                 [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.failed, claim, failure: .missingSession)
             ),
             row(
-                "the recovery wait passes with no session: held commands are answered",
-                heldCommands([discard], in: waitArmed), .timerFired(.recoveryWait),
+                "a held discard with nothing saved is answered",
+                heldCommands([discard], in: waitArmed), .saveChecked(claim, afterFailure: nil, isSaved: false),
                 remembering((claim, .discarded)), [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.discarded, claim)
+            ),
+            row(
+                "Health can't be read: nothing is answered, and the claim is kept for the next command",
+                heldCommands([finish], in: waitArmed), .saveChecked(claim, afterFailure: nil, isSaved: nil), kept, [.cancelTimers([.recoveryWait])]
+            ),
+            row(
+                "an answer that comes after the session was recovered changes nothing",
+                settledAfterRecovery, .saveChecked(claim, afterFailure: nil, isSaved: false), settledAfterRecovery, []
+            ),
+            row(
+                "nor does one that comes while the recovered session saves",
+                ending, .saveChecked(claim, afterFailure: nil, isSaved: false), ending, []
+            ),
+            row(
+                "a new claim replaces a kept one that couldn't be checked",
+                waitingWithKeptClaim, .received(.claim(
+                    workoutID: otherWorkoutID, startedAt: workoutStart, token: otherToken, syncVersion: 1, sessionID: sessionID
+                )),
+                State(phase: .settingUp(claimed, otherClaim), storedClaim: otherClaim),
+                [
+                    .cancelTimers([.recoveryWait]), .cancelTimers([.claimDeadline, .readiness]), .storeClaim(otherClaim),
+                    .setUp(sessionID: sessionID, startedAt: workoutStart, workoutID: otherWorkoutID, syncVersion: 1),
+                ]
             ),
         ])
     }

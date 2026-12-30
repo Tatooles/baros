@@ -2,7 +2,7 @@ import Foundation
 
 /// The iPhone's permission for the Watch to save one workout, and only on a `finish` naming `token`.
 public struct WatchClaim: Codable, Hashable, Sendable {
-    let workoutID: UUID
+    public let workoutID: UUID
     let token: UUID
 }
 
@@ -201,6 +201,9 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 phase = .recording(session, claim)
                 flushHeldCommands(&effects)
             }
+        case let .sessionFinished(claim, .failure(failure)) where isEnding(claim):
+            // A session recovered after a crash may already have been saved, and can't be saved again.
+            effects.append(.checkForSave(claim, afterFailure: failure))
         case let .sessionFinished(claim, result):
             if case let .ending(_, current) = phase, current == claim { clear(&effects) }
             switch result {
@@ -256,8 +259,36 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case let .restAlertDue(date):
             alertIfRestEnded(by: date, &effects)
         case .nothingRecovered:
+            checkForSaveOrFinishRecovery(&effects)
+        case let .saveChecked(claim, failure?, isSaved):
+            guard isEnding(claim) else { break }
+            guard let isSaved else {
+                // Health can't be read while the Watch is locked. Keep the claim and answer nothing: the
+                // iPhone sends its finish again, and that checks again.
+                phase = .idle
+                recovery = .pending(isWaitArmed: false)
+                effects.append(.cancelTimers(Self.sessionTimers))
+                break
+            }
+            clear(&effects)
+            acknowledge(isSaved ? .saved : .failed, for: claim, failure: isSaved ? nil : failure, &effects)
+        case let .saveChecked(claim, nil, isSaved):
+            // Recovery may have handed the session back meanwhile, and it's recording or saving now.
+            guard case .pending = recovery, storedClaim == claim else { break }
+            guard let isSaved else {
+                // As above: the next command checks again.
+                heldCommands = []
+                recovery = .pending(isWaitArmed: false)
+                effects.append(.cancelTimers([.recoveryWait]))
+                break
+            }
             storedClaim = nil
             effects.append(.clearStoredClaim)
+            if isSaved {
+                // The app quit after Health saved the workout and before the outcome was kept.
+                heldCommands = []
+                acknowledge(.saved, for: claim, &effects)
+            }
             finishAwaitingRecovery(&effects)
         case let .sessionRecovered(sessionID, startedAt, recoveredAt):
             guard let claim = storedClaim else {
@@ -299,6 +330,11 @@ public struct WatchWorkoutState: Equatable, Sendable {
             session.startDate = startedAt
             phase = .settingUp(session, claim)
             storedClaim = claim
+            // Replaces a kept claim that Health couldn't be read for, so nothing waits for its recovery.
+            if recovery != .settled {
+                recovery = .settled
+                effects.append(.cancelTimers([.recoveryWait]))
+            }
             effects += [
                 .cancelTimers([.claimDeadline, .readiness]),
                 .storeClaim(claim),
@@ -415,12 +451,7 @@ public struct WatchWorkoutState: Equatable, Sendable {
             guard case .recording = phase else { return }
             discard(acknowledging: .discarded, &effects)
         case .recoveryWait:
-            // No session came back: answer the held commands (nothing to save).
-            if case .idle = phase {
-                storedClaim = nil
-                effects.append(.clearStoredClaim)
-            }
-            finishAwaitingRecovery(&effects)
+            checkForSaveOrFinishRecovery(&effects)
         case .iPhoneRecordingNotice:
             guard case .iPhoneRecording = phase else { return }
             phase = .idle
@@ -470,6 +501,20 @@ public struct WatchWorkoutState: Equatable, Sendable {
         ]
     }
 
+    private func isEnding(_ claim: WatchClaim) -> Bool {
+        if case let .ending(_, current) = phase, current == claim { true } else { false }
+    }
+
+    /// No session came back for a kept claim. Its workout may still have been saved just before the app quit,
+    /// so Health is asked before anything is answered.
+    private mutating func checkForSaveOrFinishRecovery(_ effects: inout [WatchWorkoutEffect]) {
+        if let storedClaim, phase.claim == nil {
+            effects.append(.checkForSave(storedClaim, afterFailure: nil))
+        } else {
+            finishAwaitingRecovery(&effects)
+        }
+    }
+
     private mutating func finishAwaitingRecovery(_ effects: inout [WatchWorkoutEffect]) {
         guard case .pending = recovery else { return }
         recovery = .settled
@@ -516,6 +561,8 @@ public enum WatchWorkoutEvent: Equatable, Sendable {
     case restAlertDue(at: Date)
     /// Crash recovery found no session to reattach.
     case nothingRecovered
+    /// The answer to `.checkForSave`, with its `afterFailure`. `isSaved` is `nil` if Health couldn't be read.
+    case saveChecked(WatchClaim, afterFailure: AppleHealthWatchFailure?, isSaved: Bool?)
     case sessionRecovered(sessionID: UUID, startedAt: Date?, at: Date)
     /// The recovered session's single mirroring attempt finished, whether or not it succeeded.
     case recoveredSessionMirrored(sessionID: UUID)
@@ -528,6 +575,9 @@ public enum WatchWorkoutEffect: Equatable, Sendable {
     case finish(WatchClaim, endedAt: Date)
     /// End the current session, if any, and discard its data.
     case discardSession
+    /// Look for the claim's workout in Health, then report `.saveChecked`. `afterFailure` is why saving failed,
+    /// or `nil` when no session came back to save.
+    case checkForSave(WatchClaim, afterFailure: AppleHealthWatchFailure?)
     /// Over the current session's mirror, if there is one, and also queued if the message is durable.
     case send(WatchWorkoutMessage)
     /// WatchConnectivity `sendMessage`, for messages that matter only while the iPhone is reachable.
