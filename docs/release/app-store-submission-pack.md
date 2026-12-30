@@ -126,6 +126,8 @@ For App Functionality, disclose Email Address, Name, and User ID for account fea
 
 Nightly backups copy the Convex data to a private Cloudflare R2 bucket for 30 days. They hold the same data types for the same purpose, so they add nothing to the App Privacy answers.
 
+A person can connect an AI assistant, such as Claude, to their account. It starts in the assistant, and they approve it on a sign-in screen that names what it can read and add. The assistant's company then receives synced exercises, workouts, sets, notes, templates, and the weight unit as the person asks for them, under its own terms. These are the Fitness and Other User Content types above, for the same purpose, so they add nothing to the App Privacy answers. Guideline 5.1.2(i) asks for disclosure and permission before sharing with third-party AI: the approval screen and the privacy policy cover both.
+
 ### Tracking
 
 Baros does not use third-party advertising, cross-app tracking, or product analytics.
