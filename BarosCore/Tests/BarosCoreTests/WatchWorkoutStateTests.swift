@@ -256,8 +256,21 @@ final class WatchWorkoutStateTests: XCTestCase {
                 remembering((claim, .savedWhileLocked)), sessionCleared + acknowledged(.savedWhileLocked, claim)
             ),
             row(
+                "saving failed: Health is checked first, since a recovered session may already be saved",
+                ending, .sessionFinished(claim, .failure(.endCollection)), failedToSave(.endCollection), [.checkForSave(claim)]
+            ),
+            row(
+                "saving failed but Health has the workout: it's reported saved",
+                failedToSave(.endCollection), .saveChecked(claim, isSaved: true),
+                remembering((claim, .saved)), sessionCleared + acknowledged(.saved, claim)
+            ),
+            row(
+                "saving failed and Health can't be read: nothing is answered, and the claim is kept for the next finish",
+                failedToSave(.endCollection), .saveChecked(claim, isSaved: nil), kept, [.cancelTimers(State.sessionTimers)]
+            ),
+            row(
                 "the reason survives clearing the session even if saving never started",
-                ending, .sessionFinished(claim, .failure(.stopTimedOut)),
+                failedToSave(.stopTimedOut), .saveChecked(claim, isSaved: false),
                 remembering((claim, .failed), failure: .stopTimedOut),
                 sessionCleared + acknowledged(.failed, claim, failure: .stopTimedOut)
             ),
@@ -697,6 +710,12 @@ final class WatchWorkoutStateTests: XCTestCase {
                                                          outcome: outcome, failure: failure)
             XCTAssertTrue(effects.contains(.send(reply)), "\(attempt)")
         }
+    }
+
+    private func failedToSave(_ failure: AppleHealthWatchFailure) -> State {
+        var state = ending
+        state.finishFailure = failure
+        return state
     }
 
     private func heldCommands(_ commands: [AppleHealthWatchCommand], in state: State) -> State {

@@ -112,6 +112,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
     var heldCommands: [AppleHealthWatchCommand] = []
     public internal(set) var outcomes = WatchOutcomeMemory()
     var lastHeartRateSentAt = Date.distantPast
+    /// Why saving failed, while Health is checked for the workout.
+    var finishFailure: AppleHealthWatchFailure?
 
     /// A launch starts here: recovery is pending if a claim was kept.
     init(storedClaim: WatchClaim?, outcomes: WatchOutcomeMemory) {
@@ -201,6 +203,10 @@ public struct WatchWorkoutState: Equatable, Sendable {
                 phase = .recording(session, claim)
                 flushHeldCommands(&effects)
             }
+        case let .sessionFinished(claim, .failure(failure)) where isEnding(claim):
+            // A session recovered after a crash may already have been saved, and can't be saved again.
+            finishFailure = failure
+            effects.append(.checkForSave(claim))
         case let .sessionFinished(claim, result):
             if case let .ending(_, current) = phase, current == claim { clear(&effects) }
             switch result {
@@ -257,11 +263,23 @@ public struct WatchWorkoutState: Equatable, Sendable {
             alertIfRestEnded(by: date, &effects)
         case .nothingRecovered:
             checkForSaveOrFinishRecovery(&effects)
+        case let .saveChecked(claim, isSaved) where isEnding(claim):
+            let failure = finishFailure
+            finishFailure = nil
+            guard let isSaved else {
+                // Health can't be read while the Watch is locked. Keep the claim and answer nothing: the
+                // iPhone sends its finish again, and that checks again.
+                phase = .idle
+                recovery = .pending(isWaitArmed: false)
+                effects.append(.cancelTimers(Self.sessionTimers))
+                break
+            }
+            clear(&effects)
+            acknowledge(isSaved ? .saved : .failed, for: claim, failure: isSaved ? nil : failure, &effects)
         case let .saveChecked(claim, isSaved):
             guard case .pending = recovery, storedClaim == claim else { break }
             guard let isSaved else {
-                // Health can't be read while the Watch is locked. Answer nothing: the iPhone sends its command
-                // again, and that checks again.
+                // As above: the next command checks again.
                 heldCommands = []
                 recovery = .pending(isWaitArmed: false)
                 effects.append(.cancelTimers([.recoveryWait]))
@@ -484,6 +502,10 @@ public struct WatchWorkoutState: Equatable, Sendable {
             .rememberOutcome(outcome, for: claim),
             .send(.acknowledged(workoutID: claim.workoutID, token: claim.token, outcome: outcome, failure: failure)),
         ]
+    }
+
+    private func isEnding(_ claim: WatchClaim) -> Bool {
+        if case let .ending(_, current) = phase, current == claim { true } else { false }
     }
 
     /// No session came back for a kept claim. Its workout may still have been saved just before the app quit,

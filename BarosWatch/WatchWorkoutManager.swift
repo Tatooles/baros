@@ -178,11 +178,8 @@ final class WatchWorkoutManager {
             Task { dispatch(.setUpFinished(sessionID: sessionID, failure: await setUp.value)) }
         case let .finish(claim, endedAt):
             Task {
-                var result = await health.finish(at: endedAt)
-                // A session recovered after a crash may already have been saved, and can't be saved again.
-                if case .failure = result, await health.isSaved(claim.workoutID) == true { result = .success(.saved) }
                 // A missing session must also move the state out of `.ending` for the next launch.
-                dispatch(.sessionFinished(claim, result))
+                dispatch(.sessionFinished(claim, await health.finish(at: endedAt)))
             }
         case .discardSession:
             health.discard()
