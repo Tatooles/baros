@@ -158,6 +158,10 @@ save. The other device never saves that workout, even as a fallback.
     `recoverActiveWorkoutSession` call at launch.
   - The Watch reattaches through `handleActiveWorkoutRecovery`, re-mirrors, and asks
     the iPhone for the status.
+  - When no session comes back for a claim the Watch kept, the Watch looks for the
+    workout in Health before it answers. The app may have quit after Health saved the
+    workout but before the outcome was stored. While Health can't be read, the Watch
+    doesn't answer, and the iPhone's next resend checks again.
   - The iPhone registers `workoutSessionMirroringStartHandler` at launch.
   - Force-quit behavior *(spike)*.
   - Passes wait at most 10 seconds for the iPhone's recovery. A session HealthKit

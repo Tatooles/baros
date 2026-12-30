@@ -49,6 +49,7 @@ final class WatchWorkoutManager {
     /// The start or recovery running now. Both wait on HealthKit, so they run one at a time: otherwise
     /// one could act on a phase the other changed while it waited, and lose a claimed workout.
     @ObservationIgnored private var lifecycle: Task<Void, Never>?
+    @ObservationIgnored private var saveCheck: Task<Void, Never>?
 
     private init() {
         let store = WatchWorkoutStore()
@@ -124,6 +125,8 @@ final class WatchWorkoutManager {
         guard state.phase.session == nil else { return }
         guard let recovered = await health.recover() else {
             dispatch(.nothingRecovered)
+            // A launch waits for the answer, so its claim can't replace the kept one first.
+            await saveCheck?.value
             return
         }
         let sessionID = UUID()
@@ -175,11 +178,16 @@ final class WatchWorkoutManager {
             Task { dispatch(.setUpFinished(sessionID: sessionID, failure: await setUp.value)) }
         case let .finish(claim, endedAt):
             Task {
+                var result = await health.finish(at: endedAt)
+                // A session recovered after a crash may already have been saved, and can't be saved again.
+                if case .failure = result, await health.isSaved(claim.workoutID) == true { result = .success(.saved) }
                 // A missing session must also move the state out of `.ending` for the next launch.
-                dispatch(.sessionFinished(claim, await health.finish(at: endedAt)))
+                dispatch(.sessionFinished(claim, result))
             }
         case .discardSession:
             health.discard()
+        case let .checkForSave(claim):
+            saveCheck = Task { dispatch(.saveChecked(claim, isSaved: await health.isSaved(claim.workoutID))) }
         case let .send(message):
             messaging.send(message, over: health.session)
         case let .sendNow(message):

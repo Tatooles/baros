@@ -133,6 +133,20 @@ final class WatchHealthSession: NSObject {
         return result
     }
 
+    /// Whether Health on this Watch has the workout. `nil` while the Watch is locked, when Health can't be read.
+    func isSaved(_ workoutID: UUID) async -> Bool? {
+        let predicate = HKQuery.predicateForObjects(
+            withMetadataKey: HKMetadataKeySyncIdentifier,
+            allowedValues: [AppleHealthSyncIdentifier.make(for: workoutID)]
+        )
+        let descriptor = HKSampleQueryDescriptor(predicates: [.workout(predicate)], sortDescriptors: [], limit: 1)
+        do {
+            return try await !descriptor.result(for: healthStore).isEmpty
+        } catch {
+            return (error as? HKError)?.code == .errorDatabaseInaccessible ? nil : false
+        }
+    }
+
     /// Ends the session, if any, and discards its data.
     func discard() {
         session?.end()
