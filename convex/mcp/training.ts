@@ -15,8 +15,7 @@ const maxExercisesPerWorkout = 500;
 const maxSetsPerExercise = 500;
 const maxHistoryRows = 1000;
 const maxLoggedRows = 10_000;
-// Each check is two index reads, of the 4,096 Convex allows a query.
-const maxClaimChecks = 500;
+const maxClaimReads = 2000;
 const maxNotesLength = 1000;
 
 const owner = { ownerTokenIdentifier: v.string() };
@@ -376,14 +375,16 @@ async function unlinkedRowsOf(
       .map((row) => loggedIdentity(row, exercise)),
   ]);
   const unlinked = await rowsLinkedTo(ctx, ownerTokenIdentifier, null);
-  const status: ReadStatus = { isTruncated: unlinked.length === maxHistoryRows };
+  const isTruncated = unlinked.length === maxHistoryRows;
   const candidates = unlinked.filter(
     (row) => row.deletedAt === null && names.has(loggedIdentity(row, null)),
   );
   if (candidates.length === 0) {
-    return { rows: [], ...status };
+    return { rows: [], isTruncated };
   }
 
+  // Leave them out rather than guess whose they are.
+  const tooMuchToRead = { rows: [], isTruncated: true };
   // Rare enough to read everything: most accounts have no unlinked rows at all.
   const [library, logged] = await Promise.all([
     ctx.db
@@ -400,15 +401,14 @@ async function unlinkedRowsOf(
       .take(maxLoggedRows + 1),
   ]);
   if (library.length > maxLibraryRows || logged.length > maxLoggedRows) {
-    // Leave them out rather than guess whose they are.
-    return { rows: [], isTruncated: true };
+    return tooMuchToRead;
   }
 
   const exercisesById = new Map(library.map((row) => [row.clientId, row]));
   const active = library.filter((row) => row.deletedAt === null && !row.isArchived);
   const activeIds = new Set(active.map((row) => row.clientId));
   const owned = new Set<string>();
-  const budget = { checks: maxClaimChecks };
+  const budget = { reads: maxClaimReads };
   for (const name of new Set(candidates.map((row) => loggedIdentity(row, null)))) {
     const rowsByExercise = new Map<string, Doc<"loggedExercises">[]>();
     for (const row of logged) {
@@ -423,7 +423,11 @@ async function unlinkedRowsOf(
     }
     const tied: string[] = [];
     for (const [id, rows] of rowsByExercise) {
-      if (await anyPerformed(ctx, rows, status, budget)) {
+      const isTied = await anyPerformed(ctx, rows, budget);
+      if (isTied === null) {
+        return tooMuchToRead;
+      }
+      if (isTied) {
         tied.push(id);
       }
     }
@@ -434,39 +438,40 @@ async function unlinkedRowsOf(
       owned.add(name);
     }
   }
-  return { rows: candidates.filter((row) => owned.has(loggedIdentity(row, null))), ...status };
+  return { rows: candidates.filter((row) => owned.has(loggedIdentity(row, null))), isTruncated };
 }
 
 /**
- * Whether History shows any of these: a completed set in a completed workout. When
- * there is too much to read, the answer is yes, so a claim is never ruled out on part
- * of the evidence.
+ * Whether History shows any of these: a completed set in a completed workout. Null when
+ * the budget, shared by every check in a request, runs out before that is known.
  */
 async function anyPerformed(
   ctx: QueryCtx,
   rows: Doc<"loggedExercises">[],
-  status: ReadStatus,
-  budget: { checks: number },
-) {
+  budget: { reads: number },
+): Promise<boolean | null> {
   for (const row of rows) {
-    if (budget.checks === 0) {
-      status.isTruncated = true;
-      return true;
+    budget.reads -= 2; // Two lookups, however little they find.
+    if (budget.reads <= 0) {
+      return null;
     }
-    budget.checks -= 1;
     if ((await visibleSession(ctx, row.ownerTokenIdentifier, row.sessionClientId)) === null) {
       continue;
     }
-    const read: ReadStatus = { isTruncated: false };
-    if ((await setsIn(ctx, row, read)).some((set) => set.isCompleted)) {
+    const sets = await ctx.db
+      .query("loggedSets")
+      .withIndex("by_ownerTokenIdentifier_and_loggedExerciseClientId", (q) =>
+        q
+          .eq("ownerTokenIdentifier", row.ownerTokenIdentifier)
+          .eq("loggedExerciseClientId", row.clientId),
+      )
+      .take(budget.reads);
+    if (sets.some((set) => set.deletedAt === null && set.isCompleted)) {
       return true;
     }
-    if (read.isTruncated) {
-      status.isTruncated = true;
-      return true;
-    }
+    budget.reads -= sets.length;
   }
-  return false;
+  return budget.reads > 0 ? false : null;
 }
 
 function loggedIdentity(row: Doc<"loggedExercises">, exercise: Doc<"exercises"> | null) {

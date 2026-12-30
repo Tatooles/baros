@@ -579,31 +579,45 @@ describe("get_exercise_history", () => {
       expect(await history(t, "other")).toEqual(["done"]);
     });
 
-    test("don't count when a rival claim has too many sets to check", async () => {
+    test.each([
+      ["workouts", 1000, 0],
+      ["sets", 5, 400],
+    ])("don't count when a rival has too many %s to check", async (_what, workouts, sets) => {
       const t = await renamed();
       await addExercise(t, "other", { name: "Other" });
-      const sets = Array.from({ length: 501 }, (_, index) => ({ isCompleted: index === 500 }));
-      await addWorkout(t, "huge", "2026-12-03T12:00:00Z", [
-        { ...oldName, exerciseClientId: "other", sets },
-      ]);
-
-      const page = await read(t, "get_exercise_history", { exerciseId: "bench" });
-      expect(workoutIds(page)).toEqual(["linked"]);
-      expect(page.isTruncated).toBe(true);
-    });
-
-    test("don't count when a rival has too many workouts to check", async () => {
-      const t = await renamed();
-      await addExercise(t, "other", { name: "Other" });
-      for (let index = 0; index < 501; index += 1) {
+      for (let index = 0; index < workouts; index += 1) {
         await addWorkout(t, `planned${index}`, "2026-12-03T12:00:00Z", [
-          { ...oldName, exerciseClientId: "other", sets: [{ isCompleted: false }] },
+          {
+            ...oldName,
+            exerciseClientId: "other",
+            sets: Array.from({ length: sets }, () => ({ isCompleted: false })),
+          },
         ]);
       }
 
       const page = await read(t, "get_exercise_history", { exerciseId: "bench" });
       expect(workoutIds(page)).toEqual(["linked"]);
       expect(page.isTruncated).toBe(true);
+    });
+
+    test("don't count for an exercise whose own claim is too much to check", async () => {
+      const t = testDb();
+      await addExercise(t, "bench", { name: "Bench Press" });
+      await addExercise(t, "new", { name: "Bench" });
+      for (let index = 0; index < 5; index += 1) {
+        await addWorkout(t, `planned${index}`, "2026-12-03T12:00:00Z", [
+          { ...oldName, sets: Array.from({ length: 400 }, () => ({ isCompleted: false })) },
+        ]);
+      }
+      await addWorkout(t, "unlinked", "2026-12-01T12:00:00Z", [
+        { ...oldName, exerciseClientId: null, sets: [{}] },
+      ]);
+
+      for (const exerciseId of ["bench", "new"]) {
+        const page = await read(t, "get_exercise_history", { exerciseId });
+        expect(workoutIds(page)).toEqual([]);
+        expect(page.isTruncated).toBe(true);
+      }
     });
 
     test("stay with the renamed exercise when a new one takes the old name", async () => {
