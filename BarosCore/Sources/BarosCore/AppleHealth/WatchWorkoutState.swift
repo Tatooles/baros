@@ -23,6 +23,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
         var heartRate: Int?
         var rest: WatchRestSnapshot?
         var restUpdatedAt = Date.distantPast
+        /// When to buzz for the end of `rest`. Nil once the Watch has buzzed, or if the rest was cleared.
+        var restAlertAt: Date?
     }
 
     public enum Phase: Equatable, Sendable {
@@ -92,6 +94,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
     /// mirrored session is dropped without an error, so a single send can be lost.
     static let readinessInterval: TimeInterval = 1
     static let heartRateInterval: TimeInterval = 5
+    /// A rest that ended longer ago than this ends silently, such as one replayed after a reconnect.
+    static let restAlertGrace: TimeInterval = 5
     /// Allows for clock differences between iPhone and Watch.
     static let clockTolerance: TimeInterval = 5
     /// How long the Watch says the iPhone is recording before showing its idle screen again. The Watch
@@ -249,6 +253,8 @@ public struct WatchWorkoutState: Equatable, Sendable {
             )))
         case let .timerFired(timer):
             timerFired(timer, &effects)
+        case let .restAlertDue(date):
+            alertIfRestEnded(by: date, &effects)
         case .nothingRecovered:
             storedClaim = nil
             effects.append(.clearStoredClaim)
@@ -327,6 +333,14 @@ public struct WatchWorkoutState: Equatable, Sendable {
                   phase.claim == nil || phase.claim?.workoutID == snapshot.workoutID else { return }
             session.rest = snapshot
             session.restUpdatedAt = updatedAt
+            if let end = snapshot.interval?.end {
+                session.restAlertAt = end
+                effects.append(.armRestAlert(at: end))
+            } else if let end = session.restAlertAt, updatedAt < end {
+                // Skipped. An open iPhone also clears a rest the moment it ends, which can arrive just before
+                // the Watch's own alert is due, so that alert stays armed.
+                session.restAlertAt = nil
+            }
             phase = phase.replacing(session)
         case let .continueRecording(workoutID):
             guard phase.claim?.workoutID == workoutID else { return }
@@ -334,6 +348,14 @@ public struct WatchWorkoutState: Equatable, Sendable {
         case .acknowledged, .statusRequest, .heartRate, .readyForClaim, .launchFailed:
             break // Watch → iPhone only.
         }
+    }
+
+    private mutating func alertIfRestEnded(by date: Date, _ effects: inout [WatchWorkoutEffect]) {
+        guard var session = phase.session, let end = session.restAlertAt, end <= date else { return }
+        let isShowingRest = rest != nil
+        session.restAlertAt = nil
+        phase = phase.replacing(session)
+        if isShowingRest, date.timeIntervalSince(end) < Self.restAlertGrace { effects.append(.playRestAlert) }
     }
 
     private mutating func handle(_ command: AppleHealthWatchCommand, _ effects: inout [WatchWorkoutEffect]) {
@@ -490,6 +512,8 @@ public enum WatchWorkoutEvent: Equatable, Sendable {
     case noticeDismissed
     case heartRateCollected(beatsPerMinute: Int, measuredAt: Date?, at: Date)
     case timerFired(WatchWorkoutTimer)
+    /// The time from `.armRestAlert` came. Ignored if that rest has since been cleared, extended or replaced.
+    case restAlertDue(at: Date)
     /// Crash recovery found no session to reattach.
     case nothingRecovered
     case sessionRecovered(sessionID: UUID, startedAt: Date?, at: Date)
@@ -515,6 +539,10 @@ public enum WatchWorkoutEffect: Equatable, Sendable {
     /// Replaces a running timer of the same kind.
     case armTimer(WatchWorkoutTimer, after: TimeInterval)
     case cancelTimers(Set<WatchWorkoutTimer>)
+    /// Report `.restAlertDue` at this time. Replaces an earlier one.
+    case armRestAlert(at: Date)
+    /// Tap the wrist: rest is over.
+    case playRestAlert
     /// A `WatchDiagnostics` line.
     case log(String)
 }

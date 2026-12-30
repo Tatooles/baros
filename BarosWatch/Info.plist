@@ -24,6 +24,10 @@
 	<string>Baros reads your heart rate during a workout to show it live. Baros never uploads your Health data.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Baros saves your strength workouts to Apple Health, with the heart rate and energy measured during them.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>WKApplication</key>
 	<true/>
 	<key>WKBackgroundModes</key>
