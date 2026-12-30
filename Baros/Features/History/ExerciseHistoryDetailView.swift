@@ -47,6 +47,7 @@ struct ExerciseHistoryDetailView: View {
                 .padding(AppTheme.shellPadding)
                 .readableContentWidth()
             }
+            .onScrollPhaseChange { _, phase in finishJump(phase, with: proxy) }
         }
         .background(AppTheme.canvasBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -98,13 +99,20 @@ struct ExerciseHistoryDetailView: View {
     }
 
     private func reveal(_ workoutID: UUID, with proxy: ScrollViewProxy) {
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
-            proxy.scrollTo(workoutID, anchor: .center)
-        }
+        if highlight.workoutID != workoutID { highlight.isRowInView = false }
+        highlight.isJumping = true
+        scroll(to: workoutID, with: proxy)
         withAnimation(.easeOut(duration: 0.2)) {
             highlight.workoutID = workoutID
         }
         focusedWorkoutID = workoutID
+        if reduceMotion {
+            // A scroll without animation reports no phases, so check once it has been laid out.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(100))
+                finishJump(.idle, with: proxy)
+            }
+        }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))
             guard highlight.workoutID == workoutID else { return }
@@ -112,6 +120,21 @@ struct ExerciseHistoryDetailView: View {
                 highlight.workoutID = nil
             }
         }
+    }
+
+    private func scroll(to workoutID: UUID, with proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
+            proxy.scrollTo(workoutID, anchor: .center)
+        }
+    }
+
+    /// The lazy list estimates the height of rows it hasn't laid out, so a long jump can stop short and leave
+    /// the workout behind the tab bar. Its row is laid out by then, so a second scroll reaches it.
+    private func finishJump(_ phase: ScrollPhase, with proxy: ScrollViewProxy) {
+        guard phase != .animating, highlight.isJumping else { return }
+        highlight.isJumping = false
+        guard phase == .idle, !highlight.isRowInView, let workoutID = highlight.workoutID else { return }
+        scroll(to: workoutID, with: proxy)
     }
 }
 
