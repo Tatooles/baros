@@ -15,6 +15,8 @@ const maxExercisesPerWorkout = 500;
 const maxSetsPerExercise = 500;
 const maxHistoryRows = 1000;
 const maxLoggedRows = 10_000;
+// Each check is two index reads, of the 4,096 Convex allows a query.
+const maxClaimChecks = 500;
 const maxNotesLength = 1000;
 
 const owner = { ownerTokenIdentifier: v.string() };
@@ -406,6 +408,7 @@ async function unlinkedRowsOf(
   const active = library.filter((row) => row.deletedAt === null && !row.isArchived);
   const activeIds = new Set(active.map((row) => row.clientId));
   const owned = new Set<string>();
+  const budget = { checks: maxClaimChecks };
   for (const name of new Set(candidates.map((row) => loggedIdentity(row, null)))) {
     const rowsByExercise = new Map<string, Doc<"loggedExercises">[]>();
     for (const row of logged) {
@@ -420,7 +423,7 @@ async function unlinkedRowsOf(
     }
     const tied: string[] = [];
     for (const [id, rows] of rowsByExercise) {
-      if (await anyPerformed(ctx, rows, status)) {
+      if (await anyPerformed(ctx, rows, status, budget)) {
         tied.push(id);
       }
     }
@@ -435,11 +438,22 @@ async function unlinkedRowsOf(
 }
 
 /**
- * Whether History shows any of these: a completed set in a completed workout. One with
- * too many sets to read counts, so a claim is never ruled out on part of the evidence.
+ * Whether History shows any of these: a completed set in a completed workout. When
+ * there is too much to read, the answer is yes, so a claim is never ruled out on part
+ * of the evidence.
  */
-async function anyPerformed(ctx: QueryCtx, rows: Doc<"loggedExercises">[], status: ReadStatus) {
+async function anyPerformed(
+  ctx: QueryCtx,
+  rows: Doc<"loggedExercises">[],
+  status: ReadStatus,
+  budget: { checks: number },
+) {
   for (const row of rows) {
+    if (budget.checks === 0) {
+      status.isTruncated = true;
+      return true;
+    }
+    budget.checks -= 1;
     if ((await visibleSession(ctx, row.ownerTokenIdentifier, row.sessionClientId)) === null) {
       continue;
     }

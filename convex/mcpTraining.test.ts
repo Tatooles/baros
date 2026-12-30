@@ -592,6 +592,20 @@ describe("get_exercise_history", () => {
       expect(page.isTruncated).toBe(true);
     });
 
+    test("don't count when a rival has too many workouts to check", async () => {
+      const t = await renamed();
+      await addExercise(t, "other", { name: "Other" });
+      for (let index = 0; index < 501; index += 1) {
+        await addWorkout(t, `planned${index}`, "2026-12-03T12:00:00Z", [
+          { ...oldName, exerciseClientId: "other", sets: [{ isCompleted: false }] },
+        ]);
+      }
+
+      const page = await read(t, "get_exercise_history", { exerciseId: "bench" });
+      expect(workoutIds(page)).toEqual(["linked"]);
+      expect(page.isTruncated).toBe(true);
+    });
+
     test("stay with the renamed exercise when a new one takes the old name", async () => {
       const t = await renamed();
       await addExercise(t, "new", { name: "Bench" });
