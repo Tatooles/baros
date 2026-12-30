@@ -12,7 +12,6 @@ struct ExerciseEditorView: View {
     let exercise: Exercise?
     let onSave: ((Exercise) -> Void)?
     @State private var name: String
-    @State private var category: ExerciseCategory
     @State private var equipment: ExerciseEquipment
     @State private var primaryMuscleGroup: ExerciseMuscleGroup
     @State private var trackingMethod: ExerciseTrackingMethod
@@ -27,7 +26,6 @@ struct ExerciseEditorView: View {
         self.exercise = exercise
         self.onSave = onSave
         _name = State(initialValue: exercise?.name ?? initialName)
-        _category = State(initialValue: exercise?.category ?? .strength)
         _equipment = State(initialValue: exercise?.equipment ?? .barbell)
         _primaryMuscleGroup = State(initialValue: exercise?.primaryMuscleGroup ?? .chest)
         _trackingMethod = State(initialValue: exercise?.trackingMethod ?? .reps)
@@ -135,7 +133,7 @@ struct ExerciseEditorView: View {
                 try service.updateExercise(
                     exercise,
                     name: trimmedName,
-                    category: category,
+                    category: exercise.category,
                     equipment: equipment,
                     primaryMuscle: primaryMuscleGroup.displayName,
                     trackingMethod: trackingMethod,
@@ -146,7 +144,7 @@ struct ExerciseEditorView: View {
             } else {
                 savedExercise = try service.createExercise(
                     name: trimmedName,
-                    category: category,
+                    category: .strength,
                     equipment: equipment,
                     primaryMuscle: primaryMuscleGroup.displayName,
                     trackingMethod: trackingMethod,

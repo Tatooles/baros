@@ -138,7 +138,6 @@ final class WorkoutLiveActivityCoordinator {
                 pushType: nil
             )
             stateStore.recordSuccessfulRequest(workoutID: snapshot.workoutID)
-            requestRetryState.recordSuccess(for: snapshot.workoutID)
             observeState(of: activity)
         } catch {
             requestRetryState.recordFailure(for: snapshot.workoutID)

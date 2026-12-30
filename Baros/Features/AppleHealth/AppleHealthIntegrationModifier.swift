@@ -5,7 +5,7 @@ import SwiftUI
 /// Asks the Apple Health recorder for a pass whenever committed workout state may have changed:
 /// a workout starts, finishes, or is discarded or edited, the Current Owner changes, or the app
 /// returns to the foreground. The recorder reads saved records itself (ADR 0005).
-private struct AppleHealthIntegrationModifier: ViewModifier {
+struct AppleHealthIntegrationModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @Environment(RestTimerCoordinator.self) private var restTimer
@@ -33,17 +33,5 @@ private struct AppleHealthIntegrationModifier: ViewModifier {
                 guard phase == .active else { return }
                 controller.requestReconciliation()
             }
-    }
-}
-
-extension View {
-    func appleHealthIntegration(
-        controller: AppleHealthController,
-        activeSessionID: UUID?
-    ) -> some View {
-        modifier(AppleHealthIntegrationModifier(
-            controller: controller,
-            activeSessionID: activeSessionID
-        ))
     }
 }

@@ -57,16 +57,7 @@ enum WorkoutLiveActivityReconciler {
         successfullyRequestedWorkoutID: UUID?,
         suppressedWorkoutID: UUID?
     ) -> WorkoutLiveActivityReconciliationPlan {
-        guard let activeWorkoutID else {
-            return WorkoutLiveActivityReconciliationPlan(
-                activityIDToKeep: nil,
-                activityIDsToEnd: activities.map(\.activityID),
-                shouldRequest: false,
-                shouldSuppress: false
-            )
-        }
-
-        if suppressedWorkoutID == activeWorkoutID {
+        guard let activeWorkoutID, suppressedWorkoutID != activeWorkoutID else {
             return WorkoutLiveActivityReconciliationPlan(
                 activityIDToKeep: nil,
                 activityIDsToEnd: activities.map(\.activityID),
@@ -172,11 +163,5 @@ struct WorkoutLiveActivityRequestRetryState: Equatable {
         failedWorkoutID = nil
         retriedWorkoutID = workoutID
         return true
-    }
-
-    mutating func recordSuccess(for workoutID: UUID) {
-        if failedWorkoutID == workoutID {
-            failedWorkoutID = nil
-        }
     }
 }

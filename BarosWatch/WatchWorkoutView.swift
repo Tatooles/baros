@@ -1,3 +1,4 @@
+import BarosCore
 import SwiftUI
 
 /// One screen: heart rate, elapsed time, iPhone rest countdown, and End. Nothing is logged here.
@@ -97,7 +98,7 @@ struct WatchWorkoutView: View {
     @ViewBuilder
     private func elapsed(at date: Date) -> some View {
         if let startDate = manager.startDate {
-            let time = Self.elapsed(from: startDate, to: date)
+            let time = WorkoutFormatters.elapsedCompactDescription(Int(date.timeIntervalSince(startDate)))
             Text(time).accessibilityLabel("Elapsed time \(time)")
         }
     }
@@ -164,16 +165,6 @@ struct WatchWorkoutView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.6)
         }
-    }
-
-    private static func elapsed(from start: Date, to now: Date) -> String {
-        let seconds = max(0, Int(now.timeIntervalSince(start)))
-        let hours = seconds / 3600
-        let minutes = (seconds % 3600) / 60
-        let remainder = seconds % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, remainder)
-            : String(format: "%02d:%02d", minutes, remainder)
     }
 }
 

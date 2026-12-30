@@ -37,20 +37,20 @@ final class AppAppearancePreferenceStoreTests: XCTestCase {
 
     @MainActor
     func testStoredSystemSelectionDecodes() {
-        let key = "test.app-appearance"
+        let key = "Baros.AppAppearance.preference"
         defaults.set("system", forKey: key)
 
-        let store = AppAppearancePreferenceStore(defaults: defaults, key: key)
+        let store = AppAppearancePreferenceStore(defaults: defaults)
 
         XCTAssertEqual(store.appearance, .system)
     }
 
     @MainActor
     func testInvalidStoredValueFallsBackToDark() {
-        let key = "test.app-appearance"
+        let key = "Baros.AppAppearance.preference"
         defaults.set("sepia", forKey: key)
 
-        let store = AppAppearancePreferenceStore(defaults: defaults, key: key)
+        let store = AppAppearancePreferenceStore(defaults: defaults)
 
         XCTAssertEqual(store.appearance, .dark)
     }
@@ -63,17 +63,15 @@ final class AppAppearancePreferenceStoreTests: XCTestCase {
 
     @MainActor
     func testUITestResetArgumentClearsStoredSelection() {
-        let key = "test.app-appearance"
-        AppAppearancePreferenceStore(defaults: defaults, key: key).appearance = .light
+        AppAppearancePreferenceStore(defaults: defaults).appearance = .light
 
         AppAppearancePreferenceStore.resetForUITestingIfRequested(
             arguments: ["--uitest-reset-app-appearance"],
-            defaults: defaults,
-            key: key
+            defaults: defaults
         )
 
         XCTAssertEqual(
-            AppAppearancePreferenceStore(defaults: defaults, key: key).appearance,
+            AppAppearancePreferenceStore(defaults: defaults).appearance,
             .dark
         )
     }

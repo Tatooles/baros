@@ -127,7 +127,7 @@ struct HomeStartWorkoutSheet: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("StartBlankWorkoutButton")
 
-            Button(action: showPastWorkouts) {
+            Button { expand(to: .pastWorkouts) } label: {
                 HomeStartChoiceRow(
                     title: "Use Past Workout",
                     detail: "Review and repeat a completed workout",
@@ -166,10 +166,6 @@ struct HomeStartWorkoutSheet: View {
 
     private var visibleTemplates: [WorkoutTemplate] {
         templates.visible(to: currentOwnerCoordinator.localDataOwnerTokenIdentifier)
-    }
-
-    private func showPastWorkouts() {
-        expand(to: .pastWorkouts)
     }
 
     private func expand(to route: HomeStartRoute) {

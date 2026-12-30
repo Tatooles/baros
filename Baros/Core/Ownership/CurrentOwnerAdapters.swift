@@ -182,11 +182,7 @@ final class PendingCurrentOwnerUITestAuthenticationClient: CurrentOwnerAuthentic
     }
 
     func loginFromCache() async -> Result<String, Error> {
-        do {
-            try await Task.sleep(for: .seconds(3_600))
-        } catch {
-            return .failure(error)
-        }
+        try? await Task.sleep(for: .seconds(3_600))
         return .failure(CancellationError())
     }
 

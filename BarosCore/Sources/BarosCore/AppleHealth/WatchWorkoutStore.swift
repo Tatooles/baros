@@ -42,7 +42,6 @@ public struct WatchWorkoutStore {
         self.defaults = defaults
     }
 
-    /// The state a launch starts from.
     public func loadState() -> WatchWorkoutState {
         WatchWorkoutState(
             storedClaim: decoded(WatchClaim.self, forKey: Self.claimKey),

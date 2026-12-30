@@ -30,7 +30,6 @@ protocol SyncEditStamped: AnyObject {
 }
 
 extension SyncEditStamped {
-    /// Stamps a local edit and returns the stamp.
     @discardableResult
     func stampEdit(now: Date) -> Date {
         let stamp = SyncEditClock.stamp(previous: updatedAt, syncBase: syncBaseUpdatedAt, now: now)

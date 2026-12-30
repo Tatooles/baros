@@ -12,7 +12,6 @@ enum WatchDiagnostics {
     @MainActor
     static func log(_ event: String) {
         #if DEBUG && os(watchOS)
-        guard WCSession.isSupported() else { return }
         pending.append("\(Date.now.formatted(.iso8601)) \(event)")
         flush()
         #endif

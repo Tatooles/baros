@@ -12,7 +12,8 @@ struct HistorySetTable: View {
 
     let rows: [Row]
     let weightUnit: MeasurementUnit
-    var alignedSets: [LoggedSet] = []
+    /// Every set in the workout, so each exercise's table gets the same column widths.
+    let alignedSets: [LoggedSet]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @ScaledMetric(relativeTo: .body) private var weightWidth = 64.0
@@ -34,8 +35,8 @@ struct HistorySetTable: View {
 
     private func table(stacked: Bool) -> some View {
         let widths = (
-            weight: stacked ? weightWidth : fittedWidth(measuredSets.map { weightText($0) }, minimum: weightWidth),
-            reps: stacked ? repsWidth : fittedWidth(measuredSets.map { measureText($0) }, minimum: repsWidth)
+            weight: stacked ? weightWidth : fittedWidth(alignedSets.map { weightText($0) }, minimum: weightWidth),
+            reps: stacked ? repsWidth : fittedWidth(alignedSets.map { Self.measureText($0) }, minimum: repsWidth)
         )
         let weightHeader = showsWeight ? weightUnit.shortUnitLabel.uppercased() : ""
         return Grid(alignment: .trailing, horizontalSpacing: 16, verticalSpacing: 0) {
@@ -109,7 +110,7 @@ struct HistorySetTable: View {
         return layout {
             valueColumns(
                 weight: weightText(row.set),
-                reps: measureText(row.set),
+                reps: Self.measureText(row.set),
                 stacked: stacked,
                 widths: widths
             )
@@ -121,7 +122,7 @@ struct HistorySetTable: View {
                     .fixedSize()
                     .frame(width: stacked ? nil : rpeWidth, alignment: .trailing)
             } else if !stacked && hasRPE {
-                rpePlaceholder
+                Color.clear.frame(width: rpeWidth, height: 1).accessibilityHidden(true)
             }
         }
     }
@@ -160,10 +161,6 @@ struct HistorySetTable: View {
         return max(minimum, values.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0)
     }
 
-    private var measuredSets: [LoggedSet] {
-        rows.map(\.set) + alignedSets
-    }
-
     private var measureHeader: String {
         (rows.first?.set.trackingMethod ?? .reps).fieldLabel
     }
@@ -173,19 +170,11 @@ struct HistorySetTable: View {
     }
 
     private var hasRPE: Bool {
-        measuredSets.contains { WorkoutNumericInputPolicy.validatedRPE($0.rpe) != nil }
-    }
-
-    private var rpePlaceholder: some View {
-        Color.clear.frame(width: rpeWidth, height: 1).accessibilityHidden(true)
+        alignedSets.contains { WorkoutNumericInputPolicy.validatedRPE($0.rpe) != nil }
     }
 
     private func weightText(_ set: LoggedSet) -> String {
         Self.weightText(set, unit: weightUnit)
-    }
-
-    private func measureText(_ set: LoggedSet) -> String {
-        Self.measureText(set)
     }
 
     private func accessibilityLabel(_ row: Row) -> String {
