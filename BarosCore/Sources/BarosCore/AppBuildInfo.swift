@@ -58,10 +58,6 @@ public struct AppBuildInfo: Equatable, Sendable {
         "\(version) (\(buildNumber))"
     }
 
-    var settingsVersionText: String {
-        "Version \(versionAndBuild)"
-    }
-
     public func supportSummary(device: DeviceSystemInfo) -> String {
         """
         App: \(displayName)
@@ -87,21 +83,9 @@ public struct AppSourceMetadata: Equatable, Sendable {
     let hasLocalChanges: Bool
     let builtAt: String
     let configuration: String
+}
 
-    init(
-        branch: String,
-        shortCommit: String,
-        hasLocalChanges: Bool,
-        builtAt: String,
-        configuration: String
-    ) {
-        self.branch = branch
-        self.shortCommit = shortCommit
-        self.hasLocalChanges = hasLocalChanges
-        self.builtAt = builtAt
-        self.configuration = configuration
-    }
-
+extension AppSourceMetadata {
     init?(plistDictionary: [String: Any]) {
         self.init(
             branch: Self.stringValue(forKey: "Branch", in: plistDictionary),

@@ -1,5 +1,3 @@
-import Foundation
-
 /// A final Apple Health outcome for one workout, reported so a missing or duplicate Health copy shows up
 /// in crash reporting rather than only in user reports. It holds only these enumerated values: never a
 /// workout ID, a claim token, a date, a duration, or a health value.

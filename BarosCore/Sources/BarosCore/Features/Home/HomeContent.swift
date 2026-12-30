@@ -99,17 +99,7 @@ public struct HomeContent {
     }
 
     public func pastWorkouts(matching query: String) -> [WorkoutSession] {
-        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedQuery.isEmpty else {
-            return completedSessions
-        }
-
-        return completedSessions.filter { session in
-            session.title.localizedCaseInsensitiveContains(normalizedQuery)
-                || session.sortedLoggedExercises.contains { loggedExercise in
-                    loggedExercise.exerciseSnapshotName.localizedCaseInsensitiveContains(normalizedQuery)
-                }
-        }
+        WorkoutHistorySearchIndex(sessions: completedSessions).sessions(from: completedSessions, matching: query)
     }
 }
 

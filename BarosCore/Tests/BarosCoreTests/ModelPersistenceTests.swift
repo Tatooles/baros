@@ -258,7 +258,7 @@ final class ModelPersistenceTests: XCTestCase {
         context.insert(session)
         context.insert(loggedExercise)
         context.insert(loggedSet)
-        userSettings.markDeleted(now: deletedAt)
+        userSettings.deletedAt = deletedAt
         exercise.markDeleted(now: deletedAt)
         session.markDeleted(now: deletedAt)
         loggedExercise.markDeleted(now: deletedAt)
@@ -287,7 +287,6 @@ final class ModelPersistenceTests: XCTestCase {
         )
 
         XCTAssertEqual(fetchedUserSettings.deletedAt, deletedAt)
-        XCTAssertEqual(fetchedUserSettings.updatedAt, deletedAt)
         XCTAssertTrue(fetchedUserSettings.isDeleted)
         XCTAssertEqual(fetchedExercise.deletedAt, deletedAt)
         XCTAssertEqual(fetchedExercise.updatedAt, deletedAt)
@@ -408,7 +407,7 @@ final class ModelPersistenceTests: XCTestCase {
 
     func testVisibleSettingsRecordsExcludeTombstonedRecords() throws {
         let deletedSettings = UserSettings(createdAt: Date(timeIntervalSince1970: 100))
-        deletedSettings.markDeleted(now: Date(timeIntervalSince1970: 200))
+        deletedSettings.deletedAt = Date(timeIntervalSince1970: 200)
         let visibleSettings = UserSettings(weightUnit: .kilograms, createdAt: Date(timeIntervalSince1970: 300))
 
         let settings = UserSettings.visibleSettingsRecords(from: [deletedSettings, visibleSettings])

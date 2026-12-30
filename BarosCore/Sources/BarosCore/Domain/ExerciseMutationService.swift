@@ -19,11 +19,10 @@ public struct ExerciseMutationService {
         primaryMuscle: String,
         trackingMethod: ExerciseTrackingMethod = .reps,
         notes: String,
-        ownerTokenIdentifier: String? = nil,
         context: ModelContext,
         now: Date = .now
     ) throws -> Exercise {
-        let effectiveOwner = ownerTokenIdentifier ?? syncScheduler?.currentOwnerTokenIdentifier
+        let effectiveOwner = syncScheduler?.currentOwnerTokenIdentifier
         let exercise = Exercise(
             name: name,
             category: category,
@@ -56,7 +55,6 @@ public struct ExerciseMutationService {
         primaryMuscle: String,
         trackingMethod: ExerciseTrackingMethod? = nil,
         notes: String,
-        ownerTokenIdentifier: String? = nil,
         context: ModelContext,
         now: Date = .now
     ) throws {
@@ -70,9 +68,9 @@ public struct ExerciseMutationService {
             return
         }
 
-        let effectiveOwner = try mutationOwner(
+        let effectiveOwner = try SyncMutationOwnershipError.mutationOwner(
             currentOwner: exercise.syncOwnerTokenIdentifier,
-            requestedOwner: ownerTokenIdentifier ?? syncScheduler?.currentOwnerTokenIdentifier
+            requestedOwner: syncScheduler?.currentOwnerTokenIdentifier
         )
         exercise.syncOwnerTokenIdentifier = effectiveOwner ?? exercise.syncOwnerTokenIdentifier
         exercise.update(
@@ -206,11 +204,5 @@ public struct ExerciseMutationService {
         var errorDescription: String? {
             "You already have an exercise with this name and equipment. Rename or remove it, then try again. The two histories won't be combined."
         }
-    }
-
-    private func mutationOwner(currentOwner: String?, requestedOwner: String?) throws -> String? {
-        guard let currentOwner else { return requestedOwner }
-        guard let requestedOwner, requestedOwner != currentOwner else { return currentOwner }
-        throw SyncMutationOwnershipError.ownerMismatch
     }
 }

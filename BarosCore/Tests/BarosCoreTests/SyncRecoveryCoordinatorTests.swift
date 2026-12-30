@@ -33,10 +33,10 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
             try await waitUntil { authenticationClient.hasPendingLogin }
             XCTAssertEqual(scheduler.requestCount, 0)
             XCTAssertTrue(client.fetchRequests.isEmpty)
-            let shouldActivateEarlyState = await coordinator.shouldActivateAuthenticatedState(
+            let shouldActivateEarlyState = await coordinator.authenticatedStateDecision(
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 sessionIdentifier: "session_a"
-            )
+            ) == .activate
             XCTAssertFalse(shouldActivateEarlyState)
             authenticationClient.resumeLogin()
             await recovery.value
@@ -72,17 +72,17 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
         }
         try await waitUntil { authenticationClient.hasPendingLogin }
 
-        let shouldActivateMismatchedState = await coordinator.shouldActivateAuthenticatedState(
+        let shouldActivateMismatchedState = await coordinator.authenticatedStateDecision(
             ownerTokenIdentifier: "issuer|owner_a",
             sessionIdentifier: "session_b"
-        )
+        ) == .activate
         XCTAssertFalse(shouldActivateMismatchedState)
         XCTAssertEqual(authenticationClient.logoutCallCount, 1)
         XCTAssertEqual(scheduler.currentOwnerTokenIdentifier, currentOwnerTokenIdentifier)
-        let shouldActivateRecoveryState = await coordinator.shouldActivateAuthenticatedState(
+        let shouldActivateRecoveryState = await coordinator.authenticatedStateDecision(
             ownerTokenIdentifier: currentOwnerTokenIdentifier,
             sessionIdentifier: "session_b"
-        )
+        ) == .activate
         XCTAssertFalse(shouldActivateRecoveryState)
 
         authenticationClient.resumeLogin()
@@ -346,15 +346,15 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
         authenticationClient.resumeLogin()
         await recovery.value
 
-        let shouldActivatePendingState = await coordinator.shouldActivateAuthenticatedState(
+        let shouldActivatePendingState = await coordinator.authenticatedStateDecision(
             ownerTokenIdentifier: "issuer|owner_a",
             sessionIdentifier: "session_a"
-        )
+        ) == .activate
         XCTAssertFalse(shouldActivatePendingState)
-        let shouldActivateFollowingState = await coordinator.shouldActivateAuthenticatedState(
+        let shouldActivateFollowingState = await coordinator.authenticatedStateDecision(
             ownerTokenIdentifier: "issuer|owner_a",
             sessionIdentifier: "session_a"
-        )
+        ) == .activate
         XCTAssertTrue(shouldActivateFollowingState)
         XCTAssertEqual(scheduler.requestCount, 0)
         XCTAssertNil(scheduler.currentOwnerTokenIdentifier)
@@ -375,7 +375,6 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
             hasActiveSession: { true },
             currentSessionIdentifier: { "session_a" },
             expectedOwnerTokenIdentifier: { ownerTokenIdentifier },
-            pendingAuthenticatedStateLifetime: 5,
             now: { clock.now }
         )
 
@@ -387,10 +386,10 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
         await recovery.value
         clock.now = clock.now.addingTimeInterval(6)
 
-        let shouldActivateExpiredState = await coordinator.shouldActivateAuthenticatedState(
+        let shouldActivateExpiredState = await coordinator.authenticatedStateDecision(
             ownerTokenIdentifier: ownerTokenIdentifier,
             sessionIdentifier: "session_a"
-        )
+        ) == .activate
         XCTAssertTrue(
             shouldActivateExpiredState,
             "A recovery callback that never arrives must not suppress a later authenticated state forever."
@@ -422,10 +421,10 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
         try await waitUntil { authenticationClient.hasPendingLogin }
         scheduler.enterSignedOutMode()
 
-        let shouldActivateNewSessionState = await coordinator.shouldActivateAuthenticatedState(
+        let shouldActivateNewSessionState = await coordinator.authenticatedStateDecision(
             ownerTokenIdentifier: "issuer|owner_b",
             sessionIdentifier: "session_b"
-        )
+        ) == .activate
         XCTAssertFalse(shouldActivateNewSessionState)
         authenticationClient.resumeLogin()
         await recovery.value
@@ -620,7 +619,6 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
         hasActiveSession: @MainActor @escaping () -> Bool,
         currentSessionIdentifier: @MainActor @escaping () -> String? = { nil },
         expectedOwnerTokenIdentifier: (@MainActor () -> String?)? = nil,
-        pendingAuthenticatedStateLifetime: TimeInterval = 5,
         now: @MainActor @escaping () -> Date = Date.init
     ) -> SyncRecoveryCoordinator {
         let expectedOwnerTokenIdentifier = expectedOwnerTokenIdentifier ?? {
@@ -646,7 +644,6 @@ final class SyncRecoveryCoordinatorTests: XCTestCase {
                     syncScheduler.retrySync()
                 }
             },
-            pendingAuthenticatedStateLifetime: pendingAuthenticatedStateLifetime,
             now: now
         )
     }

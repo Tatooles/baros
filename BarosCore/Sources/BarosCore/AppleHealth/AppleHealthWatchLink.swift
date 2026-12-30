@@ -71,7 +71,6 @@ public enum AppleHealthWatchLaunchFailure: String, CaseIterable, Equatable, Send
     case workoutEnded = "workout_ended"
 }
 
-/// The result of launching the Watch app for a workout.
 public enum AppleHealthWatchLaunchResult: Equatable, Sendable {
     case ready
     case failed(AppleHealthWatchLaunchFailure)

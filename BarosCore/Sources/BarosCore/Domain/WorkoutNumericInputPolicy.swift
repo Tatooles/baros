@@ -31,14 +31,7 @@ public enum WorkoutNumericInputPolicy {
     }
 
     public static func parseReps(_ text: String, locale: Locale = .current) -> Int? {
-        guard let parsed = WorkoutFormatters.parseNumber(text, locale: locale),
-              parsed.rounded() == parsed,
-              (Double(repsRange.lowerBound)...Double(repsRange.upperBound)).contains(parsed)
-        else {
-            return nil
-        }
-
-        return Int(parsed)
+        validatedReps(WorkoutFormatters.parseNumber(text, locale: locale).flatMap(Int.init(exactly:)))
     }
 
     public static func validatedRPE(_ value: Double?) -> Double? {

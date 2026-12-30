@@ -71,9 +71,6 @@ public final class CurrentOwnerCoordinator {
     private let clerkSessionProvider: any CurrentOwnerClerkSessionProviding
     private let startupMode: StartupMode
     private var hasStarted = false
-    private var startupTask: Task<Void, Never>?
-    private var authenticationStateTask: Task<Void, Never>?
-    private var clerkSessionTask: Task<Void, Never>?
     private var lastObservedClerkSessionState: CurrentOwnerClerkSessionState?
     private var validatedClerkSessionState: CurrentOwnerClerkSessionState?
     private var authenticationRecoveryCount = 0
@@ -121,20 +118,20 @@ public final class CurrentOwnerCoordinator {
             return
         }
 
-        clerkSessionTask = Task { @MainActor [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             await clerkSessionProvider.observeSessionStates { [weak self] sessionState in
                 self?.handleClerkSessionState(sessionState)
             }
         }
-        authenticationStateTask = Task { @MainActor [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             await authenticationClient.observeAuthenticationStates { [weak self] authenticationState in
                 guard let self else { return }
                 await handle(authenticationState)
             }
         }
-        startupTask = Task { @MainActor [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             await recoverAuthentication(for: .startup)
         }
@@ -171,15 +168,6 @@ public final class CurrentOwnerCoordinator {
 
     public func appDidEnterForeground() {
         requestSyncRecovery(for: .appForeground)
-    }
-
-    func retrySync() {
-        requestSyncRecovery(for: .manualRetry)
-    }
-
-    public func networkDidRecover() {
-        guard let candidate = makeNetworkRecoveryCandidate() else { return }
-        networkDidRecover(candidate)
     }
 
     public func makeNetworkRecoveryCandidate() -> NetworkRecoveryCandidate? {
@@ -297,7 +285,7 @@ public final class CurrentOwnerCoordinator {
             }
             guard ownerTokenIdentifier == expectedOwnerTokenIdentifier else {
                 enterResolvingState(ownerTokenIdentifier: expectedOwnerTokenIdentifier)
-                _ = await syncRecoveryCoordinator.shouldActivateAuthenticatedState(
+                _ = await syncRecoveryCoordinator.authenticatedStateDecision(
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     sessionIdentifier: clerkSessionProvider.state.sessionIdentifier
                 )

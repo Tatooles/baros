@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import SwiftData
 
 public struct WorkoutRest: Codable, Equatable {
     public let id: UUID

@@ -21,7 +21,7 @@ final class HealthDataLink: Identifiable {
         localEntityID: UUID,
         externalIdentifier: String,
         externalType: String,
-        syncStatus: HealthSyncStatus,
+        syncStatusRaw: String,
         lastSyncedAt: Date? = nil,
         createdAt: Date = .now,
         updatedAt: Date = .now
@@ -32,17 +32,9 @@ final class HealthDataLink: Identifiable {
         self.localEntityID = localEntityID
         self.externalIdentifier = externalIdentifier
         self.externalType = externalType
-        self.syncStatusRaw = syncStatus.rawValue
+        self.syncStatusRaw = syncStatusRaw
         self.lastSyncedAt = lastSyncedAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
-    }
-
-    var syncStatus: HealthSyncStatus {
-        get { HealthSyncStatus(rawValue: syncStatusRaw) ?? .notSynced }
-        set {
-            syncStatusRaw = newValue.rawValue
-            updatedAt = .now
-        }
     }
 }

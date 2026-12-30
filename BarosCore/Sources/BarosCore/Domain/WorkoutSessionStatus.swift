@@ -1,6 +1,4 @@
-import Foundation
-
-public enum WorkoutSessionStatus: String, CaseIterable, Codable, Identifiable {
+public enum WorkoutSessionStatus: String, CaseIterable, Codable, Identifiable, Sendable {
     case active
     case completed
     case discarded

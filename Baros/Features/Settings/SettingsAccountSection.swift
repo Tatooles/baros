@@ -121,8 +121,8 @@ private struct SettingsSyncStatusRow: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("SettingsSyncRetryButton")
-            } else {
-                Text(displayState.trailingText)
+            } else if let trailingText = displayState.trailingText {
+                Text(trailingText)
                     .foregroundStyle(.secondary)
             }
         }

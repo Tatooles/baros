@@ -22,14 +22,14 @@ public struct SyncStatusDisplayState {
     public let title: String
     public let subtitle: String
     public let detailText: String?
-    public let trailingText: String
+    /// Shown when the row has no Retry button.
+    public internal(set) var trailingText: String?
     public let systemImage: String
     public let tint: Tint
     public let canRetry: Bool
-    public let showsGlobalFailureNotice: Bool
-    public let failureNoticeTitle: String?
-    public let failureNoticeMessage: String?
-    let userVisibleFailureMessage: String?
+    public internal(set) var showsGlobalFailureNotice = false
+    public internal(set) var failureNoticeTitle: String?
+    public internal(set) var failureNoticeMessage: String?
 
     /// How long a sync runs before the row shows its waiting count. A quick
     /// save-and-sync finishes well inside this, so the row keeps one line and
@@ -60,19 +60,16 @@ public struct SyncStatusDisplayState {
                 trailingText: "Local only",
                 systemImage: "icloud.slash",
                 tint: .secondary,
-                canRetry: false,
-                showsGlobalFailureNotice: false,
-                failureNoticeTitle: nil,
-                failureNoticeMessage: nil,
-                userVisibleFailureMessage: nil
+                canRetry: false
             )
         }
 
-        if networkAvailability == .unavailable || networkAvailability == .requiresConnection,
-           lastFailureMessage == nil,
-           failedCount == 0,
-           blockedEntityKinds.isEmpty {
-            let canRetry = networkAvailability == .requiresConnection
+        if networkAvailability == .unavailable || networkAvailability == .requiresConnection
+            || (transientCondition == .networkUnavailable && !isSyncing),
+            lastFailureMessage == nil,
+            failedCount == 0,
+            blockedEntityKinds.isEmpty {
+            let canRetry = networkAvailability != .unavailable
             return SyncStatusDisplayState(
                 kind: .waitingForConnection,
                 title: "Sync Status",
@@ -83,14 +80,10 @@ public struct SyncStatusDisplayState {
                     lastSyncedAt: lastSyncedAt,
                     now: now
                 ),
-                trailingText: canRetry ? "Retry" : "Offline",
+                trailingText: canRetry ? nil : "Offline",
                 systemImage: "icloud.slash",
                 tint: .secondary,
-                canRetry: canRetry,
-                showsGlobalFailureNotice: false,
-                failureNoticeTitle: nil,
-                failureNoticeMessage: nil,
-                userVisibleFailureMessage: nil
+                canRetry: canRetry
             )
         }
 
@@ -113,11 +106,7 @@ public struct SyncStatusDisplayState {
                 trailingText: "Syncing",
                 systemImage: "arrow.triangle.2.circlepath.icloud",
                 tint: .attention,
-                canRetry: false,
-                showsGlobalFailureNotice: false,
-                failureNoticeTitle: nil,
-                failureNoticeMessage: nil,
-                userVisibleFailureMessage: nil
+                canRetry: false
             )
         }
 
@@ -138,14 +127,12 @@ public struct SyncStatusDisplayState {
                     lastSyncedAt: lastSyncedAt,
                     now: now
                 ),
-                trailingText: "Retry",
                 systemImage: "exclamationmark.icloud",
                 tint: .destructive,
                 canRetry: true,
                 showsGlobalFailureNotice: true,
                 failureNoticeTitle: title,
-                failureNoticeMessage: "The cloud turned down \(what). Retry to send \(blockedEntityKinds.count == 1 ? "it" : "them") again.",
-                userVisibleFailureMessage: subtitle
+                failureNoticeMessage: "The cloud turned down \(what). Retry to send \(blockedEntityKinds.count == 1 ? "it" : "them") again."
             )
         }
 
@@ -160,37 +147,12 @@ public struct SyncStatusDisplayState {
                 subtitle: failureCopy.statusMessage,
                 detailText: countsText(pendingCount: pendingCount, failedCount: failedCount, lastSyncedAt: lastSyncedAt, now: now)
                     ?? fallbackDetailText,
-                trailingText: "Retry",
                 systemImage: "exclamationmark.icloud",
                 tint: .destructive,
                 canRetry: true,
                 showsGlobalFailureNotice: true,
                 failureNoticeTitle: failureCopy.noticeTitle,
-                failureNoticeMessage: failureCopy.noticeMessage,
-                userVisibleFailureMessage: failureCopy.userVisibleFailureMessage
-            )
-        }
-
-        if transientCondition == .networkUnavailable {
-            let isKnownOffline = networkAvailability == .unavailable
-            return SyncStatusDisplayState(
-                kind: .waitingForConnection,
-                title: "Sync Status",
-                subtitle: "Waiting for connection. Your data is saved on this iPhone.",
-                detailText: countsText(
-                    pendingCount: pendingCount,
-                    failedCount: failedCount,
-                    lastSyncedAt: lastSyncedAt,
-                    now: now
-                ),
-                trailingText: isKnownOffline ? "Offline" : "Retry",
-                systemImage: "icloud.slash",
-                tint: .secondary,
-                canRetry: !isKnownOffline,
-                showsGlobalFailureNotice: false,
-                failureNoticeTitle: nil,
-                failureNoticeMessage: nil,
-                userVisibleFailureMessage: nil
+                failureNoticeMessage: failureCopy.noticeMessage
             )
         }
 
@@ -205,14 +167,9 @@ public struct SyncStatusDisplayState {
                     lastSyncedAt: lastSyncedAt,
                     now: now
                 ),
-                trailingText: "Retry",
                 systemImage: "icloud.and.arrow.up",
                 tint: .secondary,
-                canRetry: true,
-                showsGlobalFailureNotice: false,
-                failureNoticeTitle: nil,
-                failureNoticeMessage: nil,
-                userVisibleFailureMessage: nil
+                canRetry: true
             )
         }
 
@@ -227,14 +184,9 @@ public struct SyncStatusDisplayState {
                 title: "Sync Status",
                 subtitle: subtitle,
                 detailText: nil,
-                trailingText: "Waiting",
                 systemImage: "icloud.and.arrow.up",
                 tint: .secondary,
-                canRetry: true,
-                showsGlobalFailureNotice: false,
-                failureNoticeTitle: nil,
-                failureNoticeMessage: nil,
-                userVisibleFailureMessage: nil
+                canRetry: true
             )
         }
 
@@ -246,11 +198,7 @@ public struct SyncStatusDisplayState {
             trailingText: "Up to date",
             systemImage: "checkmark.icloud",
             tint: .success,
-            canRetry: false,
-            showsGlobalFailureNotice: false,
-            failureNoticeTitle: nil,
-            failureNoticeMessage: nil,
-            userVisibleFailureMessage: nil
+            canRetry: false
         )
     }
 
@@ -264,7 +212,6 @@ public struct SyncStatusDisplayState {
         statusMessage: String,
         noticeTitle: String,
         noticeMessage: String,
-        userVisibleFailureMessage: String,
         suppressesDetailFallback: Bool
     ) {
         if reason == .incompleteRemotePull {
@@ -275,7 +222,6 @@ public struct SyncStatusDisplayState {
                 statusMessage: message,
                 noticeTitle: title,
                 noticeMessage: message,
-                userVisibleFailureMessage: message,
                 suppressesDetailFallback: true
             )
         }
@@ -286,7 +232,6 @@ public struct SyncStatusDisplayState {
             statusMessage: statusMessage,
             noticeTitle: "Cloud sync failed",
             noticeMessage: "Your data is saved on this iPhone.",
-            userVisibleFailureMessage: statusMessage,
             suppressesDetailFallback: false
         )
     }
