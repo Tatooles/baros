@@ -427,8 +427,9 @@ jobs:
       needs.app-changes.outputs.phone == 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
-    # An Intel Mac, as for baros-core-tests. It still builds the phone's arm64 app.
-    runs-on: macos-26-intel
+    # Reading heart rate zones needs the iOS 27 SDK, which only the xcode-27 image has. The tests stay on
+    # Xcode 26.5, so code that uses the newer SDK needs an `#if compiler` check.
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
@@ -444,10 +445,10 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: git switch --create "${HEAD_REF}"
 
-      - name: Select Xcode 26.5
-        run: sudo xcode-select -s /Applications/Xcode_26.5.app
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
-      # ios-tests saves these on an Apple silicon Mac. They're the same files on Intel.
+      # ios-tests saves these.
       - name: Restore Swift packages
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

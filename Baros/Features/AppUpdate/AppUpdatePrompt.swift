@@ -1,17 +1,16 @@
 import SwiftUI
-import UIKit
 
 struct AppUpdatePrompt: ViewModifier {
     let isIdle: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var service = AppUpdateService.live()
-    @State private var anchor = UpdatePresentationAnchor()
+    @State private var anchor = PresentationAnchor()
     @State private var presentedOffer: AppUpdateOffer?
 
     func body(content: Content) -> some View {
         content
-            .background { UpdatePresentationProbe(anchor: anchor).frame(width: 0, height: 0) }
+            .background { PresentationProbe(anchor: anchor).frame(width: 0, height: 0) }
             .task(id: scenePhase) {
                 if scenePhase == .active { await service.check() }
             }
@@ -52,30 +51,4 @@ struct AppUpdatePrompt: ViewModifier {
     private var canOffer: Bool {
         isIdle && scenePhase == .active && service.offer != nil && presentedOffer == nil
     }
-}
-
-@MainActor
-private final class UpdatePresentationAnchor {
-    weak var view: UIView?
-    var isUnobstructed: Bool {
-        guard let window = view?.window, window.isKeyWindow,
-              let root = window.rootViewController else { return false }
-        func isIdle(_ controller: UIViewController) -> Bool {
-            controller.presentedViewController == nil && !controller.isBeingPresented
-                && !controller.isBeingDismissed && controller.transitionCoordinator == nil
-                && controller.children.allSatisfy(isIdle)
-        }
-        return isIdle(root)
-    }
-}
-
-private struct UpdatePresentationProbe: UIViewRepresentable {
-    let anchor: UpdatePresentationAnchor
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        anchor.view = view
-        return view
-    }
-    func updateUIView(_ uiView: UIView, context: Context) { anchor.view = uiView }
 }

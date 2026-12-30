@@ -10,6 +10,7 @@ Settings holds the account row, training preferences (weight unit, RPE entry, re
 - `settings-rest-timer` turns the rest timer on and off and sets its length.
 - `settings-export` writes the workout history to a CSV file and opens the share sheet.
 - `settings-skip-last-rest` turns off rest after an exercise's last set. It's off by default and shows only while the rest timer is on.
+- `settings-apple-health` turns on **Save Workouts to Apple Health** (`SettingsAppleHealthToggle`) and asks for Health access.
 - `settings-env-badge` shows the build environment badge (`SettingsEnvironmentBadge`) in Debug builds.
 
 ## How to get to it (user POV)
@@ -25,6 +26,8 @@ Preconditions:
 
 - **Open Settings.** Run `"$AD" press 'role=button label=Settings' -s "Tab Bar"` and `"$AD" wait id=SettingsEnvironmentBadge 5000`. Don't wait on the text `Settings`, because the tab bar already shows it.
 - **Watch launches (Debug only).** Press `id=SettingsDeveloperDiagnosticsRow` and scroll to the bottom. Check `id=DeveloperDiagnosticsWatchLaunches` and the Copy Watch Launches button. A simulator with no prior launch shows “No launches yet.” Verifying the request, mirror, readiness and claim timings requires a paired iPhone and Watch.
+- **Apple Health report (Debug only).** On the same screen, below Watch launches, `id=DeveloperDiagnosticsHealthReport` shows what the last recordings collected and the latest workouts Baros saved. The iOS 27.3 simulator measures a resting heart rate and resting energy during a workout, but almost no active energy, so real calories need an iPhone and Watch.
+- **Apple Health added access.** On a simulator where an older build was given Health access, install a build that asks for more types and launch it with `Baros.AppleHealth.saveWorkouts` already on. The Health sheet opens on Home about a second later and lists only the new types. Tap inside it by coordinate, because its buttons reject selectors. After "Don't Allow", Settings must still show that workouts are saved. With a workout in progress it doesn't open until the workout is finished or discarded. It doesn't open again on the next launch.
 - **Weight unit.** Press the `Kilograms` segment of `WeightUnitPicker`, using its ref from `snapshot -i`. Then run `"$AD" press 'role=button label=History' -s "Tab Bar"` and `"$AD" press id=WorkoutHistoryButton-0`. The `WorkoutHistorySetSummary-0-0` label now uses kilograms rather than `185 pounds`.
 - **RPE off.** Launch the baseline with `--uitest-reset-rpe` in place of `--uitest-enable-rpe`. Start a blank workout with Bench Press as in [log-workout.md](./log-workout.md), then press `id=SetRepsField-0-0`. `"$AD" is exists id=DismissKeyboardButton` passes, and `"$AD" wait absent id=RPEToolbarButton 3000` passes.
 - **RPE on.** Relaunch with the same arguments, which clears the in-memory workout. Open Settings and scroll until `id=SettingsRPEToggle` is visible with `"$AD" scroll down --settle`. `get attrs` shows value `0`. Press the toggle, and `get attrs` shows `1`. Start a blank workout with Bench Press and press `id=SetRepsField-0-0`, and `"$AD" wait id=RPEToolbarButton 3000` passes.

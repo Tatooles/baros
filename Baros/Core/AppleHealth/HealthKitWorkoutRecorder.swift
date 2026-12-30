@@ -53,17 +53,20 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         }
     }
 
-    /// The one Health permission sheet (ADR 0005): save workouts, heart rate, and active energy (the
-    /// builder saves those samples), and read heart rate. Returns the resulting write authorization.
+    /// Whether the permission sheet would show, because the person was never asked for some of the types.
+    func needsAuthorizationRequest() async -> Bool {
+        guard HKHealthStore.isHealthDataAvailable() else { return false }
+        let status = try? await healthStore.statusForAuthorizationRequest(
+            toShare: HealthAccess.typesToShare, read: HealthAccess.typesToRead
+        )
+        return status == .shouldRequest
+    }
+
+    /// The Health permission sheet (ADR 0005, "Permissions"). It lists only types the person hasn't answered
+    /// for. Returns the resulting write authorization.
     func requestAuthorization() async -> AppleHealthAuthorization {
         guard HKHealthStore.isHealthDataAvailable() else { return .unavailable }
-        let share: Set<HKSampleType> = [
-            HKObjectType.workoutType(),
-            HKQuantityType(.heartRate),
-            HKQuantityType(.activeEnergyBurned),
-        ]
-        let read: Set<HKObjectType> = [HKQuantityType(.heartRate)]
-        try? await healthStore.requestAuthorization(toShare: share, read: read)
+        try? await healthStore.requestAuthorization(toShare: HealthAccess.typesToShare, read: HealthAccess.typesToRead)
         return authorization()
     }
 
@@ -90,6 +93,7 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         builder.delegate = self
         let live = LiveSession(session: session, builder: builder)
         liveSessions[workoutID] = live
+        HealthRecordingDiagnostics.sessionBegan("session started", builder: builder, healthStore: healthStore)
 
         session.prepare()
         session.startActivity(with: startedAt)
@@ -115,8 +119,11 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         guard await waitUntilStopped(live) else { throw .transient }
         do {
             try await live.builder.endCollection(at: endedAt)
+            HealthRecordingDiagnostics.collectionEnded(live.builder)
             // A locked phone can complete with neither a workout nor an error; that is still a save.
-            return try await live.builder.finishWorkout() == nil ? .savedWhileLocked : .visible
+            let workout = try await live.builder.finishWorkout()
+            HealthRecordingDiagnostics.saved(workout, by: "live session")
+            return workout == nil ? .savedWhileLocked : .visible
         } catch {
             throw Self.failure(for: error)
         }
@@ -164,7 +171,9 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
             try await builder.beginCollection(at: startedAt)
             try await builder.addMetadata(Self.metadata(workoutID: workoutID, syncVersion: syncVersion))
             try await builder.endCollection(at: endedAt)
-            return try await builder.finishWorkout() == nil ? .savedWhileLocked : .visible
+            let workout = try await builder.finishWorkout()
+            HealthRecordingDiagnostics.saved(workout, by: "offline builder")
+            return workout == nil ? .savedWhileLocked : .visible
         } catch {
             builder.discardWorkout()
             throw Self.failure(for: error)
@@ -201,6 +210,7 @@ final class HealthKitWorkoutRecorder: NSObject, AppleHealthWorkoutRecording {
         let live = LiveSession(session: session, builder: builder)
         live.isStopped = session.state == .stopped
         liveSessions[workoutID] = live
+        HealthRecordingDiagnostics.sessionBegan("session recovered", builder: builder, healthStore: healthStore)
     }
 
     // MARK: - Helpers
@@ -303,6 +313,9 @@ extension HealthKitWorkoutRecorder: HKWorkoutSessionDelegate {
 
 extension HealthKitWorkoutRecorder: HKLiveWorkoutBuilderDelegate {
     nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
+        #if DEBUG
+        Task { @MainActor in HealthRecordingDiagnostics.collected(collectedTypes) }
+        #endif
         guard collectedTypes.contains(HKQuantityType(.heartRate)) else { return }
         Task { @MainActor in
             self.handleCollectedHeartRate(from: workoutBuilder)

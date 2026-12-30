@@ -21,9 +21,9 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Baros reads your heart rate during a workout to show it live. Baros never uploads your Health data.</string>
+	<string>Baros reads the heart rate and the active and resting energy measured during a workout, to show your heart rate live and record calories. Baros never uploads your Health data.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Baros saves your strength workouts to Apple Health, with the heart rate and energy measured during them.</string>
+	<string>Baros saves your strength workouts to Apple Health, with the heart rate and the active and resting energy measured during them.</string>
 	<key>WKApplication</key>
 	<true/>
 	<key>WKBackgroundModes</key>

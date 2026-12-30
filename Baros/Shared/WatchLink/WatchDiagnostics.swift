@@ -1,7 +1,7 @@
 import Foundation
 import WatchConnectivity
 
-/// Debug builds only: the Watch app's launch steps, relayed to the iPhone so they can be read off the
+/// Debug builds only: the Watch app's launch steps and Health recordings, relayed to the iPhone so they can be read off the
 /// phone on a real device (the Watch's own logs aren't reachable there). Release builds send nothing.
 enum WatchDiagnostics {
     static let userInfoKey = "baros.watchDiagnostic"

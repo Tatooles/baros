@@ -74,7 +74,7 @@ armed; turn auto-merge off by hand on any PR already armed. GitHub Actions,
 root TypeScript, Swift packages, root npm runtime dependencies such as `convex`, and
 every major update wait for review.
 
-`baros-core-tests` and `phone-build` run on GitHub's Intel Macs (`macos-26-intel`), which are less often all in use. `ios-tests` and the nightly UI suite need Apple silicon (`macos-26`), because ConvexMobile has no Intel simulator library.
+`baros-core-tests` runs on GitHub's Intel Macs (`macos-26-intel`), which are less often all in use. `ios-tests` and the nightly UI suite need Apple silicon (`macos-26`), because ConvexMobile has no Intel simulator library. `phone-build` runs on `xcode-27`, the only image with the iOS 27 SDK, so phone builds can use what's new in iOS 27. The tests still build with Xcode 26.5, so put code that needs the newer SDK behind `#if compiler(>=6.4)`.
 
 GitHub sometimes has no Mac free and gives up on a job after about 15 minutes, which fails the run without testing or uploading anything. `.github/workflows/retry-no-runner.yml` re-runs those jobs, for App CI, the nightly UI suite and phone build uploads, up to six attempts in all. It never re-runs a test or an upload that failed.
 

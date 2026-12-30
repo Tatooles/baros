@@ -28,6 +28,8 @@ final class AppleHealthController {
     @ObservationIgnored private let watchLink: WatchWorkoutLink
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let reconciler: AppleHealthWorkoutReconciler
+    @ObservationIgnored private let snapshotSource: SwiftDataAppleHealthSnapshotSource
+    @ObservationIgnored private var hasAskedForAddedAccess = false
 
     init(
         container: ModelContainer,
@@ -42,10 +44,12 @@ final class AppleHealthController {
         self.defaults = defaults
         isEnabled = AppleHealthPreference.isEnabled(defaults: defaults)
         authorization = recorder.authorization()
+        let snapshotSource = SwiftDataAppleHealthSnapshotSource(container: container, currentOwner: currentOwner)
+        self.snapshotSource = snapshotSource
         reconciler = AppleHealthWorkoutReconciler(
             recorder: recorder,
             ledger: AppleHealthLedgerStore(defaults: defaults),
-            snapshotSource: SwiftDataAppleHealthSnapshotSource(container: container, currentOwner: currentOwner),
+            snapshotSource: snapshotSource,
             watchLink: watchLink,
             isSettingEnabled: { [defaults] in AppleHealthPreference.isEnabled(defaults: defaults) },
             outcomeReporter: SentryAppleHealthOutcomeReporter()
@@ -89,7 +93,7 @@ final class AppleHealthController {
         }
     }
 
-    /// Turning the setting on asks for Health access in context, once (ADR 0005, "Permissions").
+    /// Turning the setting on asks for Health access in context (ADR 0005, "Permissions").
     func setEnabled(_ enabled: Bool) async {
         guard enabled else {
             isEnabled = false
@@ -97,14 +101,51 @@ final class AppleHealthController {
             requestReconciliation()
             return
         }
-        isRequestingAccess = true
-        authorization = await recorder.requestAuthorization()
-        isRequestingAccess = false
+        refreshAuthorization()
+        if AppleHealthAccessRequest.shouldAskWhenTurningOn(
+            authorization: authorization, hasUnfinishedWorkout: hasUnfinishedWorkout
+        ) {
+            await requestAccess()
+        }
         // The sheet failed or was dismissed without an answer: leave the setting off so it can be retried.
         guard authorization != .notDetermined, authorization != .unavailable else { return }
         isEnabled = true
         AppleHealthPreference.setEnabled(true, defaults: defaults)
         requestReconciliation()
+    }
+
+    /// Whether an update needs Health access this person was never asked for, and now is a time to ask.
+    func needsAddedAccess() async -> Bool {
+        guard mayAskForAddedAccess else { return false }
+        return await recorder.needsAuthorizationRequest()
+    }
+
+    /// Asks for that access. It checks again first, because a workout can start after `needsAddedAccess`.
+    func requestAddedAccess() async {
+        guard mayAskForAddedAccess else { return }
+        hasAskedForAddedAccess = true
+        await requestAccess()
+        requestReconciliation()
+    }
+
+    private var mayAskForAddedAccess: Bool {
+        !isRequestingAccess && AppleHealthAccessRequest.shouldAskForAddedAccess(
+            isSettingEnabled: isEnabled,
+            authorization: recorder.authorization(),
+            hasUnfinishedWorkout: hasUnfinishedWorkout,
+            hasAskedThisLaunch: hasAskedForAddedAccess
+        )
+    }
+
+    /// `nil` when the store can't say. Includes a workout the Current Owner can't see.
+    private var hasUnfinishedWorkout: Bool? {
+        try? snapshotSource.snapshots(includingWorkoutIDs: []).contains { $0.status == .active && !$0.isDeleted }
+    }
+
+    private func requestAccess() async {
+        isRequestingAccess = true
+        authorization = await recorder.requestAuthorization()
+        isRequestingAccess = false
     }
 
     /// What deleting this workout from Baros does to its Health copy, for the delete confirmation.

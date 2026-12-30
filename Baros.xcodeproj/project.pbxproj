@@ -120,6 +120,8 @@
 			membershipExceptions = (
 				AppIcon.icon,
 				AppIconDev.icon,
+				Shared/WatchLink/HealthAccess.swift,
+				Shared/WatchLink/HealthRecordingDiagnostics.swift,
 				Shared/WatchLink/WatchDiagnostics.swift,
 			);
 			target = C39841C1F44CB8A205959605 /* BarosWatch */;
