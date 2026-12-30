@@ -1,9 +1,10 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import schema from "./schema";
 
-// The read tools, called as an assistant calls them. Sign-in itself is covered by
+// The training tools, called as an assistant calls them. Sign-in itself is covered by
 // mcp.test.ts, so here every token "oat_<user>" simply belongs to that user.
 
 const modules = import.meta.glob("./**/*.{ts,js}");
@@ -582,5 +583,190 @@ describe("list_templates", () => {
         ],
       },
     ]);
+  });
+});
+
+describe("create_template", () => {
+  const push = { name: "Push", exerciseIds: ["press", "bench"], requestKey: "key-push-1" };
+
+  async function library() {
+    const t = testDb();
+    await addExercise(t, "bench", { name: "Bench Press" });
+    await addExercise(t, "press", {
+      name: "Overhead Press",
+      equipmentRaw: "smithMachine",
+      primaryMuscleGroupRaw: "shoulders",
+    });
+    await addExercise(t, "old", { name: "Old Lift", isArchived: true });
+    await addExercise(t, "gone", { deletedAt: 5 });
+    await addExercise(t, "theirs", {}, "b");
+    return t;
+  }
+
+  const saved = (t: TestDb) => t.run((ctx) => ctx.db.query("workoutTemplates").collect());
+
+  async function refusal(t: TestDb, args: object) {
+    const result = await call(t, "create_template", { ...push, ...args });
+    expect(result.isError).toBe(true);
+    expect(await saved(t)).toEqual([]);
+    return result.content[0].text;
+  }
+
+  test("saves the exercises in order, and the phone downloads them linked to the library", async () => {
+    const t = await library();
+    const before = await t.run((ctx) => ctx.db.query("exercises").collect());
+
+    const { template, wasAlreadySaved } = await read(t, "create_template", {
+      ...push,
+      name: "Push\n Day",
+    });
+    expect(wasAlreadySaved).toBe(false);
+    expect(template).toMatchObject({
+      name: "Push Day",
+      exercises: [
+        { exerciseId: "press", name: "Overhead Press", equipment: "Smith Machine" },
+        { exerciseId: "bench", name: "Bench Press", equipment: "Barbell" },
+      ],
+    });
+
+    const cursors = {
+      userSettings: 0,
+      exercises: 0,
+      workoutSessions: 0,
+      loggedExercises: 0,
+      loggedSets: 0,
+    };
+    const phone = t.withIdentity({ issuer, subject: "a", tokenIdentifier: `${issuer}|a` });
+    const { workoutTemplates: pulled } = (await phone.query(api.sync.fetchChanges, {
+      cursors: { ...cursors, workoutTemplates: 0 },
+    })) as { workoutTemplates: { entries: { id: string }[] }[] };
+    const uuid = expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    expect(pulled).toEqual([
+      {
+        clientId: uuid,
+        name: "Push Day",
+        createdAt: expect.closeTo(Date.now() / 1000, -2),
+        updatedAt: expect.closeTo(Date.now() / 1000, -2),
+        deletedAt: null,
+        serverUpdatedAt: expect.any(Number),
+        entries: [
+          {
+            id: uuid,
+            exerciseClientId: "press",
+            exerciseSnapshotName: "Overhead Press",
+            exerciseSnapshotEquipmentRaw: "smithMachine",
+            exerciseSnapshotPrimaryMuscleGroupRaw: "shoulders",
+            supersetGroupID: null,
+          },
+          expect.objectContaining({ id: uuid, exerciseClientId: "bench" }),
+        ],
+      },
+    ]);
+    expect(new Set(pulled[0].entries.map(({ id }) => id)).size).toBe(2);
+    // Nothing else changed, and a build from before templates isn't sent one.
+    expect(await t.run((ctx) => ctx.db.query("exercises").collect())).toEqual(before);
+    expect(await phone.query(api.sync.fetchChanges, { cursors })).not.toHaveProperty(
+      "workoutTemplates",
+    );
+  });
+
+  test("a later edit on the phone wins, and a retry doesn't undo it", async () => {
+    const t = await library();
+    await read(t, "create_template", push);
+    const [{ _id, _creationTime, ownerTokenIdentifier, serverUpdatedAt, syncOrder, ...record }] =
+      await saved(t);
+    const phone = t.withIdentity({ issuer, subject: "a", tokenIdentifier: `${issuer}|a` });
+    await phone.mutation(api.sync.upsertWorkoutTemplate, {
+      record: {
+        ...record,
+        name: "Renamed",
+        updatedAt: record.updatedAt + 1,
+        baseUpdatedAt: record.updatedAt,
+      },
+    });
+
+    const retry = await read(t, "create_template", push);
+    expect(retry).toMatchObject({ wasAlreadySaved: true, template: { name: "Renamed" } });
+    expect(await saved(t)).toMatchObject([{ name: "Renamed" }]);
+  });
+
+  test("running the same request twice leaves one template", async () => {
+    const t = await library();
+    const first = await read(t, "create_template", push);
+    const second = await read(t, "create_template", push);
+    expect(second).toEqual({ ...first, wasAlreadySaved: true });
+    expect(await saved(t)).toHaveLength(1);
+  });
+
+  test("a different template is saved even when the assistant reuses a key", async () => {
+    const t = await library();
+    await read(t, "create_template", push);
+    for (const change of [
+      { name: "Pull" },
+      { exerciseIds: ["bench", "press"] },
+      { requestKey: "key-push-2" },
+    ]) {
+      const { wasAlreadySaved } = await read(t, "create_template", { ...push, ...change });
+      expect(wasAlreadySaved).toBe(false);
+    }
+    expect(await saved(t)).toHaveLength(4);
+  });
+
+  test("the same request from two accounts saves two unrelated templates", async () => {
+    const t = await library();
+    await addExercise(t, "bench", {}, "b");
+    const args = { ...push, exerciseIds: ["bench"] };
+    const mine = await read(t, "create_template", args);
+    const theirs = await read(t, "create_template", args, "b");
+    expect(theirs.wasAlreadySaved).toBe(false);
+    // One phone can hold both accounts, and its ids are unique across them.
+    expect(theirs.template.id).not.toBe(mine.template.id);
+  });
+
+  test("a retry doesn't bring back a template the person deleted", async () => {
+    const t = await library();
+    await read(t, "create_template", push);
+    const [{ _id }] = await saved(t);
+    await t.run((ctx) => ctx.db.patch(_id, { deletedAt: 5 }));
+
+    const result = await call(t, "create_template", push);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("deleted");
+    expect(await saved(t)).toMatchObject([{ deletedAt: 5 }]);
+  });
+
+  test("saves nothing when an exercise isn't in the account's library", async () => {
+    const text = await refusal(await library(), {
+      exerciseIds: ["bench", "gone", "theirs", "invented"],
+    });
+    expect(text).toContain("gone, theirs, invented");
+    expect(text).not.toContain("bench");
+  });
+
+  test("saves nothing with an archived exercise", async () => {
+    expect(await refusal(await library(), { exerciseIds: ["bench", "old"] })).toContain("Old Lift");
+  });
+
+  test.each([
+    ["sets", { sets: 3 }],
+    ["name", { name: "  " }],
+    ["name", { name: "x".repeat(101) }],
+    ["exerciseIds", { exerciseIds: [] }],
+    ["exerciseIds", { exerciseIds: Array.from({ length: 51 }, () => "bench") }],
+  ])("refuses a bad request and names the problem: %s", async (field, args) => {
+    expect(await refusal(await library(), args)).toContain(field);
+  });
+
+  test("refuses an account that is being deleted", async () => {
+    const t = await library();
+    await t.run((ctx) =>
+      ctx.db.insert("accountDeletionMarkers", {
+        ownerTokenIdentifier: `${issuer}|a`,
+        cancellationToken: "cancel",
+        createdAt: Date.now(),
+        phaseRaw: "deleting",
+      }),
+    );
+    expect(await refusal(t, {})).toContain("being deleted");
   });
 });

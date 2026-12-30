@@ -292,8 +292,8 @@ describe("protocol", () => {
     expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools) {
       expect(tool.title).toBeTruthy();
-      expect(tool.annotations).toEqual({
-        readOnlyHint: true,
+      expect(tool.annotations).toMatchObject({
+        readOnlyHint: tool.name !== "create_template",
         destructiveHint: false,
         openWorldHint: false,
       });

@@ -991,7 +991,7 @@ export function mergeWorkoutTemplateEntries(
   return uploaded.map((entry) => ({ ...existingByID.get(entry.id), ...entry }));
 }
 
-async function upsertWorkoutTemplateByClientId(
+export async function upsertWorkoutTemplateByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: WorkoutTemplatePayload,

@@ -7,7 +7,18 @@ import type { ActionCtx } from "../_generated/server";
 // far below that; this catches the odd account with enormous workouts or notes.
 const maxResultLength = 120_000;
 
+const maxTemplateNameLength = 100;
+const maxTemplateExercises = 50;
+
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+
+// Not destructive: it only adds, and nothing already saved can change.
+const additive = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
 
 const lastSync =
   "Reflects the last time the person's phone synced, so very recent changes may be missing.";
@@ -33,6 +44,11 @@ const workoutFields = {
   title: z.string(),
   startedAt: z.string(),
   durationSeconds: z.number(),
+};
+const templateFields = {
+  id: z.string(),
+  name: z.string(),
+  exercises: z.array(z.object(loggedExerciseFields)),
 };
 const notes = z.string().optional();
 const setFields = {
@@ -99,8 +115,9 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
       title: "List exercises",
       description:
         "The person's Baros exercise library, by name, with each exercise's equipment and " +
-        "muscle group. Use it to find the id get_exercise_history needs. To find exercises " +
-        "they haven't trained lately, compare it with list_workouts for that period. " +
+        "muscle group. Use it to find the ids get_exercise_history and create_template need. " +
+        "To find exercises they haven't trained lately, compare it with list_workouts for " +
+        "that period. Empty until Baros on their phone has synced once. " +
         lastSync,
       inputSchema: z.object({
         search: z
@@ -275,13 +292,7 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
         `ordered list of exercises: it has no target sets, reps or weights. ${lastSync}`,
       inputSchema: z.object({ cursor: offsetCursor, limit: limit(50, 100) }),
       outputSchema: z.object({
-        templates: z.array(
-          z.object({
-            id: z.string(),
-            name: z.string(),
-            exercises: z.array(z.object(loggedExerciseFields)),
-          }),
-        ),
+        templates: z.array(z.object(templateFields)),
         isTruncated,
         nextCursor,
       }),
@@ -295,6 +306,70 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
           limit,
         }),
       ),
+  );
+
+  server.registerTool(
+    "create_template",
+    {
+      title: "Create template",
+      description:
+        "Save a new workout template in the person's Baros app. A template is only a name and " +
+        "an ordered list of exercises. It can't hold sets, reps, weights, rest, notes or " +
+        "supersets, so if the person asked for those, tell them they weren't saved. Use only " +
+        "exercises from list_exercises. If more than one could be the exercise they mean, ask " +
+        "which. If none fits, say so instead of choosing a different exercise. This can't " +
+        "change or delete a template. It appears in the app the next time the phone syncs.",
+      // Strict, so sets or reps sent along are refused instead of quietly dropped.
+      inputSchema: z.strictObject({
+        name: z.string().trim().min(1).max(maxTemplateNameLength),
+        exerciseIds: z
+          .array(z.string().max(100))
+          .min(1)
+          .max(maxTemplateExercises)
+          .describe("Ids from list_exercises, in the order the exercises should be done."),
+        requestKey: z
+          .string()
+          .min(8)
+          .max(100)
+          .describe(
+            "A new random value for each template. Send the same one only to retry a call " +
+              "that failed, so it can't save the template twice.",
+          ),
+      }),
+      outputSchema: z.object({
+        template: z.object(templateFields).describe("Everything that was saved."),
+        wasAlreadySaved: z
+          .boolean()
+          .describe("True when an earlier call with this requestKey saved it."),
+      }),
+      annotations: additive,
+    },
+    async (args) => {
+      const created = await ctx.runMutation(internal.mcp.templates.create, {
+        ownerTokenIdentifier,
+        ...args,
+      });
+      switch (created?.problem) {
+        case undefined:
+          return result(created);
+        case "unknownExercises":
+          return failure(
+            `Nothing was saved. No exercise has these ids: ${created.ids.join(", ")}. ` +
+              "Find ids with list_exercises. If it is empty, the person needs to open Baros " +
+              "on their phone and let it sync first.",
+          );
+        case "archivedExercises":
+          return failure(
+            "Nothing was saved. The person has archived these exercises, so a new template " +
+              `can't use them: ${created.names.join(", ")}.`,
+          );
+        case "deletedSince":
+          return failure(
+            "Nothing was saved. This request already saved a template, and the person has " +
+              "since deleted it. To save it again, use a new requestKey.",
+          );
+      }
+    },
   );
 
   return server;

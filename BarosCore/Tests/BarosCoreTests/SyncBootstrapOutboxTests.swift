@@ -99,6 +99,25 @@ final class SyncBootstrapOutboxTests: XCTestCase {
         XCTAssertEqual(uploaded.sorted(), expected.sorted())
     }
 
+    /// The server lets a Connected Assistant put only uploaded exercises in a template
+    /// (convex/mcp/templates.ts), so a new account needs every built-in one there.
+    func testFirstSyncUploadsEveryBuiltInExercise() async throws {
+        let container = try SwiftDataTestSupport.makeInMemoryContainer()
+        let context = container.mainContext
+        try SeedDataService.seedIfNeeded(context: context)
+        try SeedDataService.seedIfNeeded(
+            context: context, ownerTokenIdentifier: "issuer|new", claimOwnerlessVisibleDefaults: true
+        )
+        let client = FakeSyncClient()
+
+        try await SyncCoordinator(client: client).run(ownerTokenIdentifier: "issuer|new", context: context)
+
+        XCTAssertEqual(
+            client.upsertedExercises.compactMap(\.seedIdentifier).sorted(),
+            SeedDataService.exerciseSeeds.map(\.seedIdentifier).sorted()
+        )
+    }
+
     private static let expectedFirstSignIn = """
     entry exercises lift create pending me created=5000 updated=5000
     entry exercises liftDeleted delete pending me created=5000 updated=5000
