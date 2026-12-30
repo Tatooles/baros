@@ -12,7 +12,6 @@ struct DeveloperDiagnosticsView: View {
     @State private var client = ConvexClientFactory.makeAuthenticatedClient()
     @State private var authStateLabel = "Loading"
     @State private var smokeResult = "Not checked"
-    @State private var authStateTask: Task<Void, Never>?
     @State private var smokeTask: Task<Void, Never>?
 
     var body: some View {
@@ -119,11 +118,9 @@ struct DeveloperDiagnosticsView: View {
         .navigationTitle("Developer Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            observeAuthState()
+            await observeAuthState()
         }
         .onDisappear {
-            authStateTask?.cancel()
-            authStateTask = nil
             smokeTask?.cancel()
             smokeTask = nil
         }
@@ -138,17 +135,6 @@ struct DeveloperDiagnosticsView: View {
                     return entry.ownerTokenIdentifier == owner || entry.ownerTokenIdentifier == nil
                 }
                 return true
-            }
-            .map { entry in
-                SyncDiagnosticsEntry(
-                    entityKind: entry.entityKindRaw,
-                    operation: entry.operationRaw,
-                    status: entry.statusRaw,
-                    ownerTokenIdentifier: entry.ownerTokenIdentifier,
-                    attemptCount: entry.attemptCount,
-                    updatedAt: entry.updatedAt,
-                    lastErrorMessage: entry.lastErrorMessage
-                )
             }
 
         return SyncDiagnosticsSnapshot.make(
@@ -191,19 +177,15 @@ struct DeveloperDiagnosticsView: View {
         }
     }
 
-    private func observeAuthState() {
-        guard authStateTask == nil else { return }
-
-        authStateTask = Task {
-            for await state in client.authState.values {
-                switch state {
-                case .loading:
-                    authStateLabel = "Loading"
-                case .unauthenticated:
-                    authStateLabel = "Unauthenticated"
-                case .authenticated:
-                    authStateLabel = "Authenticated"
-                }
+    private func observeAuthState() async {
+        for await state in client.authState.values {
+            switch state {
+            case .loading:
+                authStateLabel = "Loading"
+            case .unauthenticated:
+                authStateLabel = "Unauthenticated"
+            case .authenticated:
+                authStateLabel = "Authenticated"
             }
         }
     }

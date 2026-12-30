@@ -137,12 +137,8 @@ final class AppleHealthController {
         }
     }
 
-    func refreshAuthorization() {
-        authorization = recorder.authorization()
-    }
-
     func requestReconciliation() {
-        refreshAuthorization()
+        authorization = recorder.authorization()
         reconciler.requestReconciliation()
     }
 }

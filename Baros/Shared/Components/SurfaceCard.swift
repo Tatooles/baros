@@ -15,19 +15,9 @@ enum SurfaceCardRole {
 }
 
 struct SurfaceCard<Content: View>: View {
-    let role: SurfaceCardRole
-    let padding: CGFloat
+    var role: SurfaceCardRole = .grouped
+    var padding: CGFloat = 16
     @ViewBuilder var content: Content
-
-    init(
-        role: SurfaceCardRole = .grouped,
-        padding: CGFloat = 16,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.role = role
-        self.padding = padding
-        self.content = content()
-    }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous)

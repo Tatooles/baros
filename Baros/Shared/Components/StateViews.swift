@@ -34,28 +34,3 @@ struct EmptyStateView: View {
         }
     }
 }
-
-struct ErrorStateView: View {
-    let title: String
-    let message: String
-    let retry: () -> Void
-
-    var body: some View {
-        SurfaceCard {
-            VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 28))
-                    .foregroundStyle(AppTheme.destructiveForeground)
-                Text(title)
-                    .font(.system(size: 20, weight: .bold))
-                Text(message)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(AppTheme.textSecondary)
-                Button("Retry", action: retry)
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.brandAccentFill)
-            }
-            .frame(maxWidth: .infinity)
-        }
-    }
-}

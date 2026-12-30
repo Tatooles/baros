@@ -6,7 +6,6 @@ struct SignedOutReminderBanner: View {
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @Environment(SyncScheduler.self) private var syncScheduler
     @State private var authIsPresented = false
-    var bottomSpacing: CGFloat = 0
 
     var body: some View {
         if let signedOutOwnerData = SignedOutReminderPresentation.bannerData(
@@ -61,7 +60,6 @@ struct SignedOutReminderBanner: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("SignedOutReminderBanner")
-            .padding(.bottom, bottomSpacing)
             .sheet(isPresented: $authIsPresented) {
                 AuthView()
                     .presentationDragIndicator(.visible)

@@ -134,9 +134,9 @@ protocol UIHangContextSink: AnyObject {
 
 @MainActor
 final class UIHangContextObservability {
-    static let shared = UIHangContextObservability(sink: DisabledUIHangContextSink.shared)
+    static let shared = UIHangContextObservability(sink: nil)
 
-    private var sink: any UIHangContextSink
+    private var sink: (any UIHangContextSink)?
     private var snapshot = UIHangContextSnapshot.empty
     private var baseScreen: UIHangScreen?
     private var presentation: UIHangPresentation?
@@ -149,7 +149,7 @@ final class UIHangContextObservability {
     private var setCountBucket: UIHangCountBucket?
     private var focusedField: UIHangFocusedField?
 
-    init(sink: any UIHangContextSink) {
+    init(sink: (any UIHangContextSink)?) {
         self.sink = sink
     }
 
@@ -170,7 +170,7 @@ final class UIHangContextObservability {
             case .history: .historyShown
             case .settings: .settingsShown
             }
-            sink.addBreadcrumb(breadcrumb)
+            sink?.addBreadcrumb(breadcrumb)
         }
         if presentation != self.presentation {
             let breadcrumb: UIHangBreadcrumb = switch presentation {
@@ -179,7 +179,7 @@ final class UIHangContextObservability {
             case .activeWorkout: .activeWorkoutPresented
             case nil: .presentationDismissed
             }
-            sink.addBreadcrumb(breadcrumb)
+            sink?.addBreadcrumb(breadcrumb)
         }
         baseScreen = screen
         self.presentation = presentation
@@ -192,7 +192,7 @@ final class UIHangContextObservability {
         guard !isPresented || (baseScreen == .settings && presentation == nil),
               isPresented != settingsWhatsNewIsPresented else { return }
         settingsWhatsNewIsPresented = isPresented
-        sink.addBreadcrumb(isPresented ? .whatsNewPresented : .presentationDismissed)
+        sink?.addBreadcrumb(isPresented ? .whatsNewPresented : .presentationDismissed)
         publish()
     }
 
@@ -208,7 +208,7 @@ final class UIHangContextObservability {
         case .inactive: .sceneInactive
         case .background: .sceneBackground
         }
-        sink.addBreadcrumb(breadcrumb)
+        sink?.addBreadcrumb(breadcrumb)
         publish()
     }
 
@@ -240,7 +240,7 @@ final class UIHangContextObservability {
         exercisePickerIsCurrent = true
         exerciseSearchIsEditing = false
         focusedField = nil
-        sink.addBreadcrumb(.addExercisePresented)
+        sink?.addBreadcrumb(.addExercisePresented)
         publish()
     }
 
@@ -248,7 +248,7 @@ final class UIHangContextObservability {
         guard activeWorkoutIsCurrent, exercisePickerIsCurrent else { return }
         if exerciseSearchIsEditing { exerciseSearchEditingChanged(isEditing: false) }
         exercisePickerIsCurrent = false
-        sink.addBreadcrumb(.addExerciseDismissed)
+        sink?.addBreadcrumb(.addExerciseDismissed)
         publish()
     }
 
@@ -257,7 +257,7 @@ final class UIHangContextObservability {
               scenePhase != .background,
               isEditing != exerciseSearchIsEditing else { return }
         exerciseSearchIsEditing = isEditing
-        sink.addBreadcrumb(isEditing ? .exerciseSearchBegan : .exerciseSearchEnded)
+        sink?.addBreadcrumb(isEditing ? .exerciseSearchBegan : .exerciseSearchEnded)
     }
 
     func activeWorkoutCeasedBeingCurrent() {
@@ -304,16 +304,6 @@ final class UIHangContextObservability {
     private func apply(_ newSnapshot: UIHangContextSnapshot) {
         guard newSnapshot != snapshot else { return }
         snapshot = newSnapshot
-        sink.apply(newSnapshot)
+        sink?.apply(newSnapshot)
     }
-}
-
-@MainActor
-private final class DisabledUIHangContextSink: UIHangContextSink {
-    static let shared = DisabledUIHangContextSink()
-
-    private init() {}
-
-    func apply(_: UIHangContextSnapshot) {}
-    func addBreadcrumb(_: UIHangBreadcrumb) {}
 }

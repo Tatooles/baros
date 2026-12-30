@@ -44,21 +44,20 @@ struct HomePastWorkoutReviewView: View {
                         .padding(.vertical, 20)
                         .accessibilityIdentifier("PastWorkoutReviewEmptyState")
                 } else {
-                    let exercises = presentation.exercises
-                    let blocks = SupersetGrouping.blocks(exercises, groupID: \.supersetGroupID)
+                    let blocks = SupersetGrouping.blocks(presentation.exercises, groupID: \.supersetGroupID)
                     SurfaceCard(padding: 0) {
                         VStack(spacing: 0) {
                             ForEach(blocks) { block in
                                 if block.isSuperset {
                                     SupersetRail(count: block.members.count, spacing: 0) {
                                         ForEach(block.members) { exercise in
-                                            exerciseRow(exercise, in: exercises)
+                                            exerciseRow(exercise)
                                             if exercise.id != block.members.last?.id { divider }
                                         }
                                     }
                                     .padding(.vertical, 8)
                                 } else {
-                                    exerciseRow(block.members[0], in: exercises)
+                                    exerciseRow(block.members[0])
                                 }
 
                                 if block.id != blocks.last?.id { divider }
@@ -103,13 +102,10 @@ struct HomePastWorkoutReviewView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func exerciseRow(
-        _ exercise: HomePastWorkoutReviewPresentation.Exercise,
-        in exercises: [HomePastWorkoutReviewPresentation.Exercise]
-    ) -> some View {
+    private func exerciseRow(_ exercise: HomePastWorkoutReviewPresentation.Exercise) -> some View {
         HomePastWorkoutReviewExerciseRow(
             exercise: exercise,
-            accessibilityIdentifier: "PastWorkoutReviewExercise-\(exercises.firstIndex { $0.id == exercise.id } ?? 0)"
+            accessibilityIdentifier: "PastWorkoutReviewExercise-\(presentation.exercises.firstIndex { $0.id == exercise.id } ?? 0)"
         )
     }
 

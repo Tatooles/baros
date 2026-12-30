@@ -11,28 +11,24 @@ final class WatchMessaging: NSObject {
 
     override init() {
         super.init()
-        if WCSession.isSupported() {
-            WCSession.default.delegate = self
-            WCSession.default.activate()
-        }
+        WCSession.default.delegate = self
+        WCSession.default.activate()
     }
 
     var isReachable: Bool { WCSession.default.isReachable }
 
-    /// Over `mirror` when there is one, and durable messages also queued with WatchConnectivity.
     func send(_ message: WatchWorkoutMessage, over mirror: HKWorkoutSession?) {
         guard let data = message.encoded() else { return }
         if let mirror {
             Task { try? await mirror.sendToRemoteWorkoutSession(data: data) }
         }
-        if message.isDurable, WCSession.isSupported(), WCSession.default.activationState == .activated {
+        if message.isDurable, WCSession.default.activationState == .activated {
             WCSession.default.transferUserInfo([WatchWorkoutMessage.userInfoKey: data])
         }
     }
 
-    /// WatchConnectivity `sendMessage`, for messages that matter only while the iPhone is reachable.
     func sendNow(_ message: WatchWorkoutMessage) {
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable,
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable,
               let data = message.encoded() else { return }
         WCSession.default.sendMessage([WatchWorkoutMessage.userInfoKey: data], replyHandler: nil, errorHandler: nil)
     }

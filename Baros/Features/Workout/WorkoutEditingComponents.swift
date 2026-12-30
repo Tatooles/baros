@@ -103,40 +103,8 @@ struct CloseKeyboardButton: View {
     }
 }
 
-struct WorkoutProgressiveNoteAddButton<Focus: Hashable>: View {
-    let title: String
-    let systemImage: String
-    let accessibilityIdentifier: String
-    let focusTarget: Focus
-    @Binding var isRevealed: Bool
-    var focusedField: FocusState<Focus?>.Binding
-
-    var body: some View {
-        Button {
-            isRevealed = true
-            Task { @MainActor in
-                await Task.yield()
-                focusedField.wrappedValue = focusTarget
-            }
-        } label: {
-            Label {
-                Text(title)
-                    .foregroundStyle(AppTheme.textSecondary)
-            } icon: {
-                Image(systemName: systemImage)
-                    .foregroundStyle(AppTheme.brandAccentForeground)
-            }
-            .font(.subheadline.weight(.medium))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(accessibilityIdentifier)
-    }
-}
-
 struct WorkoutProgressiveNoteControl<Focus: Hashable>: View {
-    private let commitOnFocusLoss: ((String) -> Void)?
+    @Binding var notes: String
     let addTitle: String
     let addSystemImage: String
     let placeholder: String
@@ -146,40 +114,10 @@ struct WorkoutProgressiveNoteControl<Focus: Hashable>: View {
     let addAccessibilityHint: String?
     let addButtonHorizontalPadding: CGFloat
     let focusTarget: Focus
-    @Binding private var notes: String
     @Binding var isRevealed: Bool
     var focusedField: FocusState<Focus?>.Binding
+    var commitOnFocusLoss: ((String) -> Void)?
     @State private var draft: String?
-
-    init(
-        notes: Binding<String>,
-        addTitle: String,
-        addSystemImage: String,
-        placeholder: String,
-        accessibilityLabel: String,
-        addAccessibilityIdentifier: String,
-        fieldAccessibilityIdentifier: String,
-        addAccessibilityHint: String?,
-        addButtonHorizontalPadding: CGFloat,
-        focusTarget: Focus,
-        isRevealed: Binding<Bool>,
-        focusedField: FocusState<Focus?>.Binding,
-        commitOnFocusLoss: ((String) -> Void)? = nil
-    ) {
-        self.commitOnFocusLoss = commitOnFocusLoss
-        self.addTitle = addTitle
-        self.addSystemImage = addSystemImage
-        self.placeholder = placeholder
-        self.accessibilityLabel = accessibilityLabel
-        self.addAccessibilityIdentifier = addAccessibilityIdentifier
-        self.fieldAccessibilityIdentifier = fieldAccessibilityIdentifier
-        self.addAccessibilityHint = addAccessibilityHint
-        self.addButtonHorizontalPadding = addButtonHorizontalPadding
-        self.focusTarget = focusTarget
-        _notes = notes
-        _isRevealed = isRevealed
-        self.focusedField = focusedField
-    }
 
     var body: some View {
         Group {
@@ -225,14 +163,26 @@ struct WorkoutProgressiveNoteControl<Focus: Hashable>: View {
 
     @ViewBuilder
     private var addButton: some View {
-        let button = WorkoutProgressiveNoteAddButton(
-            title: addTitle,
-            systemImage: addSystemImage,
-            accessibilityIdentifier: addAccessibilityIdentifier,
-            focusTarget: focusTarget,
-            isRevealed: $isRevealed,
-            focusedField: focusedField
-        )
+        let button = Button {
+            isRevealed = true
+            Task { @MainActor in
+                await Task.yield()
+                focusedField.wrappedValue = focusTarget
+            }
+        } label: {
+            Label {
+                Text(addTitle)
+                    .foregroundStyle(AppTheme.textSecondary)
+            } icon: {
+                Image(systemName: addSystemImage)
+                    .foregroundStyle(AppTheme.brandAccentForeground)
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(addAccessibilityIdentifier)
 
         if let addAccessibilityHint {
             button.accessibilityHint(Text(verbatim: addAccessibilityHint))
@@ -435,7 +385,6 @@ struct LabeledWorkoutTitleField<Focus: Hashable>: View {
                         .foregroundStyle(isFocused ? AppTheme.brandAccentForeground : AppTheme.textSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
-                        .accessibilityIdentifier(editAffordanceIdentifier)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)

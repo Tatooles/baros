@@ -234,7 +234,6 @@ struct ExerciseHistoryEstimateChart: View {
     let recordWorkoutID: UUID?
     let weightUnit: MeasurementUnit
     @State private var selectedDate: Date?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var chartHeight = 150.0
 
     private func display(_ point: ExerciseHistoryEstimatePoint) -> Double {
@@ -388,13 +387,12 @@ struct ExerciseHistoryEstimateChart: View {
     private var summary: String {
         guard let first = points.first, let last = points.last else { return "" }
         let unit = weightUnit.displayName.lowercased()
-        let values = points.map { weightUnit.recordNumber(fromCanonicalPounds: $0.value, isEstimate: true) }
         let sorted = points.sorted { $0.value < $1.value }
         let low = weightUnit.recordNumber(fromCanonicalPounds: sorted.first?.value ?? 0, isEstimate: true)
         let high = sorted.last.map { weightUnit.recordNumber(fromCanonicalPounds: $0.value, isEstimate: true) } ?? ""
         return "\(points.count) workouts from \(WorkoutFormatters.compactDate(first.date)) to "
             + "\(WorkoutFormatters.compactDate(last.date)), about \(low) to \(high) \(unit). "
-            + "Most recent about \(values.last ?? "") \(unit)."
+            + "Most recent about \(weightUnit.recordNumber(fromCanonicalPounds: last.value, isEstimate: true)) \(unit)."
     }
 }
 

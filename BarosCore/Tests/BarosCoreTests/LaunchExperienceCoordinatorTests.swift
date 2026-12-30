@@ -34,7 +34,7 @@ final class LaunchExperienceCoordinatorTests: XCTestCase {
     }
 
     func testNewUserReceivesOnboardingInsteadOfCurrentReleaseHighlights() throws {
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.5"))
+        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.6"))
 
         let presentation = LaunchExperienceCoordinator.nextPresentation(
             state: LaunchExperienceState(
@@ -49,9 +49,10 @@ final class LaunchExperienceCoordinatorTests: XCTestCase {
     }
 
     func testExistingUserReceivesUnseenReleaseHighlightsAfterUpgrade() throws {
-        let upgrades: [(current: String, lastProcessed: String, lastSeen: String?)] = [
-            ("1.2", "1.1", nil),
-            ("1.5", "1.4", "1.4"),
+        let upgrades: [(current: String, lastProcessed: String?, lastSeen: String?)] = [
+            ("1.6", "1.5", nil),
+            ("1.6", "1.5", "1.5"),
+            ("1.6", nil, "1.0"),
         ]
 
         for upgrade in upgrades {
@@ -71,13 +72,13 @@ final class LaunchExperienceCoordinatorTests: XCTestCase {
     }
 
     func testExistingUserDoesNotReceiveSeenReleaseHighlights() throws {
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.5"))
+        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.6"))
 
         let presentation = LaunchExperienceCoordinator.nextPresentation(
             state: LaunchExperienceState(
                 hasCompletedOnboarding: true,
-                lastProcessedAppVersion: "1.4",
-                lastSeenWhatsNewVersion: "1.5"
+                lastProcessedAppVersion: "1.5",
+                lastSeenWhatsNewVersion: "1.6"
             ),
             currentRelease: release
         )
@@ -85,26 +86,13 @@ final class LaunchExperienceCoordinatorTests: XCTestCase {
         XCTAssertNil(presentation)
     }
 
-    func testExistingOneZeroUserWithoutProcessedVersionSkipsOneOneHighlights() throws {
-        let presentation = LaunchExperienceCoordinator.nextPresentation(
-            state: LaunchExperienceState(
-                hasCompletedOnboarding: true,
-                lastProcessedAppVersion: nil,
-                lastSeenWhatsNewVersion: "1.0"
-            ),
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.1"))
-        )
-
-        XCTAssertNil(presentation)
-    }
-
     func testExistingUserDoesNotReceiveHighlightsAddedWithinSameAppVersion() throws {
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.0"))
+        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.6"))
 
         let presentation = LaunchExperienceCoordinator.nextPresentation(
             state: LaunchExperienceState(
                 hasCompletedOnboarding: true,
-                lastProcessedAppVersion: "1.0",
+                lastProcessedAppVersion: "1.6",
                 lastSeenWhatsNewVersion: nil
             ),
             currentRelease: release

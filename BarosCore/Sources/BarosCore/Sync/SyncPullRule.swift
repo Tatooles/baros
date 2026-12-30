@@ -29,13 +29,13 @@ enum SyncPullDecision: Equatable {
 ///
 /// - A server tombstone always applies: deletes win.
 /// - A local delete against a live server copy is sent again. User settings
-///   are the exception; their local delete is kept as before.
+///   are the exception: their local delete is kept.
 /// - When both copies are live, local intent keeps the local copy until its
 ///   upload gets a verdict. Otherwise the server's version applies, whatever
 ///   the timestamps say.
 /// - During the first-run bootstrap, before bootstrap entries exist, a local
 ///   copy newer than the server's is kept so the bootstrap upload lets the
-///   server decide, as before this rule.
+///   server decide.
 enum SyncPullRule {
     static func decide(
         localUpdatedAt: Date,
