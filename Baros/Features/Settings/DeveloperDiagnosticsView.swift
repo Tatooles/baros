@@ -14,6 +14,7 @@ struct DeveloperDiagnosticsView: View {
     @State private var smokeResult = "Not checked"
     @State private var authStateTask: Task<Void, Never>?
     @State private var smokeTask: Task<Void, Never>?
+    @State private var recentHealthWorkouts = "Checking..."
 
     var body: some View {
         Form {
@@ -113,6 +114,24 @@ struct DeveloperDiagnosticsView: View {
             } footer: {
                 Text("Seconds after the iPhone asked the Watch to start. readyReceived after timedOut, or lateReadyDeclined, means the Watch was ready only after the iPhone gave up.")
             }
+
+            Section {
+                Text(healthReport)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("DeveloperDiagnosticsHealthReport")
+                Button {
+                    UIPasteboard.general.string = healthReport
+                } label: {
+                    Label("Copy Apple Health Report", systemImage: "doc.on.doc")
+                }
+                .accessibilityIdentifier("DeveloperDiagnosticsCopyHealthButton")
+            } header: {
+                Text("Apple Health Recording")
+            } footer: {
+                Text("The report has calories, average heart rate, and time in zones for the latest workouts Baros saved. It stays on this iPhone unless you copy it.")
+            }
         }
         .scrollContentBackground(.hidden)
         .background(AppTheme.canvasBackground.ignoresSafeArea())
@@ -120,6 +139,7 @@ struct DeveloperDiagnosticsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             observeAuthState()
+            recentHealthWorkouts = await HealthRecordingDiagnostics.recentSavedWorkouts()
         }
         .onDisappear {
             authStateTask?.cancel()
@@ -177,6 +197,15 @@ struct DeveloperDiagnosticsView: View {
             watchEvents.isEmpty ? "No Watch events yet." : "Watch:\n" + watchEvents.joined(separator: "\n"),
         ]
         return sections.joined(separator: "\n\n")
+    }
+
+    /// What the last recordings could collect, did collect, and saved, on the iPhone and the Watch, then the
+    /// latest workouts Baros saved to Health.
+    private var healthReport: String {
+        let events = (UserDefaults.standard.stringArray(forKey: WatchDiagnostics.storeKey) ?? [])
+            .filter { $0.contains(" health: ") }
+        let recordings = events.isEmpty ? "No recordings yet." : events.suffix(20).joined(separator: "\n")
+        return recordings + "\n\nIn Health:\n" + recentHealthWorkouts
     }
 
     private func diagnosticsRow(title: String, value: String, valueIdentifier: String) -> some View {

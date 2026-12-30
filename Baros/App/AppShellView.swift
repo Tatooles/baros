@@ -53,7 +53,8 @@ private struct AppShellContent: View {
 
     var body: some View {
         tabShell
-            .modifier(AppUpdatePrompt(isIdle: isIdleForAppUpdate))
+            .modifier(AppUpdatePrompt(isIdle: isIdleForPrompts && !appleHealthController.isRequestingAccess))
+            .modifier(AppleHealthAccessPrompt(isIdle: isIdleForPrompts))
             .background {
                 RestTimerLifecycleObserver(session: activeSession, timer: activeWorkoutEngine.restTimer,
                     ownerState: currentOwnerCoordinator.state)
@@ -185,7 +186,7 @@ private struct AppShellContent: View {
             .accessibilityDynamicTypeForUITesting()
     }
 
-    private var isIdleForAppUpdate: Bool {
+    private var isIdleForPrompts: Bool {
         if case .resolving = currentOwnerCoordinator.state { return false }
         return hasMadeLaunchExperienceDecision && launchPresentation == nil
             && firstRunStore.state.hasCompletedOnboarding

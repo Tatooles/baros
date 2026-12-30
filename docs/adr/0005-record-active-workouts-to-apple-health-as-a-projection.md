@@ -176,13 +176,14 @@ save. The other device never saves that workout, even as a fallback.
   that is no longer edited or deleted by Baros: the accepted cost of not looking
   for a lost copy forever.
 - **Delete.** A tombstone deletes the Health copy with `deleteObjects(of:predicate:)`
-  on the sync identifier. Heart-rate samples from the workout stay in Health. If
+  on the sync identifier. Heart-rate and energy samples from the workout stay in Health. If
   the delete is reverted (for example, by sync), the workout is saved again with a
   higher version.
 - **iPhone-recorded workouts.** A replacement saves the new times only. It doesn't
-  copy heart-rate samples, because copying would duplicate them in Health. The #462
-  device check records whether HealthKit keeps the old samples attached to the
-  replacement *(spike)*.
+  copy heart-rate or energy samples, because copying would duplicate them in Health.
+  The #462 device check records whether HealthKit keeps the old samples attached to
+  the replacement *(spike)*. If it doesn't, a workout whose times were edited shows no
+  calories.
 - **Watch-recorded workouts.** Edited and deleted like iPhone-recorded ones, by the
   iPhone. Health files the Watch app's workouts under the iPhone app's source, so
   the iPhone's own-copy predicate finds them (the #464 device check deleted one).
@@ -197,11 +198,25 @@ save. The other device never saves that workout, even as a fallback.
   deletes it. Workouts that arrive by sync from another device are never written.
 - Nothing read from HealthKit is uploaded to Convex.
 - Baros never makes up values. Only the session's sensors write samples (heart rate,
-  system-measured energy).
-- **Permissions are asked once, in slice 2.** The sheet asks to write workouts,
-  heart rate, and active energy (the builder saves those samples, and slice 3 may
-  re-add heart rate), and to read heart rate. Later slices never add a second
-  permission sheet.
+  system-measured active and resting energy). If nothing measured energy, the copy
+  has none.
+- **Permissions are asked in one sheet.** It asks to write workouts, heart rate, active
+  energy, and resting energy (the builder saves those samples), and to read heart rate,
+  active energy, and resting energy. Total calories in Fitness are active plus resting.
+  The live builder collects a type only if the app may read it, whatever it may write:
+  with write access alone, a workout gets heart rate and no energy (#697). Declining any
+  type but workouts still saves the workout.
+- **Baros doesn't ask to read workouts.** HealthKit works out time in heart rate zones
+  from the heart rate, and an app can read its own workouts, zones included, without
+  asking (#698). Asking people who already save workouts would also be unsafe: the sheet
+  lists saving workouts again, turned off, and "Don't Allow" stops every later workout
+  from being saved.
+- **People who turned the setting on before a type was added are asked again**
+  (Kevin, 2026-12-29, #697). HealthKit then lists only the types with something
+  new to answer, all turned off. Baros asks when the app is open with nothing else on
+  screen, at most once per launch, and never while a workout is unfinished, including
+  one hidden by sign-out. Turning the setting off and on mid-workout doesn't ask
+  either. Add types together, so people see as few sheets as possible.
 - Live heart rate appears in the workout header only, and only while readings
   arrive. It comes from the Watch over the mirrored session, or, in an iPhone-owned
   session, from AirPods Pro 3, Powerbeats Pro 2, or a strap.
@@ -209,6 +224,13 @@ save. The other device never saves that workout, even as a fallback.
 
 ### Open device checks
 
+- Does asking to read energy make the Watch save calories? It does for an iPhone session
+  in the iOS 27.3 simulator. A 1.7 workout the Watch recorded live on 2026-12-29 had
+  the same symptom: heart rate and no energy. #697 checks it on Kevin's iPhone and
+  Watch, and an iPhone-only workout with and without a heart rate sensor.
+- Does Fitness show heart rate zones for another app's workout? In the iOS 27.3
+  simulator the saved workout holds them once Health knows the person's age. #698
+  checks Fitness on a device.
 - Does an iPhone-owned session need `UIBackgroundModes: workout-processing` to keep
   recording with the phone locked? Apple documents the mode for watchOS only. #461
   checks it on a locked phone and adds the key if needed.

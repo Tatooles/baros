@@ -41,6 +41,7 @@ final class WatchHealthSession: NSObject {
         let builder = session.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: configuration)
         adopt(session, builder)
+        HealthRecordingDiagnostics.sessionBegan("session started", builder: builder, healthStore: healthStore)
         session.prepare()
         session.startActivity(with: startedAt)
     }
@@ -69,6 +70,7 @@ final class WatchHealthSession: NSObject {
         builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: session.workoutConfiguration)
         adopt(session, builder)
         isStopped = session.state == .stopped
+        HealthRecordingDiagnostics.sessionBegan("session recovered", builder: builder, healthStore: healthStore)
         return Recovered(startDate: builder.startDate)
     }
 
@@ -114,8 +116,11 @@ final class WatchHealthSession: NSObject {
             var step = AppleHealthWatchFailure.endCollection
             do {
                 try await builder.endCollection(at: endedAt)
+                HealthRecordingDiagnostics.collectionEnded(builder)
                 step = .finish
-                result = .success(try await builder.finishWorkout() == nil ? .savedWhileLocked : .saved)
+                let workout = try await builder.finishWorkout()
+                HealthRecordingDiagnostics.saved(workout, by: "live session")
+                result = .success(workout == nil ? .savedWhileLocked : .saved)
             } catch {
                 result = .failure(step)
             }
@@ -193,6 +198,9 @@ extension WatchHealthSession: HKWorkoutSessionDelegate {
 
 extension WatchHealthSession: HKLiveWorkoutBuilderDelegate {
     nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
+        #if DEBUG
+        Task { @MainActor in HealthRecordingDiagnostics.collected(collectedTypes) }
+        #endif
         guard collectedTypes.contains(HKQuantityType(.heartRate)) else { return }
         Task { @MainActor in self.collectedHeartRate(from: workoutBuilder) }
     }
