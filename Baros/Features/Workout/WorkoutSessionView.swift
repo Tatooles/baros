@@ -174,12 +174,15 @@ struct WorkoutSessionView: View {
             .onChange(of: timeEntry?.setID) { _, setID in
                 if setID != nil { engine.restTimer.collapseControls() }
             }
-            .safeAreaBar(edge: .bottom, spacing: 0) {
+            // Not a `safeAreaBar`: the bar returns while the keyboard is still leaving, and the
+            // system would draw its backdrop as tall as the keyboard, then drop it.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showsBottomActionBar {
                     workoutActions
                         .padding(.horizontal, AppTheme.shellPadding)
                         .padding(.top, 12)
                         .padding(.bottom, workoutActionsBottomPadding)
+                        .background { workoutActionsBackdrop }
                 }
             }
             // Replaces a `.keyboard` toolbar, which can cover the set being edited.
@@ -319,6 +322,21 @@ struct WorkoutSessionView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("AddExerciseButton")
         }
+    }
+
+    private var workoutActionsBackdrop: some View {
+        VStack(spacing: 0) {
+            LinearGradient(
+                colors: [AppTheme.canvasBackground.opacity(0), AppTheme.canvasBackground],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 12)
+            AppTheme.canvasBackground
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .accessibilityHidden(true)
     }
 
     @ScaledMetric(relativeTo: .headline) private var scaledActionHeight: CGFloat = 50
