@@ -1,6 +1,6 @@
 # Release regression
 
-Two layers on the candidate commit: a **baseline** every release runs, and a **focus** chosen from this release's diff. All of it runs on the simulator; Kevin's device time is reserved for the one case the simulator cannot see (the device check below).
+Two layers on the candidate commit: a **baseline** every release runs, and a **focus** chosen from this release's diff. All of it runs on the simulator. Kevin's device time is reserved for what the simulator cannot see: the Watch check and the device check below.
 
 Setup: `git switch --detach <candidate sha>` in this worktree, and follow the simulator rules in `AGENTS.md` — a pool device by UUID, `-parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1`, per-worktree DerivedData, and release the device when the pass ends. Switch back to the starting branch when the pass ends too: an older candidate or tag may predate this skill's own files. Test commands are in `README.md` → Commands.
 
@@ -22,9 +22,22 @@ The diff's **signals** add mandatory focus:
 - **Backend contract** (Convex schema or functions changed): make sync a focus area, and confirm `convex-checks` passed on the merges that touched `convex/`.
 - **Dependencies** (Swift packages changed): exercise the features that use the updated packages.
 
+## Watch check
+
+Every release, except a patch whose whole regression is the Release-build check. A simulator can't show how a real iPhone and Watch connect, what Apple Health accepts, or whether the wrist buzzes. Ask Kevin to install the candidate from TestFlight on his iPhone and Watch, with saving to Apple Health on, and send him these steps. They take about five minutes:
+
+1. Close Baros on both devices. Open it on the iPhone and start a workout. The Watch opens Baros and shows the elapsed time and a heart rate.
+2. Check off a set with a short rest, then lock the iPhone and lower your wrist. The Watch buzzes once when rest ends.
+3. After at least a minute, check that the Watch is still recording. Unlock the iPhone, finish the workout and lock the iPhone straight away.
+4. Wait a minute, then open Apple Health on the iPhone. It shows exactly one Baros workout with the right start and end times.
+5. In Baros, change that workout's duration. Apple Health still shows one workout, with the new duration.
+6. Delete the workout in Baros. It disappears from Apple Health.
+
+Record a result for each step. A step that fails twice is a **blocker**.
+
 ## Device check
 
-Only when `release-diff.mjs` reports **YES** for *Device check*: signing, entitlements, capabilities, and the privacy manifest are verified only by a device-installed App Store–signed build. Ask Kevin to install the candidate build from TestFlight, launch it, sign in, and log one set — about two minutes. Otherwise skip it and say so in the report.
+Only when `release-diff.mjs` reports **YES** for *Device check*: signing, entitlements, capabilities, and the privacy manifest are verified only by a device-installed App Store–signed build. Ask Kevin to install the candidate build from TestFlight, launch it, sign in, and log one set — about two minutes, alongside the Watch check. Otherwise skip it and say so in the report.
 
 ## Report
 
@@ -33,6 +46,7 @@ Only when `release-diff.mjs` reports **YES** for *Device check*: signing, entitl
 - baseline: unit and UI counts (discovered / passed / flaky / failed), Release build result;
 - each focus area: PRs, flows exercised, result, screenshot;
 - each signal: what was run and the result;
+- Watch check: the result of each step, with the iPhone and Watch models and OS versions;
 - device check: run or skipped, and why;
 - coverage gaps and flakes worth an issue.
 
