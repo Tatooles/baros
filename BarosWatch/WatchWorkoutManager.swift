@@ -183,8 +183,10 @@ final class WatchWorkoutManager {
             }
         case .discardSession:
             health.discard()
-        case let .checkForSave(claim):
-            saveCheck = Task { dispatch(.saveChecked(claim, isSaved: await health.isSaved(claim.workoutID))) }
+        case let .checkForSave(claim, failure):
+            saveCheck = Task {
+                dispatch(.saveChecked(claim, afterFailure: failure, isSaved: await health.isSaved(claim.workoutID)))
+            }
         case let .send(message):
             messaging.send(message, over: health.session)
         case let .sendNow(message):
