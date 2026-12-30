@@ -374,12 +374,12 @@ async function unlinkedRowsOf(
       .map((row) => loggedIdentity(row, exercise)),
   ]);
   const unlinked = await rowsLinkedTo(ctx, ownerTokenIdentifier, null);
-  const isTruncated = unlinked.length === maxHistoryRows;
+  const status: ReadStatus = { isTruncated: unlinked.length === maxHistoryRows };
   const candidates = unlinked.filter(
     (row) => row.deletedAt === null && names.has(loggedIdentity(row, null)),
   );
   if (candidates.length === 0) {
-    return { rows: [], isTruncated };
+    return { rows: [], ...status };
   }
 
   // Rare enough to read everything: most accounts have no unlinked rows at all.
@@ -420,7 +420,7 @@ async function unlinkedRowsOf(
     }
     const tied: string[] = [];
     for (const [id, rows] of rowsByExercise) {
-      if (await anyPerformed(ctx, rows)) {
+      if (await anyPerformed(ctx, rows, status)) {
         tied.push(id);
       }
     }
@@ -431,16 +431,24 @@ async function unlinkedRowsOf(
       owned.add(name);
     }
   }
-  return { rows: candidates.filter((row) => owned.has(loggedIdentity(row, null))), isTruncated };
+  return { rows: candidates.filter((row) => owned.has(loggedIdentity(row, null))), ...status };
 }
 
-/** Whether History shows any of these: a completed set in a completed workout. */
-async function anyPerformed(ctx: QueryCtx, rows: Doc<"loggedExercises">[]) {
+/**
+ * Whether History shows any of these: a completed set in a completed workout. One with
+ * too many sets to read counts, so a claim is never ruled out on part of the evidence.
+ */
+async function anyPerformed(ctx: QueryCtx, rows: Doc<"loggedExercises">[], status: ReadStatus) {
   for (const row of rows) {
-    if (
-      (await visibleSession(ctx, row.ownerTokenIdentifier, row.sessionClientId)) !== null &&
-      (await setsIn(ctx, row, { isTruncated: false })).some((set) => set.isCompleted)
-    ) {
+    if ((await visibleSession(ctx, row.ownerTokenIdentifier, row.sessionClientId)) === null) {
+      continue;
+    }
+    const read: ReadStatus = { isTruncated: false };
+    if ((await setsIn(ctx, row, read)).some((set) => set.isCompleted)) {
+      return true;
+    }
+    if (read.isTruncated) {
+      status.isTruncated = true;
       return true;
     }
   }
