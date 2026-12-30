@@ -6,6 +6,10 @@ import SwiftUI
 @MainActor @Observable
 final class ExerciseHistoryHighlight {
     var workoutID: UUID?
+    /// A jump's scroll is still running. A drag cancels it.
+    @ObservationIgnored var isJumping = false
+    /// Whether the highlighted row is clear of the navigation and tab bars.
+    @ObservationIgnored var isRowInView = false
 }
 
 struct ExerciseHistoryPerformanceRow: View {
@@ -167,10 +171,19 @@ private struct ExerciseHistoryHighlightFill: View {
     let highlight: ExerciseHistoryHighlight?
 
     var body: some View {
+        let isHighlighted = highlight?.workoutID == workoutID
         // An explicit Rectangle: a bare style would fill the card's
         // container shape and round every row's corners.
         Rectangle()
-            .fill(AppTheme.brandAccentMuted.opacity(highlight?.workoutID == workoutID ? 1 : 0))
+            .fill(AppTheme.brandAccentMuted.opacity(isHighlighted ? 1 : 0))
+            .onGeometryChange(for: Bool.self) { proxy in
+                guard isHighlighted, let visible = proxy.bounds(of: .scrollView(axis: .vertical)) else { return false }
+                // A row taller than the screen counts once it fills it.
+                let shown = visible.intersection(CGRect(origin: .zero, size: proxy.size)).height
+                return shown >= min(visible.height, proxy.size.height) - 1
+            } action: { isInView in
+                if isHighlighted { highlight?.isRowInView = isInView }
+            }
     }
 }
 
