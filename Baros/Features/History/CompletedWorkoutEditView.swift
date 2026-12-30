@@ -134,7 +134,7 @@ struct CompletedWorkoutEditView: View {
             .sheet(isPresented: $isAddExercisePresented) {
                 NavigationStack {
                     ExercisePickerView(
-                        mode: .add(existingExerciseIDs: draft.exerciseIDs)
+                        mode: .add(existingExerciseIDs: draft.list.exerciseIDs)
                     ) { exercises, asSuperset in
                         withAnimation(.snappy) {
                             draft.appendExercises(
@@ -403,12 +403,11 @@ struct CompletedWorkoutEditView: View {
                     .padding(.horizontal, 16)
 
                     VStack(spacing: 10) {
-                        let setIndices = visibleSetIndices(in: exercise)
-                        ForEach(Array(setIndices.enumerated()), id: \.element) { visibleIndex, setIndex in
+                        ForEach(Array(exercise.visibleSets.enumerated()), id: \.element.id) { visibleIndex, set in
                             setEditor(
                                 exerciseID: exerciseID,
                                 exerciseIndex: exerciseIndex,
-                                setIndex: setIndex,
+                                setID: set.id,
                                 visibleIndex: visibleIndex
                             )
                             .padding(.horizontal, 16)
@@ -521,8 +520,8 @@ struct CompletedWorkoutEditView: View {
     }
 
     @ViewBuilder
-    private func setEditor(exerciseID: UUID, exerciseIndex: Int, setIndex: Int, visibleIndex: Int) -> some View {
-        if let set = draftSet(exerciseID: exerciseID, setIndex: setIndex) {
+    private func setEditor(exerciseID: UUID, exerciseIndex: Int, setID: UUID, visibleIndex: Int) -> some View {
+        if let set = draftSet(exerciseID: exerciseID, setID: setID) {
             let isCompleted = set.isCompleted
             let exercise = draft.exercises.first { $0.id == exerciseID }
 
@@ -534,21 +533,21 @@ struct CompletedWorkoutEditView: View {
 
                 WorkoutNumericTextField(
                     placeholder: weightUnit.fieldPlaceholder,
-                    text: weightBinding(exerciseID: exerciseID, setIndex: setIndex),
+                    text: weightBinding(exerciseID: exerciseID, setID: setID),
                     keyboard: .decimalPad,
-                    focusTarget: .setWeight(exerciseID, setIndex),
+                    focusTarget: .setWeight(exerciseID, setID),
                     focusedField: $focusedField,
                     accessibilityIdentifier: "HistorySetWeightField-\(exerciseIndex)-\(visibleIndex)"
                 )
 
                 if let exercise, exercise.trackingMethod == .duration {
-                    timeButton(exercise, exerciseIndex: exerciseIndex, setIndex: setIndex, visibleIndex: visibleIndex)
+                    timeButton(exercise, exerciseIndex: exerciseIndex, setID: setID, visibleIndex: visibleIndex)
                 } else {
                     WorkoutNumericTextField(
                         placeholder: ExerciseTrackingMethod.reps.fieldLabel,
-                        text: repsBinding(exerciseID: exerciseID, setIndex: setIndex),
+                        text: repsBinding(exerciseID: exerciseID, setID: setID),
                         keyboard: .numberPad,
-                        focusTarget: .setReps(exerciseID, setIndex),
+                        focusTarget: .setReps(exerciseID, setID),
                         focusedField: $focusedField,
                         accessibilityIdentifier: "HistorySetRepsField-\(exerciseIndex)-\(visibleIndex)"
                     )
@@ -557,16 +556,16 @@ struct CompletedWorkoutEditView: View {
                 if showsRPE {
                     WorkoutNumericTextField(
                         placeholder: "RPE",
-                        text: rpeBinding(exerciseID: exerciseID, setIndex: setIndex),
+                        text: rpeBinding(exerciseID: exerciseID, setID: setID),
                         keyboard: .decimalPad,
-                        focusTarget: .setRPE(exerciseID, setIndex),
+                        focusTarget: .setRPE(exerciseID, setID),
                         focusedField: $focusedField,
                         accessibilityIdentifier: "HistorySetRPEField-\(exerciseIndex)-\(visibleIndex)"
                     )
                 }
 
                 Button {
-                    updateDraftSet(exerciseID: exerciseID, setIndex: setIndex) { set in
+                    updateDraftSet(exerciseID: exerciseID, setID: setID) { set in
                         set.isCompleted.toggle()
                     }
                 } label: {
@@ -581,11 +580,7 @@ struct CompletedWorkoutEditView: View {
                 .accessibilityIdentifier("HistorySetCompletionButton-\(exerciseIndex)-\(visibleIndex)")
 
                 Button(role: .destructive) {
-                    removalCandidate = CompletedWorkoutSetRemovalCandidate(
-                        exerciseID: exerciseID,
-                        setIndex: setIndex,
-                        displayNumber: visibleIndex + 1
-                    )
+                    removalCandidate = CompletedWorkoutSetRemovalCandidate(setID: setID, displayNumber: visibleIndex + 1)
                 } label: {
                     Image(systemName: "trash")
                         .font(.body.weight(.semibold))
@@ -601,26 +596,25 @@ struct CompletedWorkoutEditView: View {
     }
 
     private func exerciseProgress(for exercise: CompletedWorkoutEditExerciseDraft) -> WorkoutExerciseProgress {
-        let visibleSets = exercise.sets.filter { !$0.isRemoved }
-        return WorkoutExerciseProgress(
-            completed: visibleSets.filter(\.isCompleted).count,
-            total: visibleSets.count
+        WorkoutExerciseProgress(
+            completed: exercise.visibleSets.filter(\.isCompleted).count,
+            total: exercise.visibleSets.count
         )
     }
 
-    private func weightBinding(exerciseID: UUID, setIndex: Int) -> Binding<String> {
-        let focusTarget = CompletedWorkoutEditFocusedField.setWeight(exerciseID, setIndex)
+    private func weightBinding(exerciseID: UUID, setID: UUID) -> Binding<String> {
+        let focusTarget = CompletedWorkoutEditFocusedField.setWeight(exerciseID, setID)
 
         return Binding(
             get: {
-                guard let set = draftSet(exerciseID: exerciseID, setIndex: setIndex) else {
+                guard let set = draftSet(exerciseID: exerciseID, setID: setID) else {
                     return numberInputTexts[focusTarget]?.displayText(for: nil) ?? ""
                 }
                 let displayWeight = weightUnit.displayWeight(fromCanonicalPounds: set.weight)
                 return numberInputTexts[focusTarget, default: WorkoutNumberInputText()].displayText(for: displayWeight)
             },
             set: { value in
-                updateDraftSet(exerciseID: exerciseID, setIndex: setIndex) { set in
+                updateDraftSet(exerciseID: exerciseID, setID: setID) { set in
                     numberInputTexts[focusTarget, default: WorkoutNumberInputText()].updateDraft(value)
                     set.weight = WorkoutNumericInputPolicy.parseWeight(value, unit: weightUnit)
                 }
@@ -628,12 +622,12 @@ struct CompletedWorkoutEditView: View {
         )
     }
 
-    private func repsBinding(exerciseID: UUID, setIndex: Int) -> Binding<String> {
-        let focusTarget = CompletedWorkoutEditFocusedField.setReps(exerciseID, setIndex)
+    private func repsBinding(exerciseID: UUID, setID: UUID) -> Binding<String> {
+        let focusTarget = CompletedWorkoutEditFocusedField.setReps(exerciseID, setID)
 
         return Binding(
             get: {
-                guard let set = draftSet(exerciseID: exerciseID, setIndex: setIndex) else {
+                guard let set = draftSet(exerciseID: exerciseID, setID: setID) else {
                     return numberInputTexts[focusTarget]?.displayText(for: nil) ?? ""
                 }
                 let reps = WorkoutNumericInputPolicy.validatedReps(set.reps)
@@ -641,7 +635,7 @@ struct CompletedWorkoutEditView: View {
                     .displayText(fallback: reps.map(String.init) ?? "")
             },
             set: { value in
-                updateDraftSet(exerciseID: exerciseID, setIndex: setIndex) { set in
+                updateDraftSet(exerciseID: exerciseID, setID: setID) { set in
                     numberInputTexts[focusTarget, default: WorkoutNumberInputText()].updateDraft(value)
                     set.reps = WorkoutNumericInputPolicy.parseReps(value)
                 }
@@ -652,15 +646,17 @@ struct CompletedWorkoutEditView: View {
     private func timeButton(
         _ exercise: CompletedWorkoutEditExerciseDraft,
         exerciseIndex: Int,
-        setIndex: Int,
+        setID: UUID,
         visibleIndex: Int
     ) -> some View {
-        let isEditing = timeEdit?.exerciseID == exercise.id && timeEdit?.setIndex == setIndex
-        let stored = WorkoutNumericInputPolicy.validatedDuration(exercise.sets[setIndex].durationSeconds)
+        let isEditing = timeEdit?.setID == setID
+        let shownSets = exercise.visibleSets
+        let stored = WorkoutNumericInputPolicy.validatedDuration(
+            shownSets.first { $0.id == setID }?.durationSeconds
+        )
         let seconds = isEditing ? WorkoutNumericInputPolicy.validatedDuration(timeEdit?.seconds) ?? stored : stored
         let placeholder = exercise.trackingMethod.fieldLabel
-        let timeAbove = exercise.sets[..<setIndex].reversed().lazy
-            .filter { !$0.isRemoved }
+        let timeAbove = shownSets.prefix { $0.id != setID }.reversed().lazy
             .compactMap { WorkoutNumericInputPolicy.validatedDuration($0.durationSeconds) }
             .first
         let startingSeconds = stored ?? timeAbove ?? 0
@@ -669,7 +665,7 @@ struct CompletedWorkoutEditView: View {
             endTimeEdit()
             timeEdit = CompletedWorkoutSetTimeEdit(
                 exerciseID: exercise.id,
-                setIndex: setIndex,
+                setID: setID,
                 seconds: SetTimeEntry.clamped(startingSeconds)
             )
         } label: {
@@ -716,23 +712,23 @@ struct CompletedWorkoutEditView: View {
     }
 
     private func setTime(_ seconds: Int, for edit: CompletedWorkoutSetTimeEdit) {
-        updateDraftSet(exerciseID: edit.exerciseID, setIndex: edit.setIndex) { set in
+        updateDraftSet(exerciseID: edit.exerciseID, setID: edit.setID) { set in
             set.durationSeconds = seconds > 0 ? seconds : nil
         }
     }
 
-    private func rpeBinding(exerciseID: UUID, setIndex: Int) -> Binding<String> {
-        let focusTarget = CompletedWorkoutEditFocusedField.setRPE(exerciseID, setIndex)
+    private func rpeBinding(exerciseID: UUID, setID: UUID) -> Binding<String> {
+        let focusTarget = CompletedWorkoutEditFocusedField.setRPE(exerciseID, setID)
 
         return Binding(
             get: {
-                guard let set = draftSet(exerciseID: exerciseID, setIndex: setIndex) else {
+                guard let set = draftSet(exerciseID: exerciseID, setID: setID) else {
                     return numberInputTexts[focusTarget]?.displayText(for: nil) ?? ""
                 }
                 return numberInputTexts[focusTarget, default: WorkoutNumberInputText()].displayText(for: set.rpe)
             },
             set: { value in
-                updateDraftSet(exerciseID: exerciseID, setIndex: setIndex) { set in
+                updateDraftSet(exerciseID: exerciseID, setID: setID) { set in
                     numberInputTexts[focusTarget, default: WorkoutNumberInputText()].updateDraft(value)
                     set.rpe = WorkoutNumericInputPolicy.parseRPE(value)
                 }
@@ -744,11 +740,10 @@ struct CompletedWorkoutEditView: View {
         draft.exercises.firstIndex { $0.id == exerciseID }
     }
 
-    private func draftSet(exerciseID: UUID, setIndex: Int) -> CompletedWorkoutEditSetDraft? {
-        guard let exerciseIndex = exerciseIndex(for: exerciseID),
-              draft.exercises[exerciseIndex].sets.indices.contains(setIndex)
-        else { return nil }
-        return draft.exercises[exerciseIndex].sets[setIndex]
+    private func draftSet(exerciseID: UUID, setID: UUID) -> CompletedWorkoutEditSetDraft? {
+        exerciseIndex(for: exerciseID).flatMap { exerciseIndex in
+            draft.exercises[exerciseIndex].sets.first { $0.id == setID }
+        }
     }
 
     private func exerciseNotesBinding(exerciseID: UUID) -> Binding<String> {
@@ -779,48 +774,25 @@ struct CompletedWorkoutEditView: View {
 
     private func updateDraftSet(
         exerciseID: UUID,
-        setIndex: Int,
+        setID: UUID,
         update: (inout CompletedWorkoutEditSetDraft) -> Void
     ) {
         guard let exerciseIndex = exerciseIndex(for: exerciseID),
-              draft.exercises[exerciseIndex].sets.indices.contains(setIndex)
+              let setIndex = draft.exercises[exerciseIndex].sets.firstIndex(where: { $0.id == setID })
         else { return }
         update(&draft.exercises[exerciseIndex].sets[setIndex])
     }
 
-    private func visibleSetIndices(in exercise: CompletedWorkoutEditExerciseDraft) -> [Int] {
-        exercise.sets.indices.filter { !exercise.sets[$0].isRemoved }
-    }
-
     private func addSet(to exerciseID: UUID) {
-        guard let exerciseIndex = exerciseIndex(for: exerciseID) else { return }
-        let exercise = draft.exercises[exerciseIndex]
-        let visibleIndices = visibleSetIndices(in: exercise)
-        let setIndex = exercise.sets.count
-        // A new row continues the kind of the row above it, as in an active workout.
-        let kind = visibleIndices.last.map { exercise.sets[$0].kind } ?? .working
-        draft.exercises[exerciseIndex].sets.append(
-            CompletedWorkoutEditSetDraft(orderIndex: visibleIndices.count, kind: kind)
-        )
-        focusedField = .setWeight(exerciseID, setIndex)
+        guard let setID = draft.addSet(toExercise: exerciseID) else { return }
+        focusedField = .setWeight(exerciseID, setID)
     }
 
     private func removeSet(_ candidate: CompletedWorkoutSetRemovalCandidate) {
         endTimeEdit()
-        guard let exerciseIndex = exerciseIndex(for: candidate.exerciseID),
-              draft.exercises[exerciseIndex].sets.indices.contains(candidate.setIndex)
-        else { return }
-
-        if draft.exercises[exerciseIndex].sets[candidate.setIndex].id == nil {
-            rebaseNumberInputTextsAfterRemovingSet(
-                exerciseID: candidate.exerciseID,
-                removedSetIndex: candidate.setIndex
-            )
-            draft.exercises[exerciseIndex].sets.remove(at: candidate.setIndex)
-        } else {
-            draft.exercises[exerciseIndex].sets[candidate.setIndex].isRemoved = true
-        }
-        reindexDraftSets(for: exerciseIndex)
+        numberInputTexts = numberInputTexts.filter { $0.key.setID != candidate.setID }
+        if focusedField?.setID == candidate.setID { focusedField = nil }
+        draft.removeSet(candidate.setID)
     }
 
     private func changeSuperset(
@@ -830,7 +802,7 @@ struct CompletedWorkoutEditView: View {
         focusedField = nil
         endTimeEdit()
         withAnimation(.snappy) {
-            draft.changeSuperset(change, forExerciseID: exercise.id)
+            draft.list.changeSuperset(change, forID: exercise.id)
         }
     }
 
@@ -838,7 +810,7 @@ struct CompletedWorkoutEditView: View {
         focusedField = nil
         endTimeEdit()
         forgetInputState(for: exercise.id)
-        draft.removeExercises([exercise.id])
+        draft.list.remove([exercise.id])
     }
 
     private func swap(_ exercise: CompletedWorkoutEditExerciseDraft, with replacement: Exercise) {
@@ -861,24 +833,6 @@ struct CompletedWorkoutEditView: View {
     /// Workouts for the added exercises' starting set kinds.
     private func exerciseHistory(for exercises: [Exercise]) -> [WorkoutSession] {
         (try? WorkoutSession.sessions(logging: exercises, context: modelContext)) ?? []
-    }
-
-    private func rebaseNumberInputTextsAfterRemovingSet(exerciseID: UUID, removedSetIndex: Int) {
-        var rebasedInputTexts: [CompletedWorkoutEditFocusedField: WorkoutNumberInputText] = [:]
-        for (field, inputText) in numberInputTexts {
-            if let rebasedField = field.rebasedAfterRemovingSet(exerciseID: exerciseID, removedSetIndex: removedSetIndex) {
-                rebasedInputTexts[rebasedField] = inputText
-            }
-        }
-        numberInputTexts = rebasedInputTexts
-        focusedField = focusedField?.rebasedAfterRemovingSet(exerciseID: exerciseID, removedSetIndex: removedSetIndex)
-    }
-
-    private func reindexDraftSets(for exerciseIndex: Int) {
-        let exercise = draft.exercises[exerciseIndex]
-        for (visibleIndex, setIndex) in visibleSetIndices(in: exercise).enumerated() {
-            draft.exercises[exerciseIndex].sets[setIndex].orderIndex = visibleIndex
-        }
     }
 
     private func save() {
@@ -915,119 +869,38 @@ struct CompletedWorkoutEditView: View {
 
 private struct CompletedWorkoutSetTimeEdit {
     let exerciseID: UUID
-    let setIndex: Int
+    let setID: UUID
     var seconds: Int
 
-    var id: String { "\(exerciseID)-\(setIndex)" }
+    var id: UUID { setID }
 }
 
-/// The Active Workout's exercise list editor (reorder, remove, add, and link)
-/// over a copy of the draft. Done hands the copy back; Cancel drops it.
+/// The past workout's exercise list sheet, over a copy of the draft. Done hands
+/// the copy back; Cancel drops it.
 private struct CompletedWorkoutReorderSheet: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
-    @State private var draft: CompletedWorkoutEditDraft
-    /// The draft before each edit, latest last.
-    @State private var history: [CompletedWorkoutEditDraft] = []
-    @State private var notice: ReorderNotice?
-    @State private var showsPicker = false
-    @State private var confirmsDiscard = false
+    let draft: CompletedWorkoutEditDraft
     let onDone: (CompletedWorkoutEditDraft) -> Void
 
-    init(draft: CompletedWorkoutEditDraft, onDone: @escaping (CompletedWorkoutEditDraft) -> Void) {
-        _draft = State(initialValue: draft)
-        self.onDone = onDone
-    }
-
     var body: some View {
-        NavigationStack {
-            ReorderExercisesList(
-                exercises: draft.exercises,
-                rearrange: { order, groups in
-                    edit {
-                        draft.reorderExercises(order)
-                        draft.regroup(groups)
-                    }
-                },
-                remove: { id in
-                    guard let removed = draft.exercises.first(where: { $0.id == id }) else { return }
-                    edit { draft.removeExercises([id]) }
-                    notice = ReorderNotice(title: "Removed \(removed.name)")
-                },
-                add: { showsPicker = true },
-                undo: history.isEmpty ? nil : { undo() },
-                notice: $notice
-            )
-            .background(AppTheme.canvasBackground.ignoresSafeArea())
-            .overlay {
-                if draft.exercises.isEmpty {
-                    Text("No exercises")
-                        .font(.body)
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .accessibilityIdentifier("ReorderExercisesEmptyState")
-                }
-            }
-            .navigationDestination(isPresented: $showsPicker) {
-                ExercisePickerView(
-                    mode: .add(existingExerciseIDs: draft.exerciseIDs),
-                    showsCancel: false,
-                    onSelect: append
+        ExerciseListSheet(
+            title: "Exercises",
+            draft: draft,
+            items: \.exercises,
+            append: { draft, exercises, asSuperset in
+                draft.appendExercises(
+                    exercises,
+                    asSuperset: asSuperset,
+                    history: (try? WorkoutSession.sessions(logging: exercises, context: modelContext)) ?? [],
+                    ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
                 )
+            },
+            confirm: ExerciseListConfirmAction(title: "Done", accessibilityIdentifier: "DoneReorderExercisesButton") {
+                onDone($0)
+                return .saved
             }
-            .navigationTitle("Exercises")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        if history.isEmpty { dismiss() } else { confirmsDiscard = true }
-                    }
-                    .accessibilityIdentifier("CancelReorderExercisesButton")
-                    .confirmationDialog(
-                        "Discard your changes?", isPresented: $confirmsDiscard, titleVisibility: .visible
-                    ) {
-                        Button("Discard Changes", role: .destructive) { dismiss() }
-                        Button("Keep Editing", role: .cancel) {}
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        onDone(draft)
-                        dismiss()
-                    }
-                    .font(.system(size: 16, weight: .semibold))
-                    .accessibilityIdentifier("DoneReorderExercisesButton")
-                }
-            }
-        }
-        // A swipe down would discard edits without asking; Cancel asks instead.
-        .interactiveDismissDisabled(!history.isEmpty)
-        .presentationDragIndicator(.visible)
-    }
-
-    /// Keeps the draft from before an edit, for Undo.
-    private func edit(_ change: () -> Void) {
-        history.append(draft)
-        change()
-    }
-
-    private func undo() {
-        guard let previous = history.popLast() else { return }
-        notice = nil
-        withAnimation(.snappy(duration: 0.3)) { draft = previous }
-    }
-
-    private func append(_ exercises: [Exercise], asSuperset: Bool) {
-        let sessions = (try? WorkoutSession.sessions(logging: exercises, context: modelContext)) ?? []
-        edit {
-            draft.appendExercises(
-                exercises,
-                asSuperset: asSuperset,
-                history: sessions,
-                ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-            )
-        }
-        showsPicker = false
+        )
     }
 }
 
@@ -1234,22 +1107,21 @@ private struct CompletedWorkoutDurationSelection: Equatable {
 }
 
 private struct CompletedWorkoutSetRemovalCandidate: Identifiable {
-    let id = UUID()
-    let exerciseID: UUID
-    let setIndex: Int
+    let setID: UUID
     let displayNumber: Int
+
+    var id: UUID { setID }
 }
 
-/// Exercise fields key by id, so adding, removing, or swapping an exercise
-/// leaves the others' focus and in-progress text in place. A set keys by its
-/// index in the exercise's draft sets.
+/// Fields key by exercise id and set row id, so adding or removing a set or an
+/// exercise leaves the others' focus and in-progress text in place.
 private enum CompletedWorkoutEditFocusedField: Hashable {
     case title
     case notes
     case exerciseNotes(UUID)
-    case setWeight(UUID, Int)
-    case setReps(UUID, Int)
-    case setRPE(UUID, Int)
+    case setWeight(UUID, UUID)
+    case setReps(UUID, UUID)
+    case setRPE(UUID, UUID)
 
     var exerciseID: UUID? {
         switch self {
@@ -1263,22 +1135,12 @@ private enum CompletedWorkoutEditFocusedField: Hashable {
         }
     }
 
-    func rebasedAfterRemovingSet(exerciseID: UUID, removedSetIndex: Int) -> CompletedWorkoutEditFocusedField? {
+    var setID: UUID? {
         switch self {
-        case let .setWeight(fieldExerciseID, setIndex) where fieldExerciseID == exerciseID && setIndex == removedSetIndex:
+        case .title, .notes, .exerciseNotes:
             return nil
-        case let .setReps(fieldExerciseID, setIndex) where fieldExerciseID == exerciseID && setIndex == removedSetIndex:
-            return nil
-        case let .setRPE(fieldExerciseID, setIndex) where fieldExerciseID == exerciseID && setIndex == removedSetIndex:
-            return nil
-        case let .setWeight(fieldExerciseID, setIndex) where fieldExerciseID == exerciseID && setIndex > removedSetIndex:
-            return .setWeight(fieldExerciseID, setIndex - 1)
-        case let .setReps(fieldExerciseID, setIndex) where fieldExerciseID == exerciseID && setIndex > removedSetIndex:
-            return .setReps(fieldExerciseID, setIndex - 1)
-        case let .setRPE(fieldExerciseID, setIndex) where fieldExerciseID == exerciseID && setIndex > removedSetIndex:
-            return .setRPE(fieldExerciseID, setIndex - 1)
-        default:
-            return self
+        case let .setWeight(_, setID), let .setReps(_, setID), let .setRPE(_, setID):
+            return setID
         }
     }
 }

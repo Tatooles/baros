@@ -55,11 +55,11 @@ public final class WorkoutTemplate: Identifiable {
 
 public struct WorkoutTemplateEntry: Codable, Hashable, Identifiable {
     public var id: UUID
-    var exerciseID: UUID?
+    public internal(set) var exerciseID: UUID?
     var exerciseSnapshotName: String
     var exerciseSnapshotEquipmentRaw: String
     var exerciseSnapshotPrimaryMuscleGroupRaw: String
-    var supersetGroupID: UUID?
+    public var supersetGroupID: UUID?
 
     init(
         id: UUID = UUID(),

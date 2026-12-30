@@ -234,10 +234,14 @@ public final class ActiveWorkoutEngine {
             uniquingKeysWith: { first, _ in first }
         )
         let entries = template.entries
-        let history = try PreviousSetPerformance.decidingSessions(
-            for: entries.compactMap { $0.exerciseID.flatMap { exercisesByID[$0] } }.map(ExerciseHistoryRoute.init(exercise:)),
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
+        let history = WorkoutExerciseListHistory(
+            try PreviousSetPerformance.decidingSessions(
+                for: entries.compactMap { $0.exerciseID.flatMap { exercisesByID[$0] } }
+                    .map(ExerciseHistoryRoute.init(exercise:)),
+                ownerTokenIdentifier: ownerTokenIdentifier,
+                context: context
+            ),
+            ownerTokenIdentifier: ownerTokenIdentifier
         )
 
         let session = WorkoutSession(
@@ -269,9 +273,7 @@ public final class ActiveWorkoutEngine {
             loggedExercise.session = session
             context.insert(loggedExercise)
 
-            let kinds = exercise.map {
-                initialSetKinds(for: $0, ownerTokenIdentifier: ownerTokenIdentifier, sessions: history)
-            } ?? [.working]
+            let kinds = exercise.map(history.startingSetKinds(for:)) ?? [.working]
             for (setIndex, kind) in kinds.enumerated() {
                 let set = LoggedSet(orderIndex: setIndex, kind: kind, createdAt: now, updatedAt: now)
                 set.loggedExercise = loggedExercise
@@ -298,17 +300,16 @@ public final class ActiveWorkoutEngine {
         context: ModelContext,
         save: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> [LoggedExercise] {
-        var seen = Set(session.sortedLoggedExercises.compactMap { $0.exercise?.id })
-        let picks = exercises.filter { seen.insert($0.id).inserted }
-        guard !picks.isEmpty else { return [] }
-        let history = try PreviousSetPerformance.decidingSessions(
-            for: picks.map(ExerciseHistoryRoute.init(exercise:)), activeSession: session,
-            ownerTokenIdentifier: ownerTokenIdentifier, context: context
-        )
         var draft = WorkoutExerciseListDraft(session: session)
-        draft.append(picks, asSuperset: asSuperset) {
-            self.initialSetKinds(for: $0, ownerTokenIdentifier: ownerTokenIdentifier, sessions: history)
-        }
+        let additions = exercises.filter { !draft.list.exerciseIDs.contains($0.id) }
+        guard !additions.isEmpty else { return [] }
+        draft.append(additions, asSuperset: asSuperset, history: WorkoutExerciseListHistory(
+            try PreviousSetPerformance.decidingSessions(
+                for: additions.map(ExerciseHistoryRoute.init(exercise:)), activeSession: session,
+                ownerTokenIdentifier: ownerTokenIdentifier, context: context
+            ),
+            ownerTokenIdentifier: ownerTokenIdentifier
+        ))
         do {
             return try saveExerciseList(
                 in: session, orderedIDs: draft.orderedIDs, baseline: draft.baseline,
@@ -385,14 +386,13 @@ public final class ActiveWorkoutEngine {
             throw ActiveWorkoutEngineError.invalidExerciseSwap
         }
 
-        let setKinds = initialSetKinds(
-            for: exercise,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            sessions: try PreviousSetPerformance.decidingSessions(
+        let setKinds = WorkoutExerciseListHistory(
+            try PreviousSetPerformance.decidingSessions(
                 for: [ExerciseHistoryRoute(exercise: exercise)], activeSession: session,
                 ownerTokenIdentifier: ownerTokenIdentifier, context: context
-            )
-        )
+            ),
+            ownerTokenIdentifier: ownerTokenIdentifier
+        ).startingSetKinds(for: exercise)
         let originalSessionUpdatedAt = session.updatedAt
         let originalLoggedExerciseUpdatedAt = loggedExercise.updatedAt
         let originalLoggedExerciseDeletedAt = loggedExercise.deletedAt
@@ -1158,19 +1158,6 @@ public final class ActiveWorkoutEngine {
             ownerTokenIdentifier: ownerTokenIdentifier
         )
         .isEmpty
-    }
-
-    public func initialSetKinds(
-        for exercise: Exercise,
-        ownerTokenIdentifier: String?,
-        sessions: [WorkoutSession]
-    ) -> [SetKind] {
-        let kinds = PreviousSetPerformance.lastCompletedSetKinds(
-            for: ExerciseHistoryRoute(exercise: exercise),
-            in: sessions,
-            ownerTokenIdentifier: ownerTokenIdentifier
-        )
-        return kinds.isEmpty ? [.working] : kinds
     }
 
     private func reindexLoggedExercises(for session: WorkoutSession, now: Date) {
