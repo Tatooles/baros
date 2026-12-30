@@ -84,7 +84,7 @@ final class WorkoutDeleteSyncTests: XCTestCase {
         let theirs = try workouts(on: otherPhone)[0]
         var draft = CompletedWorkoutEditDraft(session: theirs)
         draft.exercises[0].sets[0].weight = 150
-        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 2, weight: 155, reps: 5, isCompleted: true))
+        draft.exercises[0].sets.append(CompletedWorkoutEditSetDraft(weight: 155, reps: 5, isCompleted: true))
         try save(draft, for: theirs, on: otherPhone)
         try await sync(otherPhone)
         XCTAssertEqual(server.allRows.count, 8)
@@ -336,7 +336,7 @@ final class WorkoutDeleteSyncTests: XCTestCase {
 
     private func changeWeight(of set: LoggedSet, in workout: WorkoutSession, to weight: Double, on phone: SimDevice) throws {
         var draft = CompletedWorkoutEditDraft(session: workout)
-        XCTAssertEqual(draft.exercises[0].sets[0].id, set.id)
+        XCTAssertEqual(draft.exercises[0].sets[0].savedID, set.id)
         draft.exercises[0].sets[0].weight = weight
         try save(draft, for: workout, on: phone)
     }
