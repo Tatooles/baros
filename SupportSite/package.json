@@ -22,5 +22,5 @@
     "typescript": "6.0.3",
     "yaml": "2.9.1"
   },
-  "packageManager": "pnpm@10.26.1"
+  "packageManager": "pnpm@10.34.10"
 }

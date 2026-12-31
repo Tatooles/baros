@@ -5,13 +5,13 @@ import SwiftUI
 struct ExerciseQuickHistorySheet: View {
     let loggedExercise: LoggedExercise
     let openFullHistory: (ExerciseHistoryRoute) -> Void
+    @State private var historyState = ExerciseQuickHistoryState()
     @State private var selectedWorkoutID: UUID?
     @AccessibilityFocusState private var focusedWorkoutID: UUID?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
-    @Query(sort: \Exercise.name) private var exercises: [Exercise]
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \UserSettings.createdAt) private var settingsRecords: [UserSettings]
 
     private var weightUnit: MeasurementUnit {
@@ -26,25 +26,15 @@ struct ExerciseQuickHistorySheet: View {
     }
 
     var body: some View {
-        let ownerTokenIdentifier = currentOwnerCoordinator.localDataOwnerTokenIdentifier
         let historyRoute = route
-        let historySnapshot = ExerciseHistoryViewSnapshot(
-            sessions: sessions,
-            exercises: exercises,
-            ownerTokenIdentifier: ownerTokenIdentifier
+        let history = historyState.history(
+            for: historyRoute,
+            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
+            in: modelContext
         )
-        let summary = historySnapshot.resolvedHistory.summary(for: historyRoute)
-        let allGroups = summary.map {
-            ExerciseHistorySessionGroup.makeGroups(
-                from: sessions,
-                matching: $0,
-                ownerTokenIdentifier: ownerTokenIdentifier
-            )
-        } ?? []
-        let recentGroups = Array(allGroups.prefix(3))
-        let records = summary.flatMap {
-            ExerciseHistoryRecords.make(from: allGroups, equipmentRaw: $0.equipmentRaw)
-        }
+        let summary = history?.summary
+        let recentGroups = Array((history?.performances.groups ?? []).prefix(3))
+        let records = history?.performances.records
 
         NavigationStack {
             ScrollView(showsIndicators: false) {
@@ -53,6 +43,7 @@ struct ExerciseQuickHistorySheet: View {
                         name: loggedExercise.exerciseSnapshotName,
                         metadata: loggedExercise.metadataDisplayText,
                         performanceSummary: summary?.exerciseHistoryHeadingLabel,
+                        equipmentRaw: loggedExercise.snapshotEquipment?.rawValue,
                         isCompact: true
                     )
                     .accessibilityIdentifier("QuickExerciseHistoryHeading")
@@ -139,6 +130,9 @@ struct ExerciseQuickHistorySheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { notification in
+            historyState.recordSave(notification, in: modelContext)
+        }
     }
 
     private func showFullHistory(_ historyRoute: ExerciseHistoryRoute) {

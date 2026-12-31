@@ -44,20 +44,29 @@ struct HistoryOverviewRowButtonStyle: ButtonStyle {
     }
 }
 
-struct HistoryOverviewIconTile: View {
-    let systemName: String
+struct ExerciseEquipmentIconTile: View {
+    let equipment: ExerciseEquipment
+
+    init(equipmentRaw: String?) {
+        equipment = equipmentRaw.flatMap(ExerciseEquipment.init) ?? .other
+    }
 
     var body: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
             .fill(AppTheme.recessedSurface)
             .frame(width: 48, height: 48)
             .overlay {
-                Image(systemName: systemName)
-                    .font(.system(size: 18, weight: .medium))
+                Image(equipment.iconName)
+                    .resizable()
+                    .frame(width: 32, height: 32)
                     .foregroundStyle(AppTheme.textSecondary)
             }
             .accessibilityHidden(true)
     }
+}
+
+extension ExerciseEquipment {
+    var iconName: String { "Equipment/\(rawValue)" }
 }
 
 struct HistoryDateTile: View {

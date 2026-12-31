@@ -1,5 +1,7 @@
 name: App CI
 
+# GitHub often runs short of Macs, so the Mac tests run only when something they build, read or run
+# changes. The list below names each ci_scripts file they use.
 on:
   pull_request:
   push:
@@ -15,7 +17,9 @@ on:
       - "BarosUITests/**"
       - "Baros.xcodeproj/**"
       - "LiftingLog.xcodeproj/**"
-      - "ci_scripts/**"
+      - "ci_scripts/report_retried_tests.py"
+      - "ci_scripts/simulator-services.json"
+      - "ci_scripts/slim_simulator.sh"
       - "Config/**"
       - "scripts/xcode/**"
       - "convex/auth.config.ts"
@@ -40,6 +44,7 @@ jobs:
       pull-requests: read
     outputs:
       changed: ${{ steps.tested.outputs.already == 'true' && 'false' || steps.detect.outputs.changed }}
+      phone: ${{ steps.phone.outputs.changed }}
 
     steps:
       - name: Check out repository history
@@ -50,7 +55,7 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 10.26.1
+          version: 10.34.10
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -86,7 +91,9 @@ jobs:
             'BarosUITests/**' \
             'Baros.xcodeproj/**' \
             'LiftingLog.xcodeproj/**' \
-            'ci_scripts/**' \
+            ci_scripts/report_retried_tests.py \
+            ci_scripts/simulator-services.json \
+            ci_scripts/slim_simulator.sh \
             'Config/**' \
             'scripts/xcode/**' \
             convex/auth.config.ts \
@@ -95,6 +102,23 @@ jobs:
           else
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
+
+      # A change to only the tests or CI would build the same phone app as main.
+      - name: Detect changes to the app itself
+        id: phone
+        if: github.event_name == 'pull_request' && steps.detect.outputs.changed == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=true
+          if git diff --quiet "${BASE_SHA}...${HEAD_SHA}" -- \
+            Baros BarosCore BarosLiveActivity BarosWatch Baros.xcodeproj Config scripts/xcode \
+            ':(exclude)BarosCore/Tests' ':(exclude)Config/BarosTests.xcconfig' \
+            ':(exclude)Config/BarosUITests.xcconfig'; then
+            changed=false
+          fi
+          echo "changed=${changed}" >> "${GITHUB_OUTPUT}"
 
       # A PR that was up to date when it merged leaves main with exactly the files its checks
       # tested. Anything unexpected leaves "already" unset, so the tests run.
@@ -141,7 +165,8 @@ jobs:
     name: baros-core-tests
     needs: app-changes
     if: ${{ always() && (needs.app-changes.result != 'success' || needs.app-changes.outputs.changed == 'true') }}
-    runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26' || 'ubuntu-latest' }}
+    # An Intel Mac: GitHub often has none of its Apple silicon Macs free.
+    runs-on: ${{ needs.app-changes.outputs.changed == 'true' && 'macos-26-intel' || 'ubuntu-latest' }}
     timeout-minutes: 15
 
     steps:
@@ -172,6 +197,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Needs Apple silicon: ConvexMobile ships no Intel simulator library.
   # Builds the app once and runs both iOS test targets on one booted simulator. The two required
   # checks below, ios-unit-tests and ios-ui-smoke, each report their own part of this job.
   ios-tests:
@@ -398,10 +424,11 @@ jobs:
     needs: [app-changes, baros-core-tests, ios-unit-tests, ios-ui-smoke]
     if: >-
       github.event_name == 'pull_request' &&
-      needs.app-changes.outputs.changed == 'true' &&
+      needs.app-changes.outputs.phone == 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: macos-26
+    # An Intel Mac, as for baros-core-tests. It still builds the phone's arm64 app.
+    runs-on: macos-26-intel
     timeout-minutes: 45
 
     steps:
@@ -420,11 +447,12 @@ jobs:
       - name: Select Xcode 26.5
         run: sudo xcode-select -s /Applications/Xcode_26.5.app
 
+      # ios-tests saves these on an Apple silicon Mac. They're the same files on Intel.
       - name: Restore Swift packages
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/SourcePackages
-          key: xcode-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: xcode-packages-v1-${{ runner.os }}-ARM64-${{ hashFiles('Baros.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
       - name: Archive the dev app
         run: |

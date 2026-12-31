@@ -18,16 +18,24 @@ public final class SyncCoordinator {
     /// local edit can land while a fetch is in flight.
     private var pullLocalIntents: [SyncOutboxKey: SyncLocalIntent] = [:]
     private var pullBootstrapState = PullBootstrapState()
+    /// The local copies of the records the page being applied names.
+    private var pageRecords = PulledPageRecords()
+    /// The most rows of each kind to download at once. The server caps it at 500.
+    private static let pullDownloadLimit = 500
+    /// The most rows of each kind to apply before the UI gets a turn.
+    private let pullApplyLimit: Int
 
     public init(
         client: any SyncClient & Sendable,
         maxPendingPushEntriesPerRun: Int = 50,
+        pullApplyLimit: Int = 100,
         observability: any SyncObserving = DisabledSyncObservability.shared,
         rpeDefaults: UserDefaults = .standard,
         clock: @escaping () -> Date = { .now }
     ) {
         self.client = client
         self.maxPendingPushEntriesPerRun = maxPendingPushEntriesPerRun
+        self.pullApplyLimit = pullApplyLimit
         self.observability = observability
         self.rpeDefaults = rpeDefaults
         self.clock = clock
@@ -46,6 +54,7 @@ public final class SyncCoordinator {
             try? rewindPastKeptLocalRecords(ownerTokenIdentifier: ownerTokenIdentifier, context: context)
             isRunning = false
             pullLocalIntents = [:]
+            pageRecords = PulledPageRecords()
         }
         try Task.checkCancellation()
 
@@ -285,6 +294,24 @@ public final class SyncCoordinator {
         .filter { $0.isActive && $0.operation != nil }
     }
 
+    /// The outbox by record, read once so a bootstrap does not fetch it for
+    /// every record. Includes entries whose status this build does not know,
+    /// as `SyncOutboxRecorder` does when it looks for a record's entry.
+    private func uncompletedOutboxEntriesByRecord(context: ModelContext) throws -> [SyncOutboxKey: [SyncOutboxEntry]] {
+        let completedStatus = SyncOutboxStatus.completed.rawValue
+        var entriesByRecord: [SyncOutboxKey: [SyncOutboxEntry]] = [:]
+        for entry in try context.fetch(FetchDescriptor<SyncOutboxEntry>(
+            predicate: #Predicate { entry in
+                entry.statusRaw != completedStatus && entry.operationRaw != ""
+            }
+        )) where entry.operation != nil {
+            if let key = entry.outboxKey {
+                entriesByRecord[key, default: []].append(entry)
+            }
+        }
+        return entriesByRecord
+    }
+
     func prepareForSync(
         ownerTokenIdentifier: String,
         context: ModelContext,
@@ -338,12 +365,22 @@ public final class SyncCoordinator {
                     && entry.operationRaw != ""
             }
         ))
+        let workoutSessions = try workoutSessionsForOwnerlessEntries(in: outbox, context: context)
         for entry in outbox {
             guard let entityKind = entry.entityKind, entityKind.isV1Synced else {
                 continue
             }
 
-            if entry.ownerTokenIdentifier == nil, try SyncOutboxClaimEligibility.canClaim(
+            if entry.ownerTokenIdentifier == nil, let session = entry.outboxKey.flatMap({ workoutSessions[$0] }) {
+                if SyncOutboxClaimEligibility.canClaim(
+                    entry: entry,
+                    session: session,
+                    ownerTokenIdentifier: ownerTokenIdentifier
+                ) {
+                    entry.ownerTokenIdentifier = ownerTokenIdentifier
+                    session.syncOwnerTokenIdentifier = ownerTokenIdentifier
+                }
+            } else if entry.ownerTokenIdentifier == nil, try SyncOutboxClaimEligibility.canClaim(
                 entry: entry,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context
@@ -409,6 +446,50 @@ public final class SyncCoordinator {
         try context.save()
     }
 
+    /// The workout behind each ownerless workout entry. Fetched in pages before
+    /// any claim: a fetch per entry gets slower with every claim still unsaved.
+    private func workoutSessionsForOwnerlessEntries(
+        in entries: [SyncOutboxEntry],
+        context: ModelContext
+    ) throws -> [SyncOutboxKey: WorkoutSession] {
+        var idsByKind: [SyncEntityKind: [UUID]] = [:]
+        for entry in entries where entry.ownerTokenIdentifier == nil {
+            if let key = entry.outboxKey {
+                idsByKind[key.kind, default: []].append(key.id)
+            }
+        }
+
+        var sessions: [SyncOutboxKey: WorkoutSession] = [:]
+        // Parents first, so their rows are already loaded when a child reaches its workout.
+        for page in pages(of: idsByKind[.workoutSession]) {
+            for session in try context.fetch(FetchDescriptor<WorkoutSession>(
+                predicate: #Predicate { page.contains($0.id) }
+            )) {
+                sessions[SyncOutboxKey(kind: .workoutSession, id: session.id)] = session
+            }
+        }
+        for page in pages(of: idsByKind[.loggedExercise]) {
+            for loggedExercise in try context.fetch(FetchDescriptor<LoggedExercise>(
+                predicate: #Predicate { page.contains($0.id) }
+            )) {
+                sessions[SyncOutboxKey(kind: .loggedExercise, id: loggedExercise.id)] = loggedExercise.session
+            }
+        }
+        for page in pages(of: idsByKind[.loggedSet]) {
+            for set in try context.fetch(FetchDescriptor<LoggedSet>(
+                predicate: #Predicate { page.contains($0.id) }
+            )) {
+                sessions[SyncOutboxKey(kind: .loggedSet, id: set.id)] = set.loggedExercise?.session
+            }
+        }
+        return sessions
+    }
+
+    private func pages(of ids: [UUID]?, size: Int = 500) -> [[UUID]] {
+        let ids = ids ?? []
+        return stride(from: 0, to: ids.count, by: size).map { Array(ids[$0..<min($0 + size, ids.count)]) }
+    }
+
     private func candidatesForBootstrap(
         ownerTokenIdentifier: String,
         scope: BootstrapScope,
@@ -450,6 +531,7 @@ public final class SyncCoordinator {
         context: ModelContext,
         now: Date
     ) throws {
+        let outbox = try uncompletedOutboxEntriesByRecord(context: context)
         for settings in try context.fetch(FetchDescriptor<UserSettings>())
             where settings.syncOwnerTokenIdentifier == ownerTokenIdentifier && candidates.settingsIDs.contains(settings.id) {
             try recordBootstrapEntry(
@@ -458,7 +540,8 @@ public final class SyncCoordinator {
                 isDeleted: settings.isDeleted,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context,
-                now: now
+                now: now,
+                outbox: outbox
             )
         }
 
@@ -470,7 +553,8 @@ public final class SyncCoordinator {
                 isDeleted: exercise.isDeleted,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context,
-                now: now
+                now: now,
+                outbox: outbox
             )
         }
     }
@@ -485,6 +569,7 @@ public final class SyncCoordinator {
         guard try canBootstrapOwnerlessWorkoutGraph(ownerTokenIdentifier: ownerTokenIdentifier, context: context) else {
             return false
         }
+        let outbox = try uncompletedOutboxEntriesByRecord(context: context)
 
         for session in try context.fetch(FetchDescriptor<WorkoutSession>())
             where session.status == .completed && !session.isDeleted {
@@ -494,7 +579,8 @@ public final class SyncCoordinator {
                 entityID: session.id,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context,
-                now: now
+                now: now,
+                outbox: outbox
             )) {
                 try recordBootstrapEntry(
                     entityKind: .workoutSession,
@@ -502,7 +588,8 @@ public final class SyncCoordinator {
                     isDeleted: false,
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     context: context,
-                    now: now
+                    now: now,
+                    outbox: outbox
                 )
             }
 
@@ -512,7 +599,8 @@ public final class SyncCoordinator {
                     entityID: loggedExercise.id,
                     ownerTokenIdentifier: ownerTokenIdentifier,
                     context: context,
-                    now: now
+                    now: now,
+                    outbox: outbox
                 )) {
                     try recordBootstrapEntry(
                         entityKind: .loggedExercise,
@@ -520,7 +608,8 @@ public final class SyncCoordinator {
                         isDeleted: false,
                         ownerTokenIdentifier: ownerTokenIdentifier,
                         context: context,
-                        now: now
+                        now: now,
+                        outbox: outbox
                     )
                 }
 
@@ -530,7 +619,8 @@ public final class SyncCoordinator {
                         entityID: set.id,
                         ownerTokenIdentifier: ownerTokenIdentifier,
                         context: context,
-                        now: now
+                        now: now,
+                        outbox: outbox
                     )) {
                         try recordBootstrapEntry(
                             entityKind: .loggedSet,
@@ -538,7 +628,8 @@ public final class SyncCoordinator {
                             isDeleted: false,
                             ownerTokenIdentifier: ownerTokenIdentifier,
                             context: context,
-                            now: now
+                            now: now,
+                            outbox: outbox
                         )
                     }
                 }
@@ -552,6 +643,7 @@ public final class SyncCoordinator {
         context: ModelContext,
         now: Date
     ) throws {
+        let outbox = try uncompletedOutboxEntriesByRecord(context: context)
         for set in try context.fetch(FetchDescriptor<LoggedSet>()) where !set.isDeleted {
             guard let loggedExercise = set.loggedExercise,
                   !loggedExercise.isDeleted,
@@ -568,7 +660,8 @@ public final class SyncCoordinator {
                 isDeleted: false,
                 ownerTokenIdentifier: ownerTokenIdentifier,
                 context: context,
-                now: now
+                now: now,
+                outbox: outbox
             )
         }
     }
@@ -580,23 +673,23 @@ public final class SyncCoordinator {
         )
     }
 
+    /// `outbox` holds the entries from before the bootstrap. Each record is
+    /// visited once, so entries added since are never for the same record.
     private func recordBootstrapEntry(
         entityKind: SyncEntityKind,
         entityID: UUID,
         isDeleted: Bool,
         ownerTokenIdentifier: String,
         context: ModelContext,
-        now: Date
+        now: Date,
+        outbox: [SyncOutboxKey: [SyncOutboxEntry]]
     ) throws {
-        guard try !hasFailedBootstrapEquivalent(
-            entityKind: entityKind,
-            entityID: entityID,
-            isDeleted: isDeleted,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
-        ) else {
-            return
+        let ownedEntries = outbox[SyncOutboxKey(kind: entityKind, id: entityID), default: []]
+            .filter { $0.ownerTokenIdentifier == ownerTokenIdentifier }
+        let hasFailedEquivalent = ownedEntries.contains { entry in
+            (entry.status == .failed || entry.status == .blocked) && (entry.operation == .delete) == isDeleted
         }
+        guard !hasFailedEquivalent else { return }
 
         if isDeleted {
             try recorder.recordDelete(
@@ -607,10 +700,11 @@ public final class SyncCoordinator {
                 now: now
             )
         } else {
-            try recorder.recordCreate(
+            recorder.recordCreate(
                 entityKind: entityKind,
                 entityID: entityID,
                 ownerTokenIdentifier: ownerTokenIdentifier,
+                activeEntries: ownedEntries,
                 context: context,
                 now: now
             )
@@ -641,20 +735,11 @@ public final class SyncCoordinator {
         entityID: UUID,
         ownerTokenIdentifier: String,
         context: ModelContext,
-        now: Date
+        now: Date,
+        outbox: [SyncOutboxKey: [SyncOutboxEntry]]
     ) throws -> Bool {
-        let entityKindRaw = entityKind.rawValue
-        let completedStatus = SyncOutboxStatus.completed.rawValue
-        guard let entry = try context.fetch(FetchDescriptor<SyncOutboxEntry>(
-            predicate: #Predicate { entry in
-                entry.entityKindRaw == entityKindRaw
-                    && entry.entityID == entityID
-                    && entry.ownerTokenIdentifier == nil
-                    && entry.statusRaw != completedStatus
-                    && entry.operationRaw != ""
-            }
-        ))
-            .first(where: { $0.isActive && $0.operation != nil }) else {
+        guard let entry = outbox[SyncOutboxKey(kind: entityKind, id: entityID)]?
+            .first(where: { $0.ownerTokenIdentifier == nil && $0.isActive }) else {
             return false
         }
 
@@ -678,39 +763,37 @@ public final class SyncCoordinator {
     /// looks like a server problem rather than a bad record.
     private func pushPendingEntries(ownerTokenIdentifier: String, context: ModelContext) async throws -> SyncPushResult {
         let runStartedAt = clock()
-        let fetchedEntries = try recorder.entriesForPush(
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            context: context
-        )
-        .filter { SyncRejectionPolicy.isDue(nextAttemptAt: $0.nextAttemptAt, now: runStartedAt) }
+        // One read serves the queue and the parent lookup: nothing suspends
+        // between here and the first upload, so the outbox can't change.
+        let activeEntries = try activeOutboxEntries(context: context)
+        let fetchedEntries = activeEntries.filter { entry in
+            (entry.status == .pending || entry.status == .failed)
+                && entry.ownerTokenIdentifier == ownerTokenIdentifier
+                && entry.entityKind?.isV1Synced == true
+                && SyncRejectionPolicy.isDue(nextAttemptAt: entry.nextAttemptAt, now: runStartedAt)
+        }
         // Entries that wait for a rejected parent are passed over without using
         // up the batch, so a large rejected workout cannot starve the queue.
+        // Each entry's sort key is read once, not in every comparison, because
+        // model reads are slow and thousands of entries can wait.
         let entries = fetchedEntries
-            .sorted { lhs, rhs in
-                let lhsRank = syncPushRank(for: lhs)
-                let rhsRank = syncPushRank(for: rhs)
-                if lhsRank != rhsRank {
-                    return lhsRank < rhsRank
-                }
-                let lhsIsDurableRetry = lhs.status == .failed
-                let rhsIsDurableRetry = rhs.status == .failed
-                if lhsIsDurableRetry != rhsIsDurableRetry {
-                    return !lhsIsDurableRetry
-                }
-                if lhs.updatedAt != rhs.updatedAt {
-                    return lhs.updatedAt < rhs.updatedAt
-                }
-                if lhs.createdAt != rhs.createdAt {
-                    return lhs.createdAt < rhs.createdAt
-                }
-                // Records changed together share their times; keep their order stable.
-                return lhs.entityID.uuidString < rhs.entityID.uuidString
+            .map { entry in
+                (entry: entry, key: (
+                    syncPushRank(for: entry),
+                    entry.status == .failed ? 1 : 0, // durable retries go last
+                    entry.updatedAt,
+                    entry.createdAt,
+                    // Records changed together share their times; keep their order stable.
+                    entry.entityID.uuidString
+                ))
             }
+            .sorted { $0.key < $1.key }
+            .map(\.entry)
         var attemptedCount = 0
         var hasMorePendingEntries = false
 
         var activeEntriesByKey: [SyncOutboxKey: [SyncOutboxEntry]] = [:]
-        for entry in try activeOutboxEntries(context: context) {
+        for entry in activeEntries {
             if let key = entry.outboxKey {
                 activeEntriesByKey[key, default: []].append(entry)
             }
@@ -1260,13 +1343,23 @@ public final class SyncCoordinator {
             workoutTemplates: state.workoutTemplatesCursor
         )
 
+        var downloaded: SyncFetchChangesResponse?
         while hasMore {
-            let response = try await client.fetchChanges(
-                cursors: fetchCursors,
-                limit: 100
-            )
-            // Read after the fetch: a local edit can land while it is in flight.
+            let response: SyncFetchChangesResponse
+            if let page = downloaded?.page(after: fetchCursors, limit: pullApplyLimit) {
+                response = page
+                await Task.yield()
+            } else {
+                let changes = try await client.fetchChanges(cursors: fetchCursors, limit: Self.pullDownloadLimit)
+                downloaded = changes
+                response = changes.page(after: fetchCursors, limit: pullApplyLimit) ?? changes
+            }
+            // Sign-out or a local-data reset can land during either wait, and
+            // these rows must not follow it into the store.
+            try Task.checkCancellation()
+            // Read after the wait: a local edit can land during it.
             pullLocalIntents = try loadLocalIntents(context: context)
+            pageRecords = try PulledPageRecords(response, context: context)
 
             summary.record(response)
             try apply(userSettingsRecords: response.userSettings, ownerTokenIdentifier: ownerTokenIdentifier, context: context)
@@ -1381,7 +1474,7 @@ public final class SyncCoordinator {
             let incomingUpdatedAt = Date(timeIntervalSince1970: record.updatedAt)
             let incomingDeletedAt = record.deletedAt.map(Date.init(timeIntervalSince1970:))
 
-            if let settings = try findUserSettings(id: id, context: context) {
+            if let settings = pageRecords.userSettings[id] {
                 guard settings.syncOwnerTokenIdentifier == nil || settings.syncOwnerTokenIdentifier == ownerTokenIdentifier else {
                     continue
                 }
@@ -1408,6 +1501,8 @@ public final class SyncCoordinator {
                         context: context
                     )
                     settings.id = id
+                    pageRecords.userSettings[localID] = nil
+                    pageRecords.userSettings[id] = settings
                     settings.syncOwnerTokenIdentifier = ownerTokenIdentifier
                     try retargetOutboxEntries(
                         entityKind: .userSettings,
@@ -1443,6 +1538,7 @@ public final class SyncCoordinator {
                 settings.weightUnitRaw = record.weightUnitRaw
                 settings.syncBaseUpdatedAt = record.updatedAt
                 context.insert(settings)
+                pageRecords.userSettings[id] = settings
             }
         }
     }
@@ -1475,7 +1571,7 @@ public final class SyncCoordinator {
             let incomingUpdatedAt = Date(timeIntervalSince1970: record.updatedAt)
             let incomingDeletedAt = record.deletedAt.map(Date.init(timeIntervalSince1970:))
 
-            if let exercise = try findExercise(id: id, context: context) {
+            if let exercise = pageRecords.exercises[id] {
                 guard exercise.syncOwnerTokenIdentifier == nil || exercise.syncOwnerTokenIdentifier == ownerTokenIdentifier else {
                     continue
                 }
@@ -1509,6 +1605,8 @@ public final class SyncCoordinator {
                         context: context
                     )
                     exercise.id = id
+                    pageRecords.exercises[localID] = nil
+                    pageRecords.exercises[id] = exercise
                     exercise.syncOwnerTokenIdentifier = ownerTokenIdentifier
                     try repointTemplateEntries(from: localID, to: id, context: context)
                     try retargetOutboxEntries(
@@ -1549,6 +1647,7 @@ public final class SyncCoordinator {
                 exercise.trackingMethodRaw = record.trackingMethodRaw
                 exercise.syncBaseUpdatedAt = record.updatedAt
                 context.insert(exercise)
+                pageRecords.exercises[id] = exercise
             }
         }
     }
@@ -1585,7 +1684,7 @@ public final class SyncCoordinator {
             let incomingUpdatedAt = Date(timeIntervalSince1970: record.updatedAt)
             let incomingDeletedAt = record.deletedAt.map(Date.init(timeIntervalSince1970:))
 
-            if let template = try findWorkoutTemplate(id: id, context: context) {
+            if let template = pageRecords.workoutTemplates[id] {
                 guard template.syncOwnerTokenIdentifier == nil || template.syncOwnerTokenIdentifier == ownerTokenIdentifier else {
                     continue
                 }
@@ -1621,6 +1720,7 @@ public final class SyncCoordinator {
                 )
                 template.syncBaseUpdatedAt = record.updatedAt
                 context.insert(template)
+                pageRecords.workoutTemplates[id] = template
             }
         }
     }
@@ -1671,7 +1771,7 @@ public final class SyncCoordinator {
             let incomingUpdatedAt = Date(timeIntervalSince1970: record.updatedAt)
             let incomingDeletedAt = record.deletedAt.map(Date.init(timeIntervalSince1970:))
 
-            if let session = try findWorkoutSession(id: id, context: context) {
+            if let session = pageRecords.workoutSessions[id] {
                 guard session.syncOwnerTokenIdentifier == nil || session.syncOwnerTokenIdentifier == ownerTokenIdentifier else {
                     maxAppliedServerUpdatedAt = max(maxAppliedServerUpdatedAt ?? 0, record.serverUpdatedAt)
                     continue
@@ -1717,6 +1817,7 @@ public final class SyncCoordinator {
                 )
                 session.syncBaseUpdatedAt = record.updatedAt
                 context.insert(session)
+                pageRecords.workoutSessions[id] = session
                 didApplyLocalGraphRecord = true
             }
             maxAppliedServerUpdatedAt = max(maxAppliedServerUpdatedAt ?? 0, record.serverUpdatedAt)
@@ -1798,11 +1899,11 @@ public final class SyncCoordinator {
                 continue
             }
             guard let sessionID = UUID(uuidString: record.sessionClientId),
-                  let session = try findWorkoutSession(id: sessionID, context: context) else {
+                  let session = pageRecords.workoutSessions[sessionID] else {
                 if record.deletedAt != nil {
                     // A placeholder tombstone names no workout. Apply it to a
                     // copy this device holds.
-                    if let held = try findLoggedExercise(id: id, context: context),
+                    if let held = pageRecords.loggedExercises[id],
                        held.session?.syncOwnerTokenIdentifier == ownerTokenIdentifier {
                         try retireBlockedEntries(for: SyncOutboxKey(kind: .loggedExercise, id: id), context: context)
                         try applyDeletion(of: record.updatedAt, deletedAt: record.deletedAt, to: held)
@@ -1826,11 +1927,11 @@ public final class SyncCoordinator {
             let exercise: Exercise?
             if let exerciseClientId = record.exerciseClientId,
                let exerciseID = UUID(uuidString: exerciseClientId) {
-                guard let resolvedExercise = try findExercise(id: exerciseID, context: context) else {
+                guard let resolvedExercise = pageRecords.exercises[exerciseID] else {
                     guard incomingDeletedAt == nil else {
                         // Deletes win: apply it to a copy this device holds,
                         // even though the exercise it names is not here.
-                        if let held = try findLoggedExercise(id: id, context: context) {
+                        if let held = pageRecords.loggedExercises[id] {
                             try retireBlockedEntries(for: SyncOutboxKey(kind: .loggedExercise, id: id), context: context)
                             try applyDeletion(of: record.updatedAt, deletedAt: record.deletedAt, to: held)
                         }
@@ -1849,7 +1950,7 @@ public final class SyncCoordinator {
                 exercise = nil
             }
 
-            if let loggedExercise = try findLoggedExercise(id: id, context: context) {
+            if let loggedExercise = pageRecords.loggedExercises[id] {
                 guard try shouldApplyIncoming(
                     kind: .loggedExercise,
                     local: loggedExercise,
@@ -1889,9 +1990,11 @@ public final class SyncCoordinator {
                 loggedExercise.hasSnapshotMetadata = record.hasSnapshotMetadata
                 loggedExercise.trackingMethodRaw = record.trackingMethodRaw
                 loggedExercise.syncBaseUpdatedAt = record.updatedAt
-                loggedExercise.session = session
-                session.loggedExercises.append(loggedExercise)
                 context.insert(loggedExercise)
+                // SwiftData fills in the inverse. Appending to it instead
+                // would load and rewrite the parent's whole list.
+                loggedExercise.session = session
+                pageRecords.loggedExercises[id] = loggedExercise
                 didApplyLocalGraphRecord = true
             }
             recordAppliedCursor(record.serverUpdatedAt)
@@ -1954,11 +2057,11 @@ public final class SyncCoordinator {
                 continue
             }
             guard let loggedExerciseID = UUID(uuidString: record.loggedExerciseClientId),
-                  let loggedExercise = try findLoggedExercise(id: loggedExerciseID, context: context) else {
+                  let loggedExercise = pageRecords.loggedExercises[loggedExerciseID] else {
                 if record.deletedAt != nil {
                     // A placeholder tombstone names no logged exercise. Apply
                     // it to a copy this device holds.
-                    if let held = try findLoggedSet(id: id, context: context),
+                    if let held = pageRecords.loggedSets[id],
                        held.loggedExercise?.session?.syncOwnerTokenIdentifier == ownerTokenIdentifier {
                         try retireBlockedEntries(for: SyncOutboxKey(kind: .loggedSet, id: id), context: context)
                         try applyDeletion(of: record.updatedAt, deletedAt: record.deletedAt, to: held)
@@ -1980,7 +2083,7 @@ public final class SyncCoordinator {
             let incomingUpdatedAt = Date(timeIntervalSince1970: record.updatedAt)
             let incomingDeletedAt = record.deletedAt.map(Date.init(timeIntervalSince1970:))
 
-            if let set = try findLoggedSet(id: id, context: context) {
+            if let set = pageRecords.loggedSets[id] {
                 guard try shouldApplyIncoming(
                     kind: .loggedSet,
                     local: set,
@@ -2020,9 +2123,9 @@ public final class SyncCoordinator {
                     sourceLoggedSetID: record.sourceLoggedSetID.flatMap(UUID.init(uuidString:))
                 )
                 set.syncBaseUpdatedAt = record.updatedAt
-                set.loggedExercise = loggedExercise
-                loggedExercise.sets.append(set)
                 context.insert(set)
+                set.loggedExercise = loggedExercise
+                pageRecords.loggedSets[id] = set
                 didApplyLocalGraphRecord = true
             }
             recordAppliedCursor(record.serverUpdatedAt)
@@ -2291,33 +2394,6 @@ public final class SyncCoordinator {
             }
     }
 
-    private func hasFailedBootstrapEquivalent(
-        entityKind: SyncEntityKind,
-        entityID: UUID,
-        isDeleted: Bool,
-        ownerTokenIdentifier: String,
-        context: ModelContext
-    ) throws -> Bool {
-        let entityKindRaw = entityKind.rawValue
-        let failedStatus = SyncOutboxStatus.failed.rawValue
-        let blockedStatus = SyncOutboxStatus.blocked.rawValue
-        return try context.fetch(FetchDescriptor<SyncOutboxEntry>(
-            predicate: #Predicate { entry in
-                entry.entityKindRaw == entityKindRaw
-                    && entry.entityID == entityID
-                    && entry.ownerTokenIdentifier == ownerTokenIdentifier
-                    && (entry.statusRaw == failedStatus || entry.statusRaw == blockedStatus)
-                    && entry.operationRaw != ""
-            }
-        ))
-            .contains { entry in
-                guard entry.status == .failed || entry.status == .blocked, let operation = entry.operation else {
-                    return false
-                }
-                return isDeleted ? operation == .delete : operation == .create || operation == .update
-            }
-    }
-
     private func hasActiveOutboxEntries(
         entityKind: SyncEntityKind,
         ownerTokenIdentifier: String,
@@ -2456,6 +2532,51 @@ private struct PullBootstrapState {
     }
 }
 
+/// The local copies of every record one pulled page names, and of the parents
+/// its records point to, read with one fetch per model instead of one per
+/// record. Applying a page never suspends, so nothing else changes them
+/// meanwhile; records the page inserts or re-identifies are added as it goes.
+@MainActor
+private struct PulledPageRecords {
+    var userSettings: [UUID: UserSettings] = [:]
+    var exercises: [UUID: Exercise] = [:]
+    var workoutTemplates: [UUID: WorkoutTemplate] = [:]
+    var workoutSessions: [UUID: WorkoutSession] = [:]
+    var loggedExercises: [UUID: LoggedExercise] = [:]
+    var loggedSets: [UUID: LoggedSet] = [:]
+
+    init() {}
+
+    init(_ page: SyncFetchChangesResponse, context: ModelContext) throws {
+        let settingsIDs = Self.ids(page.userSettings.map(\.clientId))
+        let exerciseIDs = Self.ids(page.exercises.map(\.clientId) + page.loggedExercises.compactMap(\.exerciseClientId))
+        let templateIDs = Self.ids((page.workoutTemplates ?? []).map(\.clientId))
+        let sessionIDs = Self.ids(page.workoutSessions.map(\.clientId) + page.loggedExercises.map(\.sessionClientId))
+        let loggedExerciseIDs = Self.ids(page.loggedExercises.map(\.clientId) + page.loggedSets.map(\.loggedExerciseClientId))
+        let setIDs = Self.ids(page.loggedSets.map(\.clientId))
+        userSettings = try Self.fetch(settingsIDs, #Predicate { settingsIDs.contains($0.id) }, context)
+        exercises = try Self.fetch(exerciseIDs, #Predicate { exerciseIDs.contains($0.id) }, context)
+        workoutTemplates = try Self.fetch(templateIDs, #Predicate { templateIDs.contains($0.id) }, context)
+        workoutSessions = try Self.fetch(sessionIDs, #Predicate { sessionIDs.contains($0.id) }, context)
+        loggedExercises = try Self.fetch(loggedExerciseIDs, #Predicate { loggedExerciseIDs.contains($0.id) }, context)
+        loggedSets = try Self.fetch(setIDs, #Predicate { setIDs.contains($0.id) }, context)
+    }
+
+    private static func ids(_ clientIds: [String]) -> [UUID] {
+        Array(Set(clientIds.compactMap(UUID.init(uuidString:))))
+    }
+
+    private static func fetch<Model: PersistentModel & SyncEditStamped>(
+        _ ids: [UUID],
+        _ predicate: Predicate<Model>,
+        _ context: ModelContext
+    ) throws -> [UUID: Model] {
+        guard !ids.isEmpty else { return [:] }
+        let models = try context.fetch(FetchDescriptor<Model>(predicate: predicate))
+        return Dictionary(models.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
 private struct WorkoutGraphApplyResult {
     var appliedCursor: Double?
     var didApplyLocalGraphRecord = false
@@ -2465,6 +2586,56 @@ private struct WorkoutChildApplyResult {
     var appliedCursor: Double?
     var didApplyLocalGraphRecord = false
     var skippedMissingParent = false
+}
+
+private extension SyncFetchChangesResponse {
+    /// The page the server would send for these cursors, cut from rows already
+    /// downloaded. Nil when a kind has run out here and the server has more.
+    func page(after cursors: SyncChangeCursors, limit: Int) -> SyncFetchChangesResponse? {
+        var ranOut = false
+        func cut<Record>(_ records: [Record], _ serverUpdatedAt: KeyPath<Record, Double>, after cursor: Double, end: Double, serverHasMore: Bool) -> (records: [Record], cursor: Double, hasMore: Bool) {
+            let left = records.filter { $0[keyPath: serverUpdatedAt] > cursor }
+            if left.isEmpty && serverHasMore { ranOut = true }
+            guard left.count > limit else { return (left, max(cursor, end), serverHasMore) }
+            // Cut by version, not by count, so the cursor never passes a row
+            // that isn't in the page.
+            let last = left[limit - 1][keyPath: serverUpdatedAt]
+            return (left.filter { $0[keyPath: serverUpdatedAt] <= last }, last, true)
+        }
+        let settings = cut(userSettings, \.serverUpdatedAt, after: cursors.userSettings, end: self.cursors.userSettings, serverHasMore: hasMore.userSettings)
+        let exercises = cut(exercises, \.serverUpdatedAt, after: cursors.exercises, end: self.cursors.exercises, serverHasMore: hasMore.exercises)
+        let sessions = cut(workoutSessions, \.serverUpdatedAt, after: cursors.workoutSessions, end: self.cursors.workoutSessions, serverHasMore: hasMore.workoutSessions)
+        let loggedExercises = cut(loggedExercises, \.serverUpdatedAt, after: cursors.loggedExercises, end: self.cursors.loggedExercises, serverHasMore: hasMore.loggedExercises)
+        let sets = cut(loggedSets, \.serverUpdatedAt, after: cursors.loggedSets, end: self.cursors.loggedSets, serverHasMore: hasMore.loggedSets)
+        let templates = cut(workoutTemplates ?? [], \.serverUpdatedAt, after: cursors.workoutTemplates ?? 0, end: self.cursors.workoutTemplates ?? 0, serverHasMore: hasMore.workoutTemplates == true)
+        // A server without templates sends neither, and the page mustn't make them up.
+        let sendsTemplates = workoutTemplates != nil || self.cursors.workoutTemplates != nil
+        guard !ranOut else { return nil }
+        return SyncFetchChangesResponse(
+            userSettings: settings.records,
+            exercises: exercises.records,
+            workoutSessions: sessions.records,
+            loggedExercises: loggedExercises.records,
+            loggedSets: sets.records,
+            workoutTemplates: workoutTemplates == nil ? nil : templates.records,
+            cursors: SyncChangeCursors(
+                userSettings: settings.cursor,
+                exercises: exercises.cursor,
+                workoutSessions: sessions.cursor,
+                loggedExercises: loggedExercises.cursor,
+                loggedSets: sets.cursor,
+                workoutTemplates: sendsTemplates ? templates.cursor : nil
+            ),
+            hasMore: SyncHasMore(
+                userSettings: settings.hasMore,
+                exercises: exercises.hasMore,
+                workoutSessions: sessions.hasMore,
+                loggedExercises: loggedExercises.hasMore,
+                loggedSets: sets.hasMore,
+                workoutTemplates: hasMore.workoutTemplates == nil ? nil : templates.hasMore
+            )
+        )
+    }
 }
 
 private extension SyncHasMore {

@@ -2,12 +2,15 @@ import BarosCore
 import SwiftUI
 
 struct ExerciseHistoryRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let summary: ExerciseHistorySummary
     let showsDivider: Bool
 
     var body: some View {
         HistoryOverviewRow(showsDivider: showsDivider) {
-            EmptyView()
+            if !dynamicTypeSize.isAccessibilitySize {
+                ExerciseEquipmentIconTile(equipmentRaw: summary.equipmentRaw)
+            }
         } content: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(summary.name)

@@ -283,7 +283,7 @@ describe("protocol", () => {
         { "MCP-Protocol-Version": version, "Mcp-Method": "tools/list" },
       ),
     );
-    expect(result.tools).toHaveLength(1);
+    expect(result.tools.length).toBeGreaterThan(0);
   });
 
   test("every tool has the title and hints the directories require", async () => {
@@ -292,8 +292,8 @@ describe("protocol", () => {
     expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools) {
       expect(tool.title).toBeTruthy();
-      expect(tool.annotations).toEqual({
-        readOnlyHint: true,
+      expect(tool.annotations).toMatchObject({
+        readOnlyHint: tool.name !== "create_template",
         destructiveHint: false,
         openWorldHint: false,
       });

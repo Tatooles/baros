@@ -1,13 +1,13 @@
 name: Retry Missing Runner
 
 # When GitHub has no Mac free for about 15 minutes it gives up on the job, and the run fails without
-# testing anything. This re-runs such a run's unfinished jobs. A run whose Mac job started and didn't pass
-# is left alone.
+# testing or uploading anything. This re-runs such a run. A run whose Mac job started and didn't pass is
+# left alone.
 #
 # workflow_run always uses main's copy of this file, and nothing here runs code from the pull request.
 on:
   workflow_run:
-    workflows: [App CI, iOS UI Nightly]
+    workflows: [App CI, iOS UI Nightly, Phone Build]
     types: [completed]
 
 permissions: {}
@@ -76,6 +76,20 @@ jobs:
               echo "The pull request is closed or has newer commits."
               exit 0
             fi
+          fi
+
+          # Phone Build runs all belong to main, whichever pull request they're for, so a newer one doesn't
+          # replace this one. Re-running every job makes phone-build.yml check again that the pull request is
+          # open and has no newer commits.
+          if [[ "${EVENT}" == "workflow_run" ]]; then
+            current="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}" --jq '"\(.run_attempt) \(.status)"')"
+            if [[ "${current}" != "${RUN_ATTEMPT} completed" ]]; then
+              echo "Someone has already re-run this one."
+              exit 0
+            fi
+            gh run rerun "${RUN_ID}"
+            echo "GitHub had no Mac free on attempt ${RUN_ATTEMPT}, so the upload is running again." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
           fi
 
           # Re-running an old run could stop a newer one on the branch, or report over its result. The

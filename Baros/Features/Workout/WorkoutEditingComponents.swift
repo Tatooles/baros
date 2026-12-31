@@ -16,6 +16,93 @@ extension View {
     }
 }
 
+/// The row above the keyboard. A solid row stops taps from reaching the set
+/// scrolled behind it. Without the background, sets that show beside the
+/// buttons stay visible and tappable.
+struct KeyboardBar<Content: View>: View {
+    var isSolid = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .frame(height: 50)
+        .padding(.horizontal, AppTheme.shellPadding)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background {
+            if isSolid {
+                AppTheme.canvasBackground
+                    .ignoresSafeArea(edges: .bottom)
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
+            }
+        }
+        // The keyboard reveal clears the text field, not the taller highlight
+        // around its set. This room keeps the whole set above the row.
+        .padding(.top, 14)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+}
+
+extension View {
+    func keyboardBarCapsule() -> some View {
+        font(.headline)
+            .foregroundStyle(AppTheme.brandAccentForeground)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .contentShape(Capsule())
+    }
+
+    /// Floating buttons sit over the sets, so a near miss counts as a tap on
+    /// the button. Neighbors split the gap between them.
+    func nearMissTarget(leading: CGFloat, trailing: CGFloat, action: @escaping () -> Void) -> some View {
+        background {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(perform: action)
+                .accessibilityHidden(true)
+                .padding(.top, -12)
+                .padding(.bottom, -8)
+                .padding(.leading, -leading)
+                .padding(.trailing, -trailing)
+        }
+    }
+}
+
+struct RPEToolbarButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("RPE")
+                .frame(width: 104, height: 50)
+                .keyboardBarCapsule()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("RPEToolbarButton")
+        .nearMissTarget(leading: 10, trailing: 5, action: action)
+    }
+}
+
+struct CloseKeyboardButton: View {
+    let accessibilityIdentifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "keyboard.chevron.compact.down")
+                .frame(width: 66, height: 50)
+                .keyboardBarCapsule()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close Keyboard")
+        .accessibilityIdentifier(accessibilityIdentifier)
+        .nearMissTarget(leading: 5, trailing: AppTheme.shellPadding, action: action)
+    }
+}
+
 struct WorkoutProgressiveNoteAddButton<Focus: Hashable>: View {
     let title: String
     let systemImage: String
@@ -418,6 +505,7 @@ struct WorkoutNumericTextField<Focus: Hashable>: View {
                     focusedField: focusedField
                 )
             }
+            .reportsEditedSetCell(focusedField.wrappedValue == focusTarget)
             .accessibilityIdentifier(accessibilityIdentifier)
     }
 }

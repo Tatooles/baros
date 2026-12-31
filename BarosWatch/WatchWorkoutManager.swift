@@ -2,6 +2,7 @@ import BarosCore
 import Foundation
 import HealthKit
 import Observation
+import WatchKit
 
 /// The Watch writer (ADR 0005). It owns the primary workout session that the iPhone launches, mirrors
 /// it to the iPhone, and saves only on a `finish` that names the token from the iPhone's claim.
@@ -44,9 +45,11 @@ final class WatchWorkoutManager {
     @ObservationIgnored private let health = WatchHealthSession()
     @ObservationIgnored private let messaging = WatchMessaging()
     @ObservationIgnored private var timers: [WatchWorkoutTimer: Task<Void, Never>] = [:]
+    @ObservationIgnored private var restAlert: Task<Void, Never>?
     /// The start or recovery running now. Both wait on HealthKit, so they run one at a time: otherwise
     /// one could act on a phase the other changed while it waited, and lose a claimed workout.
     @ObservationIgnored private var lifecycle: Task<Void, Never>?
+    @ObservationIgnored private var saveCheck: Task<Void, Never>?
 
     private init() {
         let store = WatchWorkoutStore()
@@ -122,6 +125,8 @@ final class WatchWorkoutManager {
         guard state.phase.session == nil else { return }
         guard let recovered = await health.recover() else {
             dispatch(.nothingRecovered)
+            // A launch waits for the answer, so its claim can't replace the kept one first.
+            await saveCheck?.value
             return
         }
         let sessionID = UUID()
@@ -178,6 +183,10 @@ final class WatchWorkoutManager {
             }
         case .discardSession:
             health.discard()
+        case let .checkForSave(claim, failure):
+            saveCheck = Task {
+                dispatch(.saveChecked(claim, afterFailure: failure, isSaved: await health.isSaved(claim.workoutID)))
+            }
         case let .send(message):
             messaging.send(message, over: health.session)
         case let .sendNow(message):
@@ -200,6 +209,17 @@ final class WatchWorkoutManager {
             for timer in cancelled {
                 timers.removeValue(forKey: timer)?.cancel()
             }
+        case let .armRestAlert(end):
+            restAlert?.cancel()
+            restAlert = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+                guard !Task.isCancelled else { return }
+                self?.dispatch(.restAlertDue(at: max(.now, end)))
+            }
+        case .playRestAlert:
+            // Works with the wrist down because the workout session is running.
+            WKInterfaceDevice.current().play(.notification)
+            WatchDiagnostics.log("rest over: played alert")
         case let .log(line):
             WatchDiagnostics.log(line)
         }

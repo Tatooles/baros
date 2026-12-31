@@ -1,12 +1,23 @@
 import BarosCore
 import SwiftUI
 
+/// The workout a record jump just revealed. Only `ExerciseHistoryHighlightFill` reads it: if the screen
+/// or a row did, each change would update the lazy list, which then scrolls past its own end.
+@MainActor @Observable
+final class ExerciseHistoryHighlight {
+    var workoutID: UUID?
+    /// A jump's scroll is still running. A drag cancels it.
+    @ObservationIgnored var isJumping = false
+    /// Whether the highlighted row is clear of the navigation and tab bars.
+    @ObservationIgnored var isRowInView = false
+}
+
 struct ExerciseHistoryPerformanceRow: View {
     let group: ExerciseHistorySessionGroup
     let headingIdentity: ExerciseHistoryDisplayIdentity
     let weightUnit: MeasurementUnit
     let records: ExerciseHistoryRecords?
-    var isHighlighted = false
+    var highlight: ExerciseHistoryHighlight?
     var showsDivider = false
     var accessibilityFocus: AccessibilityFocusState<UUID?>.Binding
     let openWorkout: () -> Void
@@ -77,12 +88,7 @@ struct ExerciseHistoryPerformanceRow: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
-            // An explicit Rectangle: a bare style would fill the card's
-            // container shape and round every row's corners.
-            .background(
-                AppTheme.brandAccentMuted.opacity(isHighlighted ? 1 : 0),
-                in: Rectangle()
-            )
+            .background { ExerciseHistoryHighlightFill(workoutID: group.id, highlight: highlight) }
 
             if showsDivider {
                 Rectangle()
@@ -157,6 +163,27 @@ struct ExerciseHistoryPerformanceRow: View {
             return group.startedAt.formatted(.dateTime.year())
         }
         return nil
+    }
+}
+
+private struct ExerciseHistoryHighlightFill: View {
+    let workoutID: UUID
+    let highlight: ExerciseHistoryHighlight?
+
+    var body: some View {
+        let isHighlighted = highlight?.workoutID == workoutID
+        // An explicit Rectangle: a bare style would fill the card's
+        // container shape and round every row's corners.
+        Rectangle()
+            .fill(AppTheme.brandAccentMuted.opacity(isHighlighted ? 1 : 0))
+            .onGeometryChange(for: Bool.self) { proxy in
+                guard isHighlighted, let visible = proxy.bounds(of: .scrollView(axis: .vertical)) else { return false }
+                // A row taller than the screen counts once it fills it.
+                let shown = visible.intersection(CGRect(origin: .zero, size: proxy.size)).height
+                return shown >= min(visible.height, proxy.size.height) - 1
+            } action: { isInView in
+                if isHighlighted { highlight?.isRowInView = isInView }
+            }
     }
 }
 

@@ -4,13 +4,13 @@ import SwiftUI
 
 struct ExerciseHistoryDetailView: View {
     let summary: ExerciseHistorySummary
+    let performances: ExerciseHistoryPerformances
     @State private var workoutSelection: WorkoutHistorySelection?
-    @State private var highlightedWorkoutID: UUID?
+    @State private var highlight = ExerciseHistoryHighlight()
     @AccessibilityFocusState private var focusedWorkoutID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \UserSettings.createdAt) private var settingsRecords: [UserSettings]
 
     private var weightUnit: MeasurementUnit {
@@ -20,17 +20,9 @@ struct ExerciseHistoryDetailView: View {
         ).first?.weightUnit ?? .pounds
     }
 
-    private var sessionGroups: [ExerciseHistorySessionGroup] {
-        ExerciseHistorySessionGroup.makeGroups(
-            from: sessions,
-            matching: summary,
-            ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier
-        )
-    }
-
     var body: some View {
-        let groups = sessionGroups
-        let records = ExerciseHistoryRecords.make(from: groups, equipmentRaw: summary.equipmentRaw)
+        let groups = performances.groups
+        let records = performances.records
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
@@ -55,6 +47,7 @@ struct ExerciseHistoryDetailView: View {
                 .padding(AppTheme.shellPadding)
                 .readableContentWidth()
             }
+            .onScrollPhaseChange { _, phase in finishJump(phase, with: proxy) }
         }
         .background(AppTheme.canvasBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -82,7 +75,7 @@ struct ExerciseHistoryDetailView: View {
             .padding(.horizontal, 4)
 
             SurfaceCard(padding: 0) {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                         ExerciseHistoryPerformanceRow(
                             group: group,
@@ -92,14 +85,13 @@ struct ExerciseHistoryDetailView: View {
                             ),
                             weightUnit: weightUnit,
                             records: records,
-                            isHighlighted: highlightedWorkoutID == group.id,
+                            highlight: highlight,
                             showsDivider: index < groups.count - 1,
                             accessibilityFocus: $focusedWorkoutID,
                             openWorkout: {
                                 workoutSelection = WorkoutHistorySelection(id: group.session.id)
                             }
                         )
-                        .id(group.id)
                     }
                 }
             }
@@ -107,20 +99,42 @@ struct ExerciseHistoryDetailView: View {
     }
 
     private func reveal(_ workoutID: UUID, with proxy: ScrollViewProxy) {
+        if highlight.workoutID != workoutID { highlight.isRowInView = false }
+        highlight.isJumping = true
+        scroll(to: workoutID, with: proxy)
+        withAnimation(.easeOut(duration: 0.2)) {
+            highlight.workoutID = workoutID
+        }
+        focusedWorkoutID = workoutID
+        if reduceMotion {
+            // A scroll without animation reports no phases, so check once it has been laid out.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(100))
+                finishJump(.idle, with: proxy)
+            }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            guard highlight.workoutID == workoutID else { return }
+            withAnimation(.easeOut(duration: 0.6)) {
+                highlight.workoutID = nil
+            }
+        }
+    }
+
+    private func scroll(to workoutID: UUID, with proxy: ScrollViewProxy) {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
             proxy.scrollTo(workoutID, anchor: .center)
         }
-        withAnimation(.easeOut(duration: 0.2)) {
-            highlightedWorkoutID = workoutID
-        }
-        focusedWorkoutID = workoutID
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.6))
-            guard highlightedWorkoutID == workoutID else { return }
-            withAnimation(.easeOut(duration: 0.6)) {
-                highlightedWorkoutID = nil
-            }
-        }
+    }
+
+    /// The lazy list estimates the height of rows it hasn't laid out, so a long jump can stop short and leave
+    /// the workout behind the tab bar. Its row is laid out by then, so a second scroll reaches it.
+    private func finishJump(_ phase: ScrollPhase, with proxy: ScrollViewProxy) {
+        guard phase != .animating, highlight.isJumping else { return }
+        highlight.isJumping = false
+        guard phase == .idle, !highlight.isRowInView, let workoutID = highlight.workoutID else { return }
+        scroll(to: workoutID, with: proxy)
     }
 }
 

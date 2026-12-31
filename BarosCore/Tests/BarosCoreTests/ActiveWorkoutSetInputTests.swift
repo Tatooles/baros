@@ -22,7 +22,7 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             .init(weight: -1, reps: 0),
             .init(weight: .infinity, reps: nil),
             .init(weight: nil, reps: nil),
-        ]), [
+        ], previous: []), [
             .init(weight: nil, reps: nil),
             .init(weight: 0, reps: 12),
             .init(weight: 0, reps: 12),
@@ -45,7 +45,6 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
                 weightUnit: .pounds,
                 completesSet: true,
                 isCompleted: false,
-                previous: .init(weight: 185, reps: 5),
                 suggestions: .init(weight: 90, reps: 12)
             ), expected)
         }
@@ -59,7 +58,6 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
                 weightUnit: .pounds,
                 completesSet: completesSet,
                 isCompleted: isCompleted,
-                previous: .init(weight: 185, reps: 5),
                 suggestions: .init(weight: 90, reps: 12)
             ), .init(weight: 100, reps: nil))
         }
@@ -81,7 +79,6 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             weightUnit: .kilograms,
             completesSet: true,
             isCompleted: false,
-            previous: nil,
             suggestions: suggestions
         ), suggestions)
     }
@@ -111,7 +108,78 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
         ), "12")
     }
 
-    func testCompletionUsesTypedValuesThenSuggestionsThenHistoricalFallback() {
+    func testUntouchedSetsSuggestLastTimeAndExtraSetsRepeatTheLastOne() {
+        XCTAssertEqual(ActiveWorkoutSetSuggestions.resolve(
+            for: [.init(), .init(), .init()],
+            previous: [.init(weight: 135, reps: 10), .init(weight: 10_001, reps: 8)]
+        ), [
+            .init(weight: 135, reps: 10),
+            .init(weight: nil, reps: 8),
+            .init(weight: nil, reps: 8),
+        ])
+    }
+
+    func testChangingASetCarriesOnlyThroughTheSetsThatRepeatedItLastTime() {
+        func weights(_ entered: [Double?], lastTime: [Double?]) -> [Double?] {
+            ActiveWorkoutSetSuggestions.resolve(
+                for: entered.map { .init(weight: $0) },
+                previous: lastTime.map { .init(weight: $0, reps: 5) }
+            ).map(\.weight)
+        }
+        let straight: [Double?] = [265, 265, 265], ramp: [Double?] = [135, 185, 225]
+        XCTAssertEqual(weights([265, nil, nil, nil], lastTime: straight), [265, 265, 265, 265])
+        XCTAssertEqual(weights([275, nil, nil, nil], lastTime: straight), [265, 275, 275, 275])
+        XCTAssertEqual(weights([nil, 255, nil, nil], lastTime: straight), [265, 265, 255, 255])
+        XCTAssertEqual(weights([145, nil, nil, nil], lastTime: ramp), [135, 185, 225, 225])
+        XCTAssertEqual(weights([145, nil, 235, nil], lastTime: ramp), [135, 185, 225, 235])
+        XCTAssertEqual(weights([25, nil], lastTime: [nil, nil]), [nil, 25], "Added weight carries down")
+        XCTAssertEqual(weights([nil, nil], lastTime: [25, nil]), [25, nil], "An unweighted set stays unweighted")
+    }
+
+    func testASetWithNothingRecordedLastTimeCopiesTheSetAbove() {
+        XCTAssertEqual(ActiveWorkoutSetSuggestions.resolve(
+            for: [.init(weight: 145), .init(), .init()],
+            previous: [.init(weight: 135, reps: 5), .init(weight: nil, reps: nil), .init(weight: 135, reps: 3)]
+        ), [
+            .init(weight: 135, reps: 5),
+            .init(weight: 145, reps: 5),
+            .init(weight: 145, reps: 3),
+        ])
+    }
+
+    func testLastTimeShowsOnlyWhereTheFieldShowsAnotherNumber() {
+        let previous = PreviousSetPerformance(weight: 265, reps: 5)
+        let same = ActiveWorkoutSetInput.Values(weight: 265, reps: 5)
+        var input = ActiveWorkoutSetInput()
+        func lastTime(
+            _ field: ActiveWorkoutSetInput.Field, current: ActiveWorkoutSetInput.Values = .init(),
+            suggestions: ActiveWorkoutSetInput.Values, unit: MeasurementUnit = .pounds
+        ) -> String? {
+            input.lastTimeText(for: field, current: current, suggestions: suggestions,
+                               previous: previous, weightUnit: unit)
+        }
+        XCTAssertNil(lastTime(.weight, suggestions: same))
+        XCTAssertNil(lastTime(.weight, current: same, suggestions: .init()))
+        XCTAssertEqual(lastTime(.weight, suggestions: .init(weight: 275, reps: 5)), "265")
+        XCTAssertNil(lastTime(.reps, suggestions: .init(weight: 275, reps: 5)))
+        XCTAssertEqual(lastTime(.reps, current: .init(weight: 265, reps: 4), suggestions: .init()), "5")
+
+        input.update("275", for: .weight, isFocused: true)
+        XCTAssertEqual(lastTime(.weight, suggestions: same), "265", "Shows while typing")
+        input.update("120.2", for: .weight, isFocused: true)
+        XCTAssertNil(lastTime(.weight, suggestions: same, unit: .kilograms), "Compares the numbers shown")
+        input.update("", for: .weight, isFocused: true)
+        XCTAssertEqual(lastTime(.weight, suggestions: same), "265", "Stays readable after clearing the field")
+    }
+
+    func testNothingShowsForAValueLastTimeDidNotHave() {
+        XCTAssertNil(ActiveWorkoutSetInput().lastTimeText(
+            for: .weight, current: .init(weight: 25, reps: 8), suggestions: .init(),
+            previous: .init(weight: nil, reps: 8), weightUnit: .pounds
+        ))
+    }
+
+    func testCompletionKeepsTypedValuesOverSuggestions() {
         var input = ActiveWorkoutSetInput()
         input.update("100", for: .weight, isFocused: true)
         XCTAssertEqual(input.preparedValuesForSetAction(
@@ -119,19 +187,8 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             weightUnit: .pounds,
             completesSet: true,
             isCompleted: false,
-            previous: .init(weight: 185, reps: 5),
             suggestions: .init(weight: 90, reps: 12)
         ), .init(weight: 100, reps: 12))
-
-        var partialInput = ActiveWorkoutSetInput()
-        XCTAssertEqual(partialInput.preparedValuesForSetAction(
-            current: .init(weight: nil, reps: nil),
-            weightUnit: .pounds,
-            completesSet: true,
-            isCompleted: false,
-            previous: .init(weight: 185, reps: 5),
-            suggestions: .init(weight: 90, reps: nil)
-        ), .init(weight: 90, reps: 5))
     }
 
     func testSuggestionsUseNearestEarlierActualValueIndependentlyForEachField() {
@@ -141,7 +198,7 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             .init(weight: nil, reps: 10),
             .init(weight: 100, reps: nil),
             .init(weight: nil, reps: nil),
-        ])
+        ], previous: [])
 
         XCTAssertEqual(suggestions, [
             .init(weight: nil, reps: nil),
@@ -154,23 +211,23 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
 
     func testReturnsOnlyMissingPreviousValueBeforeCompletion() {
         let input = ActiveWorkoutSetInput()
-        let previous = PreviousSetPerformance(weight: 185, reps: 5)
+        let suggestions = ActiveWorkoutSetInput.Values(weight: 185, reps: 5)
 
         XCTAssertEqual(
-            input.previousFillBeforeCompletion(
+            input.suggestionFillBeforeCompletion(
                 isCompleted: false,
                 values: .init(weight: 200, reps: nil),
-                previous: previous
+                suggestions: suggestions
             ),
-            PreviousSetPerformance(weight: nil, reps: 5)
+            .init(weight: nil, reps: 5)
         )
         XCTAssertEqual(
-            input.previousFillBeforeCompletion(
+            input.suggestionFillBeforeCompletion(
                 isCompleted: false,
                 values: .init(weight: nil, reps: 8),
-                previous: previous
+                suggestions: suggestions
             ),
-            PreviousSetPerformance(weight: 185, reps: nil)
+            .init(weight: 185, reps: nil)
         )
     }
 
@@ -183,7 +240,7 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             weightUnit: .pounds,
             completesSet: true,
             isCompleted: false,
-            previous: PreviousSetPerformance(weight: 175, reps: 5)
+            suggestions: .init(weight: 175, reps: 5)
         )
 
         XCTAssertEqual(values, .init(weight: 200, reps: 5))
@@ -206,7 +263,7 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
                 weightUnit: .pounds,
                 completesSet: true,
                 isCompleted: false,
-                previous: .init(weight: 175, reps: 5)
+                suggestions: .init(weight: 175, reps: 5)
             )
 
             XCTAssertEqual(values, expected, "Inputs: \(weightText), \(repsText)")
@@ -224,7 +281,7 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             weightUnit: .pounds,
             completesSet: false,
             isCompleted: true,
-            previous: .init(weight: 175, reps: 6)
+            suggestions: .init(weight: 175, reps: 6)
         )
 
         XCTAssertEqual(values, .init(weight: nil, reps: 8))
@@ -240,7 +297,7 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             weightUnit: .pounds,
             completesSet: true,
             isCompleted: true,
-            previous: .init(weight: 175, reps: 6)
+            suggestions: .init(weight: 175, reps: 6)
         )
 
         XCTAssertEqual(values, .init(weight: 200, reps: nil))
@@ -254,7 +311,7 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             weightUnit: .kilograms,
             completesSet: true,
             isCompleted: false,
-            previous: .init(weight: 185, reps: 5)
+            suggestions: .init(weight: 185, reps: 5)
         )
         XCTAssertEqual(try XCTUnwrap(typedValues.weight), 220.462262185, accuracy: 0.000001)
         XCTAssertEqual(typedValues.reps, 5)
@@ -266,7 +323,7 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
             weightUnit: .kilograms,
             completesSet: true,
             isCompleted: false,
-            previous: .init(weight: 185, reps: 5)
+            suggestions: .init(weight: 185, reps: 5)
         )
         XCTAssertEqual(previousValues, .init(weight: 185, reps: 5))
     }
@@ -274,15 +331,15 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
     func testDoesNotReturnPreviousFillWithoutPreviousOrAfterCompletion() {
         let input = ActiveWorkoutSetInput()
 
-        XCTAssertNil(input.previousFillBeforeCompletion(
+        XCTAssertNil(input.suggestionFillBeforeCompletion(
             isCompleted: false,
             values: .init(weight: nil, reps: nil),
-            previous: nil
+            suggestions: .init()
         ))
-        XCTAssertNil(input.previousFillBeforeCompletion(
+        XCTAssertNil(input.suggestionFillBeforeCompletion(
             isCompleted: true,
             values: .init(weight: nil, reps: nil),
-            previous: PreviousSetPerformance(weight: 185, reps: 5)
+            suggestions: .init(weight: 185, reps: 5)
         ))
     }
 
@@ -297,10 +354,10 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
 
         XCTAssertEqual(commit.values, .init(weight: nil, reps: 5))
         XCTAssertFalse(commit.shouldPersist)
-        XCTAssertNil(input.previousFillBeforeCompletion(
+        XCTAssertNil(input.suggestionFillBeforeCompletion(
             isCompleted: false,
             values: commit.values,
-            previous: PreviousSetPerformance(weight: 185, reps: 5)
+            suggestions: .init(weight: 185, reps: 5)
         ))
     }
 
@@ -314,12 +371,12 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            input.previousFillBeforeCompletion(
+            input.suggestionFillBeforeCompletion(
                 isCompleted: false,
                 values: commit.values,
-                previous: PreviousSetPerformance(weight: 185, reps: 5)
+                suggestions: .init(weight: 185, reps: 5)
             ),
-            PreviousSetPerformance(weight: nil, reps: 5)
+            .init(weight: nil, reps: 5)
         )
     }
 
@@ -334,10 +391,10 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
 
         XCTAssertEqual(commit.values, .init(weight: 185, reps: nil))
         XCTAssertFalse(commit.shouldPersist)
-        XCTAssertNil(input.previousFillBeforeCompletion(
+        XCTAssertNil(input.suggestionFillBeforeCompletion(
             isCompleted: false,
             values: commit.values,
-            previous: PreviousSetPerformance(weight: 185, reps: 5)
+            suggestions: .init(weight: 185, reps: 5)
         ))
     }
 
@@ -351,12 +408,12 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            input.previousFillBeforeCompletion(
+            input.suggestionFillBeforeCompletion(
                 isCompleted: false,
                 values: commit.values,
-                previous: PreviousSetPerformance(weight: 185, reps: 5)
+                suggestions: .init(weight: 185, reps: 5)
             ),
-            PreviousSetPerformance(weight: 185, reps: nil)
+            .init(weight: 185, reps: nil)
         )
     }
 
@@ -369,12 +426,12 @@ final class ActiveWorkoutSetInputTests: XCTestCase {
         )
 
         let invalidFill = ActiveWorkoutSetInput.Values(weight: 10_001, reps: 5)
-        input.clearRejectionsSatisfiedByPreviousFill(invalidFill)
+        input.clearRejectionsSatisfiedByFill(invalidFill)
 
-        XCTAssertNil(input.previousFillBeforeCompletion(
+        XCTAssertNil(input.suggestionFillBeforeCompletion(
             isCompleted: false,
             values: .init(weight: nil, reps: 5),
-            previous: PreviousSetPerformance(weight: 185, reps: 5)
+            suggestions: .init(weight: 185, reps: 5)
         ))
     }
 

@@ -170,21 +170,23 @@ struct WorkoutSessionView: View {
                     rpeEditingSetID = nil
                 }
             }
-            .revealsSetTimeCell(editing: timeEntry?.setID)
+            .revealsEditedSetCell(editing: accessorySetID, systemReveals: timeEntry == nil)
             .onChange(of: timeEntry?.setID) { _, setID in
                 if setID != nil { engine.restTimer.collapseControls() }
             }
-            .safeAreaBar(edge: .bottom, spacing: 0) {
+            // Not a `safeAreaBar`: the bar returns while the keyboard is still leaving, and the
+            // system would draw its backdrop as tall as the keyboard, then drop it.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showsBottomActionBar {
                     workoutActions
                         .padding(.horizontal, AppTheme.shellPadding)
                         .padding(.top, 12)
                         .padding(.bottom, workoutActionsBottomPadding)
+                        .background { workoutActionsBackdrop }
                 }
             }
-            // Replaces a `.keyboard` toolbar, whose full-width strip swallows taps
-            // between its buttons. As a safe-area inset, the system's keyboard
-            // reveal clears the bar, and only the buttons themselves take touches.
+            // Replaces a `.keyboard` toolbar, which can cover the set being edited.
+            // The system's keyboard reveal clears a safe-area inset.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isChildPresentationActive {
                     EmptyView()
@@ -227,6 +229,14 @@ struct WorkoutSessionView: View {
             onMinimizePreparationChanged {
                 resignFocus()
             }
+        }
+        .onChange(of: session.id, initial: true) { _, sessionID in
+            // Minimizing destroys this view, so its collapsed exercises come back from the store.
+            exerciseCollapseState = engine.exerciseCollapseStore.state(for: sessionID)
+            reconcileExerciseCollapseState()
+        }
+        .onChange(of: exerciseCollapseState) { _, state in
+            engine.exerciseCollapseStore.save(state, for: session.id)
         }
         .onChange(of: loggedExerciseStructureKey, initial: true) { _, _ in
             cachedSortedLoggedExercises = session.sortedLoggedExercises
@@ -314,6 +324,21 @@ struct WorkoutSessionView: View {
         }
     }
 
+    private var workoutActionsBackdrop: some View {
+        VStack(spacing: 0) {
+            LinearGradient(
+                colors: [AppTheme.canvasBackground.opacity(0), AppTheme.canvasBackground],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 12)
+            AppTheme.canvasBackground
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .accessibilityHidden(true)
+    }
+
     @ScaledMetric(relativeTo: .headline) private var scaledActionHeight: CGFloat = 50
 
     private var actionMinHeight: CGFloat { max(50, scaledActionHeight) }
@@ -346,43 +371,24 @@ struct WorkoutSessionView: View {
     }
 
     private var keyboardAccessory: some View {
-        HStack(spacing: 8) {
+        KeyboardBar(isSolid: rpeEditingSetID != nil) {
             if rpeEditingSetID != nil {
                 RPEChipRow(selected: editingSet?.rpe, onSelect: selectRPE)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 3)
                     .clipShape(Capsule())
                     .glassEffect(.regular, in: Capsule())
             } else {
                 if let accessorySetID, showsRPEButton {
-                    Button("RPE") {
+                    RPEToolbarButton {
                         rpeEditingSetID = accessorySetID
                     }
-                    .accessibilityIdentifier("RPEToolbarButton")
                 }
 
-                Spacer()
-
-                Button("Done") {
+                CloseKeyboardButton(accessibilityIdentifier: "DismissKeyboardButton") {
                     resignFocus()
                 }
-                .accessibilityIdentifier("DismissKeyboardButton")
             }
         }
-        .font(.system(size: 16, weight: .semibold))
-        .buttonStyle(.glass)
-        .padding(4)
-        .background {
-            Capsule()
-                .fill(AppTheme.keyboardBandFill)
-                .shadow(color: AppTheme.keyboardBandShadow, radius: 10, y: -2)
-                .opacity(rpeEditingSetID == nil && showsRPEButton ? 1 : 0)
-                .allowsHitTesting(false)
-        }
-        .padding(.horizontal, AppTheme.shellPadding - 4)
-        // The keyboard reveal clears the text field, not its taller rounded
-        // container. Transparent top room keeps the whole field off the buttons.
-        .padding(.top, 20)
-        .padding(.bottom, 8)
     }
 
     private func selectRPE(_ value: Double?) {
@@ -765,7 +771,7 @@ private struct LoggedExerciseStructureValue: Hashable {
     }
 }
 
-/// Fetches completed history only when one of its inputs changes. A query-backed
+/// Looks up previous sets only when one of their inputs changes. A query-backed
 /// child still refreshes its fetch during focus-only SwiftUI updates, so this
 /// loader listens to model saves and ignores value edits confined to the active
 /// workout graph.
@@ -791,7 +797,6 @@ private struct PreviousSetsCacheLoader: View {
                     session: session,
                     context: modelContext,
                     ownerTokenIdentifier: trigger.ownerTokenIdentifier,
-                    lastSyncedAt: trigger.lastSyncedAt,
                     onUpdate: onUpdate
                 )
             }
@@ -801,180 +806,9 @@ private struct PreviousSetsCacheLoader: View {
                     session: session,
                     context: modelContext,
                     ownerTokenIdentifier: currentOwnerCoordinator.localDataOwnerTokenIdentifier,
-                    lastSyncedAt: syncScheduler.lastSyncedAt,
                     onUpdate: onUpdate
                 )
             }
-    }
-}
-
-struct PreviousSetsCacheSaveChanges {
-    let insertedIDs: Set<PersistentIdentifier>
-    let updatedIDs: Set<PersistentIdentifier>
-    let deletedIDs: Set<PersistentIdentifier>
-    let invalidatedAllIdentifiers: Bool
-
-    var containsOnlySyncBookkeeping: Bool {
-        guard !invalidatedAllIdentifiers else { return false }
-        let identifiers = insertedIDs.union(updatedIDs).union(deletedIDs)
-        guard !identifiers.isEmpty else { return false }
-        return identifiers.allSatisfy {
-            $0.entityName == String(describing: SyncOutboxEntry.self)
-                || $0.entityName == String(describing: SyncCursorState.self)
-        }
-    }
-
-    init(notification: Notification) {
-        insertedIDs = Self.identifiers(for: .insertedIdentifiers, in: notification)
-        updatedIDs = Self.identifiers(for: .updatedIdentifiers, in: notification)
-        deletedIDs = Self.identifiers(for: .deletedIdentifiers, in: notification)
-        invalidatedAllIdentifiers = notification.userInfo?[
-            ModelContext.NotificationKey.invalidatedAllIdentifiers.rawValue
-        ] as? Bool ?? false
-    }
-
-    private static func identifiers(
-        for key: ModelContext.NotificationKey,
-        in notification: Notification
-    ) -> Set<PersistentIdentifier> {
-        let value = notification.userInfo?[key.rawValue]
-        if let identifiers = value as? Set<PersistentIdentifier> {
-            return identifiers
-        }
-        if let identifiers = value as? [PersistentIdentifier] {
-            return Set(identifiers)
-        }
-        return []
-    }
-}
-
-@MainActor
-final class PreviousSetsCacheLoaderCache {
-    private struct ActiveStructureKey: Equatable {
-        private struct ExerciseEntry: Equatable {
-            let id: UUID
-            let routeID: String
-            let sourceLoggedExerciseID: UUID?
-            let setIDs: [UUID]
-        }
-
-        let sessionID: UUID
-        let sourceSessionID: UUID?
-        private let exerciseEntries: [ExerciseEntry]
-
-        init(session: WorkoutSession) {
-            sessionID = session.id
-            sourceSessionID = session.source == .pastWorkout ? session.sourceSessionID : nil
-            exerciseEntries = session.sortedLoggedExercises.map { loggedExercise in
-                ExerciseEntry(
-                    id: loggedExercise.id,
-                    routeID: ExerciseHistoryRoute(loggedExercise: loggedExercise).id,
-                    sourceLoggedExerciseID: loggedExercise.sourceLoggedExerciseID,
-                    setIDs: loggedExercise.sortedSets.map(\.id)
-                )
-            }
-        }
-    }
-
-    private var activeStructureKey: ActiveStructureKey?
-    private var cacheKey: PreviousSetPerformance.CacheKey?
-    private let fetchSessions: @MainActor (ModelContext, String?) throws -> [WorkoutSession]
-
-    init(
-        fetchSessions: (@MainActor (ModelContext, String?) throws -> [WorkoutSession])? = nil
-    ) {
-        self.fetchSessions = fetchSessions ?? Self.fetchCompletedHistory
-    }
-
-    func reloadIfNeeded(
-        after notification: Notification,
-        session: WorkoutSession,
-        context: ModelContext,
-        ownerTokenIdentifier: String?,
-        lastSyncedAt: Date?,
-        onUpdate: ([UUID: [PreviousSetPerformance]]) -> Void
-    ) {
-        if let savedContext = notification.object as? ModelContext,
-           savedContext.container !== context.container {
-            return
-        }
-        let changes = PreviousSetsCacheSaveChanges(notification: notification)
-        guard !changes.containsOnlySyncBookkeeping else { return }
-        guard PreviousSetsCacheReloadPolicy.shouldReload(
-            insertedIDs: changes.insertedIDs,
-            updatedIDs: changes.updatedIDs,
-            deletedIDs: changes.deletedIDs,
-            activeGraphIDs: activeGraphIDs(for: session),
-            activeStructureChanged: activeStructureChanged(for: session),
-            invalidatedAllIdentifiers: changes.invalidatedAllIdentifiers
-        ) else { return }
-
-        reload(
-            session: session,
-            context: context,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            lastSyncedAt: lastSyncedAt,
-            onUpdate: onUpdate
-        )
-    }
-
-    static func fetchCompletedHistory(
-        context: ModelContext,
-        ownerTokenIdentifier: String?
-    ) throws -> [WorkoutSession] {
-        let completedStatus = WorkoutSessionStatus.completed.rawValue
-        return try context.fetch(FetchDescriptor<WorkoutSession>(
-            predicate: #Predicate { session in
-                session.statusRaw == completedStatus
-                    && session.deletedAt == nil
-                    && (session.syncOwnerTokenIdentifier == ownerTokenIdentifier
-                        || session.syncOwnerTokenIdentifier == nil)
-            },
-            sortBy: [SortDescriptor(\.startedAt, order: .reverse)]
-        ))
-    }
-
-    func activeGraphIDs(for session: WorkoutSession) -> Set<PersistentIdentifier> {
-        var identifiers: Set<PersistentIdentifier> = [session.persistentModelID]
-        for loggedExercise in session.loggedExercises {
-            identifiers.insert(loggedExercise.persistentModelID)
-            identifiers.formUnion(loggedExercise.sets.map(\.persistentModelID))
-        }
-        return identifiers
-    }
-
-    func activeStructureChanged(for session: WorkoutSession) -> Bool {
-        ActiveStructureKey(session: session) != activeStructureKey
-    }
-
-    func reload(
-        session: WorkoutSession,
-        context: ModelContext,
-        ownerTokenIdentifier: String?,
-        lastSyncedAt: Date?,
-        onUpdate: ([UUID: [PreviousSetPerformance]]) -> Void
-    ) {
-        guard let sessions = try? fetchSessions(context, ownerTokenIdentifier) else { return }
-
-        let nextActiveStructureKey = ActiveStructureKey(session: session)
-        let nextCacheKey = PreviousSetPerformance.CacheKey(
-            session: session,
-            sessions: sessions,
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            lastSyncedAt: lastSyncedAt
-        )
-        activeStructureKey = nextActiveStructureKey
-        guard nextCacheKey != cacheKey else { return }
-
-        cacheKey = nextCacheKey
-        onUpdate(
-            PreviousSetPerformance.lastCompletedSetsByExerciseID(
-                for: session.sortedLoggedExercises,
-                in: sessions,
-                ownerTokenIdentifier: ownerTokenIdentifier,
-                sourceSessionID: session.source == .pastWorkout ? session.sourceSessionID : nil
-            )
-        )
     }
 }
 

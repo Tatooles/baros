@@ -256,8 +256,21 @@ final class WatchWorkoutStateTests: XCTestCase {
                 remembering((claim, .savedWhileLocked)), sessionCleared + acknowledged(.savedWhileLocked, claim)
             ),
             row(
+                "saving failed: Health is checked first, since a recovered session may already be saved",
+                ending, .sessionFinished(claim, .failure(.endCollection)), ending, [.checkForSave(claim, afterFailure: .endCollection)]
+            ),
+            row(
+                "saving failed but Health has the workout: it's reported saved",
+                ending, .saveChecked(claim, afterFailure: .endCollection, isSaved: true),
+                remembering((claim, .saved)), sessionCleared + acknowledged(.saved, claim)
+            ),
+            row(
+                "saving failed and Health can't be read: nothing is answered, and the claim is kept for the next finish",
+                ending, .saveChecked(claim, afterFailure: .endCollection, isSaved: nil), kept, [.cancelTimers(State.sessionTimers)]
+            ),
+            row(
                 "the reason survives clearing the session even if saving never started",
-                ending, .sessionFinished(claim, .failure(.stopTimedOut)),
+                ending, .saveChecked(claim, afterFailure: .stopTimedOut, isSaved: false),
                 remembering((claim, .failed), failure: .stopTimedOut),
                 sessionCleared + acknowledged(.failed, claim, failure: .stopTimedOut)
             ),
@@ -332,6 +345,9 @@ final class WatchWorkoutStateTests: XCTestCase {
         var waitArmed = kept
         waitArmed.recovery = .pending(isWaitArmed: true)
         let settledAfterRecovery = State(phase: .recording(recovered, claim), storedClaim: claim)
+        let otherClaim = WatchClaim(workoutID: otherWorkoutID, token: otherToken)
+        var waitingWithKeptClaim = kept
+        waitingWithKeptClaim.phase = .waitingForClaim(launched)
 
         XCTAssertTrue(kept.isAwaitingRecovery, "a kept claim waits for recovery, and a launch asks first")
         XCTAssertFalse(State(storedClaim: nil, outcomes: WatchOutcomeMemory()).isAwaitingRecovery)
@@ -390,15 +406,53 @@ final class WatchWorkoutStateTests: XCTestCase {
             ),
             row("a recovered session that was never claimed discards", idle, .sessionRecovered(sessionID: sessionID, startedAt: nil, at: now), idle, discarded),
             row(
-                "no session came back: held commands are answered",
+                "no session came back: Health is checked before anything is answered",
                 heldCommands([finish], in: waitArmed), .nothingRecovered,
+                heldCommands([finish], in: waitArmed), [.checkForSave(claim, afterFailure: nil)]
+            ),
+            row(
+                "the recovery wait passes with no session: the same",
+                heldCommands([finish], in: waitArmed), .timerFired(.recoveryWait),
+                heldCommands([finish], in: waitArmed), [.checkForSave(claim, afterFailure: nil)]
+            ),
+            row(
+                "Health has the workout: it's reported saved, and a repeated finish gets the same answer",
+                heldCommands([finish], in: waitArmed), .saveChecked(claim, afterFailure: nil, isSaved: true),
+                remembering((claim, .saved)), [.clearStoredClaim] + acknowledged(.saved, claim) + [.cancelTimers([.recoveryWait])]
+            ),
+            row(
+                "Health doesn't have it: held commands are answered",
+                heldCommands([finish], in: waitArmed), .saveChecked(claim, afterFailure: nil, isSaved: false),
                 remembering((claim, .failed), failure: .missingSession),
                 [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.failed, claim, failure: .missingSession)
             ),
             row(
-                "the recovery wait passes with no session: held commands are answered",
-                heldCommands([discard], in: waitArmed), .timerFired(.recoveryWait),
+                "a held discard with nothing saved is answered",
+                heldCommands([discard], in: waitArmed), .saveChecked(claim, afterFailure: nil, isSaved: false),
                 remembering((claim, .discarded)), [.clearStoredClaim, .cancelTimers([.recoveryWait])] + acknowledged(.discarded, claim)
+            ),
+            row(
+                "Health can't be read: nothing is answered, and the claim is kept for the next command",
+                heldCommands([finish], in: waitArmed), .saveChecked(claim, afterFailure: nil, isSaved: nil), kept, [.cancelTimers([.recoveryWait])]
+            ),
+            row(
+                "an answer that comes after the session was recovered changes nothing",
+                settledAfterRecovery, .saveChecked(claim, afterFailure: nil, isSaved: false), settledAfterRecovery, []
+            ),
+            row(
+                "nor does one that comes while the recovered session saves",
+                ending, .saveChecked(claim, afterFailure: nil, isSaved: false), ending, []
+            ),
+            row(
+                "a new claim replaces a kept one that couldn't be checked",
+                waitingWithKeptClaim, .received(.claim(
+                    workoutID: otherWorkoutID, startedAt: workoutStart, token: otherToken, syncVersion: 1, sessionID: sessionID
+                )),
+                State(phase: .settingUp(claimed, otherClaim), storedClaim: otherClaim),
+                [
+                    .cancelTimers([.recoveryWait]), .cancelTimers([.claimDeadline, .readiness]), .storeClaim(otherClaim),
+                    .setUp(sessionID: sessionID, startedAt: workoutStart, workoutID: otherWorkoutID, syncVersion: 1),
+                ]
             ),
         ])
     }
@@ -440,7 +494,7 @@ final class WatchWorkoutStateTests: XCTestCase {
         let data = try XCTUnwrap(WatchWorkoutMessage.rest(rest, updatedAt: now).encoded())
         let message = try WatchWorkoutMessage(data: data)
         XCTAssertFalse(message.isDurable)
-        XCTAssertTrue(state.handle(.received(message)).isEmpty)
+        XCTAssertEqual(state.handle(.received(message)), [.armRestAlert(at: now.addingTimeInterval(90))])
         XCTAssertNil(state.rest)
         _ = state.handle(.received(.claim(
             workoutID: claim.workoutID, startedAt: workoutStart, token: claim.token, syncVersion: 1, sessionID: sessionID
@@ -458,7 +512,7 @@ final class WatchWorkoutStateTests: XCTestCase {
         func receive(_ start: Date?, revision: TimeInterval, workoutID: UUID? = nil) {
             let snapshot = WatchRestSnapshot(workoutID: workoutID ?? claim.workoutID,
                                              interval: start.map { DateInterval(start: $0, duration: 90) })
-            XCTAssertTrue(state.handle(.received(.rest(snapshot, updatedAt: now.addingTimeInterval(revision)))).isEmpty)
+            _ = state.handle(.received(.rest(snapshot, updatedAt: now.addingTimeInterval(revision))))
         }
         receive(now, revision: 0)
         receive(now.addingTimeInterval(10), revision: 10)
@@ -474,6 +528,52 @@ final class WatchWorkoutStateTests: XCTestCase {
         XCTAssertNil(state.rest)
         receive(now, revision: 13)
         XCTAssertNil(state.rest)
+    }
+
+    // MARK: Rest alert
+
+    /// Seconds after `now`: a rest message sent at `sentAt`, for a rest that ends at `end` or is cleared.
+    private func rest(until end: TimeInterval?, sentAt: TimeInterval, workoutID: UUID? = nil) -> WatchWorkoutEvent {
+        let interval = end.map { DateInterval(start: now, end: now.addingTimeInterval($0)) }
+        let snapshot = WatchRestSnapshot(workoutID: workoutID ?? claim.workoutID, interval: interval)
+        return .received(.rest(snapshot, updatedAt: now.addingTimeInterval(sentAt)))
+    }
+
+    private func due(_ seconds: TimeInterval) -> WatchWorkoutEvent { .restAlertDue(at: now.addingTimeInterval(seconds)) }
+
+    /// How many times the wrist buzzes.
+    private func alerts(_ events: [WatchWorkoutEvent], from start: State? = nil) -> Int {
+        var state = start ?? recording
+        return events.flatMap { state.handle($0) }.count { $0 == .playRestAlert }
+    }
+
+    func testRestAlertPlaysOnceWhenRestEnds() {
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(90)]), 1)
+        // The iPhone clears a rest as it ends; its message can land on either side of the Watch's own alert.
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(90), rest(until: nil, sentAt: 90.1)]), 1)
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), rest(until: nil, sentAt: 90.1), due(90)]), 1)
+    }
+
+    func testRestAlertFollowsChangesToTheRest() {
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), rest(until: nil, sentAt: 40), due(90)]), 0, "skipped")
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), rest(until: 105, sentAt: 40), due(90)]), 0, "extended")
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), rest(until: 105, sentAt: 40), due(105)]), 1, "extended")
+        XCTAssertEqual(
+            alerts([rest(until: 90, sentAt: 0), rest(until: nil, sentAt: 40), rest(until: 90, sentAt: 42), due(90)]), 1,
+            "skip undone"
+        )
+    }
+
+    func testRestAlertStaysSilentWhenItDoesNotApply() {
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(300)]), 0, "the Watch app was held up")
+        XCTAssertEqual(
+            alerts([rest(until: 90, sentAt: 0), rest(until: nil, sentAt: 90.1), due(300)]), 0, "held up, iPhone's clear first"
+        )
+        XCTAssertEqual(
+            alerts([rest(until: 90, sentAt: 0), .received(.command(finish)), due(90)]), 0, "workout already finished"
+        )
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0, workoutID: otherWorkoutID), due(90)]), 0, "another workout")
+        XCTAssertEqual(alerts([rest(until: 90, sentAt: 0), due(90)], from: waiting), 0, "not recording yet")
     }
 
     func testHeartRate() {

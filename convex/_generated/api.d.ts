@@ -16,6 +16,8 @@ import type * as mcp_account from "../mcp/account.js";
 import type * as mcp_auth from "../mcp/auth.js";
 import type * as mcp_config from "../mcp/config.js";
 import type * as mcp_server from "../mcp/server.js";
+import type * as mcp_templates from "../mcp/templates.js";
+import type * as mcp_training from "../mcp/training.js";
 import type * as sync from "../sync.js";
 import type * as sync_errors from "../sync/errors.js";
 import type * as sync_merge from "../sync/merge.js";
@@ -37,6 +39,8 @@ declare const fullApi: ApiFromModules<{
   "mcp/auth": typeof mcp_auth;
   "mcp/config": typeof mcp_config;
   "mcp/server": typeof mcp_server;
+  "mcp/templates": typeof mcp_templates;
+  "mcp/training": typeof mcp_training;
   sync: typeof sync;
   "sync/errors": typeof sync_errors;
   "sync/merge": typeof sync_merge;

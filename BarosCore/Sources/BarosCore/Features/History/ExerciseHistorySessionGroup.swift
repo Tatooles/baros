@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 public struct ExerciseHistorySetEntry: Identifiable {
     let loggedExercise: LoggedExercise
@@ -70,9 +71,49 @@ public struct ExerciseHistorySessionGroup: Identifiable {
         matching summary: ExerciseHistorySummary,
         ownerTokenIdentifier: String? = nil
     ) -> [ExerciseHistorySessionGroup] {
-        WorkoutSession.visibleCompletedSessions(from: sessions, ownerTokenIdentifier: ownerTokenIdentifier)
-            .compactMap { session in
-                let entries = session.sortedLoggedExercises.flatMap { loggedExercise in
+        makeGroups(
+            from: WorkoutSession.visibleCompletedSessions(
+                from: sessions,
+                ownerTokenIdentifier: ownerTokenIdentifier
+            ).map { ($0, $0.sortedLoggedExercises) },
+            matching: summary
+        )
+    }
+
+    /// `loggedExercises` must include every row that matches `summary`, in any order.
+    static func makeGroups(
+        from loggedExercises: [LoggedExercise],
+        matching summary: ExerciseHistorySummary,
+        ownerTokenIdentifier: String?
+    ) -> [ExerciseHistorySessionGroup] {
+        var sessions: [WorkoutSession] = []
+        var loggedExercisesBySessionID: [PersistentIdentifier: [LoggedExercise]] = [:]
+        for loggedExercise in loggedExercises where !loggedExercise.isDeleted && summary.matches(loggedExercise) {
+            guard let session = loggedExercise.session else { continue }
+            if loggedExercisesBySessionID[session.persistentModelID] == nil {
+                sessions.append(session)
+            }
+            loggedExercisesBySessionID[session.persistentModelID, default: []].append(loggedExercise)
+        }
+        return makeGroups(
+            from: WorkoutSession.visibleCompletedSessions(
+                from: sessions,
+                ownerTokenIdentifier: ownerTokenIdentifier
+            ).map { session in
+                let rows = loggedExercisesBySessionID[session.persistentModelID] ?? []
+                return (session, rows.sorted { $0.orderIndex < $1.orderIndex })
+            },
+            matching: summary
+        )
+    }
+
+    private static func makeGroups(
+        from workouts: [(session: WorkoutSession, loggedExercises: [LoggedExercise])],
+        matching summary: ExerciseHistorySummary
+    ) -> [ExerciseHistorySessionGroup] {
+        workouts
+            .compactMap { session, loggedExercises in
+                let entries = loggedExercises.flatMap { loggedExercise in
                     guard summary.matches(loggedExercise) else { return [ExerciseHistorySetEntry]() }
 
                     return loggedExercise.sortedSets
