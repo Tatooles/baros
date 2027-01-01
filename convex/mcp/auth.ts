@@ -13,6 +13,14 @@ import type { McpConfig } from "./config";
 const opaqueTokenPrefix = "oat_";
 
 /**
+ * What a connection may do, as its approval screen puts it. Clerk holds the wording
+ * (OAuth applications > Scopes) and refuses to sign anyone in for a scope it doesn't
+ * have, so create one there before adding it here. Everyone already connected has to
+ * approve again to get it.
+ */
+export const connectionScopes = ["training:read", "templates:create"];
+
+/**
  * Asks Clerk about the token on every request, so a disconnected assistant is
  * refused on its next call. An outage or a bad secret key throws a plain error,
  * which answers 500: a 401 would tell the assistant to discard a good connection.

@@ -6,7 +6,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
-import { clerkTokenVerifier, ownerFromAuthInfo } from "./mcp/auth";
+import { clerkTokenVerifier, connectionScopes, ownerFromAuthInfo } from "./mcp/auth";
 import { mcpConfig } from "./mcp/config";
 import { barosServer } from "./mcp/server";
 
@@ -28,6 +28,7 @@ const mcp = httpAction(async (ctx, request) => {
 
   const authenticate = requireBearerAuth({
     verifier: clerkTokenVerifier(config),
+    requiredScopes: connectionScopes,
     resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(config.resourceUrl),
   });
   const authInfo = await authenticate(request);
@@ -49,8 +50,8 @@ for (const method of ["POST", "GET", "DELETE"] as const) {
   http.route({ path: "/mcp", method, handler: mcp });
 }
 
-// Tells an assistant where to sign in (RFC 9728). Asking only for `openid`
-// matters: with no scopes listed, a client may request everything Clerk offers.
+// Tells an assistant where to sign in (RFC 9728) and what to ask for. With no scopes
+// listed, a client may request everything Clerk offers, such as the email address.
 const protectedResourceMetadata = httpAction(async () => {
   const config = mcpConfig();
   if (config === null) {
@@ -60,7 +61,7 @@ const protectedResourceMetadata = httpAction(async () => {
     {
       resource: config.resourceUrl.href,
       authorization_servers: [config.issuer],
-      scopes_supported: ["openid"],
+      scopes_supported: ["openid", ...connectionScopes],
       bearer_methods_supported: ["header"],
       resource_name: "Baros",
     },
