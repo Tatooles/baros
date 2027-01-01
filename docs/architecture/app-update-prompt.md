@@ -11,8 +11,8 @@ A successful response is cached for the remainder of that interval, so deferred
 offers survive restart. Foreground revalidates cached results against the current
 storefront, installed version, iOS version and dismissed versions. A changed or
 unknown storefront suppresses the offer until the next eligible lookup. Clock
-rollback conservatively extends the throttle. Later persists that numeric version;
-a subsequent release can prompt again. Update opens the regional HTTPS App Store
+rollback conservatively extends the throttle. Dismissing the bar persists that numeric
+version; a subsequent release shows it again. Update opens the regional HTTPS App Store
 product URL; installation remains controlled by the App Store.
 
 Only a verified `AppTransaction` with production environment in the production
@@ -21,24 +21,25 @@ lookups. Unverified/unavailable transactions silently suppress discovery; no
 receipt refresh/authentication UI is requested. TestFlight's sandbox environment
 is intentionally excluded.
 
-`AppShellView` supplies idle eligibility to `AppUpdatePrompt`: resolved ownership,
+`AppShellView` shows the offer as `AppUpdateBar` in the tab view's bottom accessory, the
+slot the active workout uses. It shows the bar only with resolved ownership,
 completed launch/onboarding decisions, no account transition in progress (including
 cloud deletion after workout resolution), and no nondeleted active workout across any owner (including a
-minimized or hidden outgoing-owner workout retained for recovery/discard by #188). The presentation anchor checks the actual window/controller tree
-for any presented controller or transition, covering nested feature/Clerk modals.
-While an offer is pending it rechecks once per second, allowing dismissal to
-settle before presenting a SwiftUI alert. It does no polling without an offer or
-while the shell is ineligible/backgrounded. An inline gate must
-also set `isIdle` false; modal gates are detected automatically.
+minimized or hidden outgoing-owner workout retained for recovery/discard by #188). The bar
+blocks nothing, so it can appear under an open sheet. A foreground check keeps the
+current bar until the result is known.
+
+iOS 26.0 never shows the bar. Its accessory API has no `isEnabled`, so adding the bar
+would rebuild the tabs and close any sheet open on them.
 
 ## Deterministic Debug evidence
 
 Launch with `--uitest-update-available`, `--uitest-force-signed-out-auth`,
 `--uitest-in-memory-store`, and `--uitest-skip-first-run-experience`.
 `--uitest-update-reset` clears only the dedicated update fixture preferences.
-Without reset, Later persists across fixture relaunches. The fixture advertises
+Without reset, a dismissal persists across fixture relaunches. The fixture advertises
 1.10 over 1.5 and never hits the network. `--uitest-update-delayed` delays the
-fixture response four seconds for modal deferral tests. These branches are
+fixture response four seconds for the open-sheet test. These branches are
 compiled only in Debug and use a separate preferences suite.
 `--uitest-update-hidden-active-workout` seeds a minimal outgoing-owner active
 record only in an in-memory test store. `--uitest-update-hidden-workout-deleted`

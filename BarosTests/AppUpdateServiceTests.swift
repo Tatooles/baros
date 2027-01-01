@@ -60,7 +60,7 @@ final class AppUpdateServiceTests: XCTestCase {
         await restarted.check()
         XCTAssertEqual(restarted.offer, first.offer, "Deferred result survives process restart")
         XCTAssertEqual(calls, 1)
-        restarted.later(restarted.offer!)
+        restarted.dismiss(restarted.offer!)
         let dismissedRestart = make()
         await dismissedRestart.check()
         XCTAssertNil(dismissedRestart.offer)
@@ -76,6 +76,16 @@ final class AppUpdateServiceTests: XCTestCase {
         await dismissedRestart.check()
         XCTAssertEqual(dismissedRestart.offer?.version, "1.11")
         XCTAssertEqual(calls, 3)
+    }
+
+    func testOfferStaysDuringRecheck() async {
+        var service: AppUpdateService!
+        var offersDuringCheck: [AppUpdateOffer?] = []
+        service = AppUpdateService(defaults: defaults, installedVersion: "1.5", osVersion: "26.4.1",
+            context: { offersDuringCheck.append(service.offer); return "US" }, lookup: { _ in self.response() })
+        await service.check()
+        await service.check()
+        XCTAssertEqual(offersDuringCheck.map { $0?.version }, [nil, "1.10"])
     }
 
     func testOfflineFailureThrottlesAndClearsOldOffer() async {
