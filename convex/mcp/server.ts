@@ -2,12 +2,13 @@ import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
+import { equipment, muscleGroups } from "./exercises";
 
 // Claude cuts a tool result off at about 150,000 characters. Paging keeps results
 // far below that; this catches the odd account with enormous workouts or notes.
 const maxResultLength = 120_000;
 
-const maxTemplateNameLength = 100;
+const maxNameLength = 100;
 const maxTemplateExercises = 50;
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
@@ -50,6 +51,12 @@ const templateFields = {
   name: z.string(),
   exercises: z.array(z.object(loggedExerciseFields)),
 };
+const libraryExercise = z.object({
+  id: z.string(),
+  ...exerciseFields,
+  tracks: z.enum(["reps", "duration"]),
+  isArchived: z.boolean(),
+});
 const notes = z.string().optional();
 const setFields = {
   kind: z.enum(["working", "warmup", "drop", "failure"]),
@@ -133,14 +140,7 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
         limit: limit(100, 200),
       }),
       outputSchema: z.object({
-        exercises: z.array(
-          z.object({
-            id: z.string(),
-            ...exerciseFields,
-            tracks: z.enum(["reps", "duration"]),
-            isArchived: z.boolean(),
-          }),
-        ),
+        exercises: z.array(libraryExercise),
         isTruncated,
         nextCursor,
       }),
@@ -317,11 +317,12 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
         "an ordered list of exercises. It can't hold sets, reps, weights, rest, notes or " +
         "supersets, so if the person asked for those, tell them they weren't saved. Use only " +
         "exercises from list_exercises. If more than one could be the exercise they mean, ask " +
-        "which. If none fits, say so instead of choosing a different exercise. This can't " +
-        "change or delete a template. It appears in the app the next time the phone syncs.",
+        "which. If none fits, offer to add it with create_exercise instead of choosing a " +
+        "different exercise. This can't change or delete a template. It appears in the app the " +
+        "next time the phone syncs.",
       // Strict, so sets or reps sent along are refused instead of quietly dropped.
       inputSchema: z.strictObject({
-        name: z.string().trim().min(1).max(maxTemplateNameLength),
+        name: z.string().trim().min(1).max(maxNameLength),
         exerciseIds: z
           .array(z.string().max(100))
           .min(1)
@@ -368,6 +369,62 @@ export function barosServer(ctx: ActionCtx, ownerTokenIdentifier: string): McpSe
             "Nothing was saved. This request already saved a template, and the person has " +
               "since deleted it. To save it again, use a new requestKey.",
           );
+      }
+    },
+  );
+
+  server.registerTool(
+    "create_exercise",
+    {
+      title: "Create exercise",
+      description:
+        "Add a new exercise to the person's Baros library, to use in templates and workouts. " +
+        "First search list_exercises, including archived ones: the library may already have it " +
+        "under a similar name. Add only exercises the person asked for or agreed to. Name it " +
+        "without the equipment, which the app shows beside the name. This can't change or " +
+        "delete an exercise. It appears in the app the next time the phone syncs, and " +
+        "create_template can use it right away.",
+      // Strict, so notes or targets sent along are refused instead of quietly dropped.
+      inputSchema: z.strictObject({
+        name: z.string().trim().min(1).max(maxNameLength),
+        equipment: z.enum(equipment),
+        muscleGroup: z.enum(muscleGroups).describe("The main muscle group it trains."),
+        tracks: z
+          .enum(["reps", "duration"])
+          .default("reps")
+          .describe("What each set records. Use duration for timed ones, such as a plank."),
+      }),
+      outputSchema: z.object({
+        exercise: libraryExercise.describe("The exercise as it is in the library."),
+        alreadyExisted: z
+          .boolean()
+          .describe(
+            "True when the library already had this name and equipment. Nothing was added or " +
+              "changed, so its muscle group and tracking may differ from the request.",
+          ),
+      }),
+      annotations: additive,
+    },
+    async (args) => {
+      const created = await ctx.runMutation(internal.mcp.exercises.create, {
+        ownerTokenIdentifier,
+        ...args,
+      });
+      switch (created?.problem) {
+        case undefined:
+          return result(created);
+        case "neverSynced":
+          return failure(
+            "Nothing was saved. The person needs to open Baros on their phone and let it sync " +
+              "once first.",
+          );
+        case "archived":
+          return failure(
+            `Nothing was saved. The person has archived ${created.name} with this equipment. ` +
+              "They can restore it, with its history, from Archived in the app's exercise library.",
+          );
+        case "libraryFull":
+          return failure("Nothing was saved. This library has too many exercises to add more.");
       }
     },
   );

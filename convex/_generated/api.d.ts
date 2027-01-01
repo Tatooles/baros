@@ -15,6 +15,7 @@ import type * as lib_auth from "../lib/auth.js";
 import type * as mcp_account from "../mcp/account.js";
 import type * as mcp_auth from "../mcp/auth.js";
 import type * as mcp_config from "../mcp/config.js";
+import type * as mcp_exercises from "../mcp/exercises.js";
 import type * as mcp_server from "../mcp/server.js";
 import type * as mcp_templates from "../mcp/templates.js";
 import type * as mcp_training from "../mcp/training.js";
@@ -38,6 +39,7 @@ declare const fullApi: ApiFromModules<{
   "mcp/account": typeof mcp_account;
   "mcp/auth": typeof mcp_auth;
   "mcp/config": typeof mcp_config;
+  "mcp/exercises": typeof mcp_exercises;
   "mcp/server": typeof mcp_server;
   "mcp/templates": typeof mcp_templates;
   "mcp/training": typeof mcp_training;

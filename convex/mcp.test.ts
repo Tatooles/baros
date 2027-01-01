@@ -35,7 +35,7 @@ const clerkFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit
     id: "oat_id",
     client_id: "https://claude.ai/oauth/client.json",
     type: "oauth:access_token",
-    scopes: ["openid", "training:read", "templates:create"],
+    scopes: ["openid", "training:read", "templates:create", "exercises:create"],
     revoked: false,
     revocation_reason: null,
     expired: false,
@@ -188,7 +188,7 @@ describe("sign-in", () => {
       expect(await response.json()).toMatchObject({
         resource,
         authorization_servers: [issuer],
-        scopes_supported: ["openid", "training:read", "templates:create"],
+        scopes_supported: ["openid", "training:read", "templates:create", "exercises:create"],
       });
     }
   });
@@ -216,7 +216,7 @@ describe("sign-in", () => {
     expect(clerkFetch).not.toHaveBeenCalled();
   });
 
-  test.each([["training:read"], ["templates:create"], ["openid"]])(
+  test.each([["training:read"], ["templates:create"], ["exercises:create"], ["openid"]])(
     "asks for approval again when only %s was approved",
     async (scope) => {
       clerkTokens.set("oat_x", { subject: "user_a", scopes: [scope] });
@@ -226,7 +226,7 @@ describe("sign-in", () => {
       expect(response.status).toBe(403);
       const challenge = response.headers.get("WWW-Authenticate");
       expect(challenge).toContain('error="insufficient_scope"');
-      expect(challenge).toContain('scope="training:read templates:create"');
+      expect(challenge).toContain('scope="training:read templates:create exercises:create"');
     },
   );
 
@@ -309,7 +309,7 @@ describe("protocol", () => {
     for (const tool of tools) {
       expect(tool.title).toBeTruthy();
       expect(tool.annotations).toMatchObject({
-        readOnlyHint: tool.name !== "create_template",
+        readOnlyHint: !tool.name.startsWith("create_"),
         destructiveHint: false,
         openWorldHint: false,
       });
@@ -406,6 +406,7 @@ test("tool input and output stay out of the logs", async () => {
     ["get_exercise_history", { exerciseId: "missing" }],
     ["create_template", { name: "Push", exerciseIds: ["bench"], requestKey: "request-1" }],
     ["create_template", { name: "Push", sets: "3x5 bench" }],
+    ["create_exercise", { name: "Bench", equipment: "barbell", muscleGroup: "chest" }],
   ];
   for (const [name, args] of calls) {
     await rpc(t, "oat_a", "tools/call", { name, arguments: args });

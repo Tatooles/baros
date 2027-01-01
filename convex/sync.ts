@@ -950,7 +950,7 @@ async function upsertUserSettingsByClientId(
   }, nextVersion);
 }
 
-async function upsertExerciseByClientId(
+export async function upsertExerciseByClientId(
   ctx: MutationCtx,
   ownerTokenIdentifier: string,
   record: ExercisePayload,
