@@ -36,24 +36,24 @@ final class FirstRunExperienceStoreTests: XCTestCase {
     @MainActor
     func testCompletingOnboardingConsumesCurrentReleaseHighlights() throws {
         let store = FirstRunExperienceStore(defaults: defaults)
-        let release = try XCTUnwrap(AppReleaseCatalog.whatsNew(for: "1.5"))
+        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.6"))
 
         store.markOnboardingCompleted(
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: release.version))
+            currentRelease: release
         )
 
         XCTAssertEqual(
             store.state,
             LaunchExperienceState(
                 hasCompletedOnboarding: true,
-                lastProcessedAppVersion: "1.5",
-                lastSeenWhatsNewVersion: "1.5"
+                lastProcessedAppVersion: "1.6",
+                lastSeenWhatsNewVersion: "1.6"
             )
         )
         XCTAssertNil(
             LaunchExperienceCoordinator.nextPresentation(
                 state: store.state,
-                currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.5"))
+                currentRelease: release
             )
         )
     }
@@ -62,9 +62,9 @@ final class FirstRunExperienceStoreTests: XCTestCase {
     func testExistingUserSeesNewReleaseHighlightsOnce() throws {
         let store = FirstRunExperienceStore(defaults: defaults)
         store.markOnboardingCompleted(
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.4"))
+            currentRelease: AppReleaseDefinition(version: "1.5", whatsNewSheet: .version1_6)
         )
-        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.5"))
+        let release = try XCTUnwrap(AppReleaseCatalog.release(for: "1.6"))
         let whatsNew = try XCTUnwrap(release.whatsNew)
 
         XCTAssertEqual(
@@ -76,7 +76,7 @@ final class FirstRunExperienceStoreTests: XCTestCase {
         )
 
         store.markWhatsNewSeen(version: whatsNew.version)
-        store.markAppVersionProcessed("1.5")
+        store.markAppVersionProcessed("1.6")
 
         XCTAssertNil(
             LaunchExperienceCoordinator.nextPresentation(
@@ -90,26 +90,26 @@ final class FirstRunExperienceStoreTests: XCTestCase {
     func testExistingUserHasNoPresentationForReleaseWithoutHighlights() throws {
         let store = FirstRunExperienceStore(defaults: defaults)
         store.markOnboardingCompleted(
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.0"))
+            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.6"))
         )
 
         XCTAssertNil(
             LaunchExperienceCoordinator.nextPresentation(
                 state: store.state,
-                currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.1"))
+                currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.7"))
             )
         )
 
-        store.markAppVersionProcessed("1.1")
+        store.markAppVersionProcessed("1.7")
 
-        XCTAssertEqual(store.state.lastProcessedAppVersion, "1.1")
+        XCTAssertEqual(store.state.lastProcessedAppVersion, "1.7")
     }
 
     @MainActor
     func testResetForUITestingClearsStoredValues() throws {
         let store = FirstRunExperienceStore(defaults: defaults)
         store.markOnboardingCompleted(
-            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.0"))
+            currentRelease: try XCTUnwrap(AppReleaseCatalog.release(for: "1.6"))
         )
 
         FirstRunExperienceStore.resetForUITestingIfRequested(
@@ -141,7 +141,7 @@ final class FirstRunExperienceStoreTests: XCTestCase {
             LaunchExperienceState(
                 hasCompletedOnboarding: true,
                 lastProcessedAppVersion: AppBuildInfo.current.version,
-                lastSeenWhatsNewVersion: AppReleaseCatalog.whatsNew(for: AppBuildInfo.current.version)?.version
+                lastSeenWhatsNewVersion: AppReleaseCatalog.release(for: AppBuildInfo.current.version)?.whatsNew?.version
             )
         )
     }

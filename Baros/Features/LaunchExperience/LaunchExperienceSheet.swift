@@ -5,7 +5,6 @@ struct LaunchExperienceSheet: View {
     let presentation: LaunchExperiencePresentation
     let primaryAction: () -> Void
 
-    @ViewBuilder
     var body: some View {
         switch presentation {
         case .onboarding:

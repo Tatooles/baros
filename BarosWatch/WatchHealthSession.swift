@@ -35,7 +35,6 @@ final class WatchHealthSession: NSObject {
         closingSession = nil
     }
 
-    /// Creates and starts a session. Throws when HealthKit refuses.
     func start(_ configuration: HKWorkoutConfiguration, at startedAt: Date) throws {
         let session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
         let builder = session.associatedWorkoutBuilder()
@@ -147,7 +146,6 @@ final class WatchHealthSession: NSObject {
         }
     }
 
-    /// Ends the session, if any, and discards its data.
     func discard() {
         session?.end()
         closingSession = session

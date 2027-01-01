@@ -2,17 +2,18 @@ import Foundation
 
 public struct WorkoutTemplateDraft: Equatable {
     public var name: String
-    public var entries: [WorkoutTemplateEntry]
+    public var list: WorkoutExerciseList<WorkoutTemplateEntry>
 
     public init(template: WorkoutTemplate?) {
-        name = template?.name ?? ""
-        entries = template?.entries ?? []
+        self.init(name: template?.name ?? "", entries: template?.entries ?? [])
     }
 
     init(name: String, entries: [WorkoutTemplateEntry]) {
         self.name = name
-        self.entries = entries
+        list = WorkoutExerciseList(entries)
     }
+
+    public var entries: [WorkoutTemplateEntry] { list.members }
 
     public var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -22,26 +23,9 @@ public struct WorkoutTemplateDraft: Equatable {
         !trimmedName.isEmpty && !entries.isEmpty
     }
 
-    public var exerciseIDs: Set<UUID> {
-        Set(entries.compactMap(\.exerciseID))
-    }
-
-    public mutating func reorder(_ orderedIDs: [UUID]) {
-        let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
-        entries = orderedIDs.compactMap { byID[$0] }
-    }
-
-    public mutating func remove(_ ids: Set<UUID>) {
-        entries.removeAll { ids.contains($0.id) }
-    }
-
+    /// Adds a picker selection. A template has no sets, so nothing else carries over.
     public mutating func append(_ exercises: [Exercise], asSuperset: Bool = false) {
-        let group = SupersetGrouping.groupForAdding(exercises.count, asSuperset: asSuperset)
-        entries += exercises.map { WorkoutTemplateEntry(exercise: $0, supersetGroupID: group) }
-    }
-
-    public mutating func regroup(_ groupIDs: [UUID?]) {
-        for (index, group) in zip(entries.indices, groupIDs) { entries[index].supersetGroupID = group }
+        list.append(exercises, asSuperset: asSuperset) { WorkoutTemplateEntry(exercise: $0, supersetGroupID: $1) }
     }
 
     public func refreshedEntries(exercisesByID: [UUID: Exercise]) -> [WorkoutTemplateEntry] {
@@ -157,3 +141,5 @@ extension WorkoutTemplateEntry {
         return exerciseSnapshotName.caseInsensitiveCompare(other.exerciseSnapshotName) == .orderedSame
     }
 }
+
+extension WorkoutTemplateEntry: WorkoutExerciseListMember {}

@@ -1090,7 +1090,7 @@ final class PreviousSetPerformanceTests: XCTestCase {
             let active = WorkoutSession(title: "Now", startedAt: base.addingTimeInterval(86_400 * 90), status: .active, source: .blank)
             context.insert(active)
             if let source = history.randomElement(using: &random), chance(60) {
-                active.source = .pastWorkout
+                active.sourceRaw = WorkoutSource.pastWorkout.rawValue
                 active.sourceSessionID = chance(85) ? source.id : UUID()
                 for old in source.sortedLoggedExercises {
                     let logged = LoggedExercise(

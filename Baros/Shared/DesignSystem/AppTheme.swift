@@ -110,8 +110,8 @@ enum AppTheme {
 }
 
 extension View {
-    func readableContentWidth(_ maxWidth: CGFloat = AppTheme.readableContentWidth) -> some View {
-        frame(maxWidth: maxWidth)
+    func readableContentWidth() -> some View {
+        frame(maxWidth: AppTheme.readableContentWidth)
             .frame(maxWidth: .infinity)
     }
 }

@@ -311,7 +311,7 @@ final class ActiveWorkoutLookupTests: XCTestCase {
             let sameBench = try XCTUnwrap(try context.fetch(FetchDescriptor<Exercise>()).first { $0.id == benchID })
             let engine = ActiveWorkoutEngine()
             XCTAssertEqual(
-                engine.initialSetKinds(for: sameBench, ownerTokenIdentifier: owner, sessions: everyWorkout), expected,
+                WorkoutExerciseListHistory(everyWorkout, ownerTokenIdentifier: owner).startingSetKinds(for: sameBench), expected,
                 "\(name), every workout"
             )
             try engine.addExercises([sameBench], to: sameWorkout, ownerTokenIdentifier: owner, context: context)
@@ -458,7 +458,6 @@ final class ActiveWorkoutLookupTests: XCTestCase {
                 ), kinds, message)
                 seen[kinds.isEmpty ? "source kinds" : "newer kinds", default: 0] += 1
             }
-            let engine = ActiveWorkoutEngine()
             let deciding = try PreviousSetPerformance.decidingSessions(
                 for: exercises.map(ExerciseHistoryRoute.init(exercise:)), ownerTokenIdentifier: viewer, context: context
             )
@@ -467,7 +466,7 @@ final class ActiveWorkoutLookupTests: XCTestCase {
                     for: ExerciseHistoryRoute(exercise: exercise), in: all, ownerTokenIdentifier: viewer
                 )
                 XCTAssertEqual(
-                    engine.initialSetKinds(for: exercise, ownerTokenIdentifier: viewer, sessions: deciding),
+                    WorkoutExerciseListHistory(deciding, ownerTokenIdentifier: viewer).startingSetKinds(for: exercise),
                     kinds.isEmpty ? [.working] : kinds, message
                 )
                 seen[kinds.isEmpty ? "added empty" : "added found", default: 0] += 1

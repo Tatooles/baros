@@ -47,7 +47,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         )
     }
 
-    private func snapshot(_ status: AppleHealthWorkoutSnapshot.Status, endedAfter minutes: Double? = nil) -> AppleHealthWorkoutSnapshot {
+    private func snapshot(_ status: WorkoutSessionStatus, endedAfter minutes: Double? = nil) -> AppleHealthWorkoutSnapshot {
         AppleHealthWorkoutSnapshot(
             workoutID: id,
             status: status,
@@ -546,14 +546,14 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         source.snapshots = [snapshot(.active)]
         await reconciler.requestReconciliation().value
 
-        reconciler.prepareForLocalDataReset()
+        reconciler.localDataResetWillBegin()
         XCTAssertTrue(ledger.entries.isEmpty)
         XCTAssertTrue(recorder.liveIDs.isEmpty, "Live sessions are discarded before any row is deleted")
 
         // Rows are gone after the reset. Passes while paused do nothing.
         source.snapshots = []
         await reconciler.requestReconciliation().value
-        reconciler.resumeAfterLocalDataReset(succeeded: true)
+        reconciler.localDataResetDidEnd(succeeded: true)
         await reconciler.requestReconciliation().value
 
         XCTAssertTrue(recorder.liveIDs.isEmpty)
@@ -569,8 +569,8 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         source.snapshots = [snapshot(.active)]
         await reconciler.requestReconciliation().value
 
-        reconciler.prepareForLocalDataReset()
-        reconciler.resumeAfterLocalDataReset(succeeded: false)
+        reconciler.localDataResetWillBegin()
+        reconciler.localDataResetDidEnd(succeeded: false)
 
         XCTAssertEqual(ledger.entry(for: saved), savedEntry, "The workout stayed, so edits and deletes must still reach its copy")
         XCTAssertNotEqual(ledger.entry(for: id)?.phase, .recording, "Its session was discarded and isn't brought back")
@@ -582,8 +582,8 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         source.snapshots = [completed(endedAfter: 50, updatedAfter: 100, isDeleted: true)]
         let reconciler = makeReconciler()
 
-        reconciler.prepareForLocalDataReset()
-        reconciler.resumeAfterLocalDataReset(succeeded: false)
+        reconciler.localDataResetWillBegin()
+        reconciler.localDataResetDidEnd(succeeded: false)
         await reconciler.requestReconciliation().value
 
         XCTAssertEqual(recorder.deletedIDs, [id])
@@ -595,8 +595,8 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         source.snapshots = [completed(endedAfter: 50, updatedAfter: 100, isDeleted: true)]
         let reconciler = makeReconciler()
 
-        reconciler.prepareForLocalDataReset()
-        reconciler.resumeAfterLocalDataReset(succeeded: false)
+        reconciler.localDataResetWillBegin()
+        reconciler.localDataResetDidEnd(succeeded: false)
         await reconciler.requestReconciliation().value
 
         source.snapshots = [completed(endedAfter: 50, updatedAfter: 200)]
@@ -651,7 +651,7 @@ final class AppleHealthWorkoutReconcilerTests: XCTestCase {
         ledger.save(AppleHealthLedgerEntry(workoutID: id, state: .sessionLost(nil)))
         source.snapshots = [snapshot(.completed, endedAfter: 50)]
         let reconciler = makeReconciler()
-        recorder.onLookup = { reconciler.prepareForLocalDataReset() }
+        recorder.onLookup = { reconciler.localDataResetWillBegin() }
 
         await reconciler.requestReconciliation().value
 

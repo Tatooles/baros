@@ -158,17 +158,17 @@ private struct AppShellContent: View {
             .onChange(of: currentOwnerCoordinator.state, initial: true) { _, _ in
                 chooseLaunchExperienceIfReady()
             }
-            .workoutLiveActivityIntegration(
+            .modifier(WorkoutLiveActivityIntegrationModifier(
                 session: activeSession,
                 restTimer: activeWorkoutEngine.restTimer,
                 navigationState: navigationState,
                 coordinator: workoutLiveActivityCoordinator,
                 willHandleWorkoutLiveActivityLink: { launchPresentation = nil }
-            )
-            .appleHealthIntegration(
+            ))
+            .modifier(AppleHealthIntegrationModifier(
                 controller: appleHealthController,
                 activeSessionID: activeSessionID
-            )
+            ))
             .onChange(of: activeSessionID, initial: true) { _, _ in
                 activeWorkoutEngine.clearSetSaveIfInaccessible(in: activeSession)
             }
@@ -436,7 +436,7 @@ private struct ActiveWorkoutPresentationCompletionObserver: UIViewControllerRepr
 /// every upload saves an outbox entry, so reading either in `AppShellContent` rebuilds every tab.
 private struct GlobalSyncFailureNotice: View {
     @Environment(SyncScheduler.self) private var syncScheduler
-    @Environment(\.syncRecoveryAction) private var syncRecoveryAction
+    @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     let navigationState: AppNavigationState
     @State private var dismissedFailureSignature: String?
     @Query(filter: SyncOutboxEntry.needsAttention) private var failedOutboxEntries: [SyncOutboxEntry]
@@ -460,14 +460,9 @@ private struct GlobalSyncFailureNotice: View {
             GlobalSyncFailureBanner(
                 title: displayState.failureNoticeTitle ?? "Cloud sync failed",
                 message: displayState.failureNoticeMessage ?? "Your data is saved on this iPhone.",
-                retry: { syncRecoveryAction(.manualRetry) },
+                retry: { currentOwnerCoordinator.requestSyncRecovery(for: .manualRetry) },
                 details: { navigationState.openSyncSettings() },
-                dismiss: {
-                    dismissedFailureSignature = presentation.dismissedSignature(
-                        currentFailureSignature: failureSignature,
-                        dismissedFailureSignature: dismissedFailureSignature
-                    )
-                }
+                dismiss: { dismissedFailureSignature = failureSignature ?? dismissedFailureSignature }
             )
             .padding(.horizontal, AppTheme.shellPadding)
             .padding(.bottom, 8)

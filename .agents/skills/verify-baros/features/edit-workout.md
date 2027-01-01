@@ -12,6 +12,7 @@ A user regroups and rearranges exercises in the active workout, and changes whic
 - `edit-sheet-reorder` moves a row, or a whole superset by its label's grip, to a new position.
 - `edit-sheet-add` adds exercises from Edit Workout's Add Exercises, including Add as Superset.
 - `edit-sheet-save-cancel` saves the draft to the workout, or discards it after Cancel asks first.
+- `edit-completed-list` links, unlinks, reorders, adds, or removes a completed workout's exercises in its Exercises sheet. Done keeps the draft, and Cancel asks first only when the list differs from when the sheet opened.
 - `edit-completed-add` adds an exercise to a completed workout and logs a set on it.
 - `edit-completed-swap` swaps a completed workout's exercise for another one. The swap warns when it drops logged sets.
 - `edit-completed-remove` removes an exercise from a completed workout after a confirmation.
@@ -21,7 +22,7 @@ A user regroups and rearranges exercises in the active workout, and changes whic
 - Active workout → an exercise card's `•••` menu (`ExerciseMenuButton-N`).
 - Active workout → `Edit` at the bottom left (`ActiveWorkoutEditButton`) opens the Edit Workout sheet.
 - History → a workout → `Edit` (`EditWorkoutButton`) opens the completed workout's editor. Each exercise card has a `•••` menu (`HistoryExerciseMenuButton-N`), and `Add Exercise` (`AddHistoryExerciseButton`) is below the last card.
-- The completed editor's `ReorderHistoryExercisesButton`, shown only when the workout has two or more exercises, opens the same reorder list, titled `Exercises`. It closes with `DoneReorderExercisesButton` instead of Save. Not yet driven with agent-device.
+- The completed editor's `ReorderHistoryExercisesButton`, shown only when the workout has two or more exercises, opens the same reorder list, titled `Exercises`. It closes with `DoneReorderExercisesButton` instead of Save. The button is below the last exercise card.
 - Templates have their own superset editor. See [templates.md](./templates.md).
 
 ## Driving it with agent-device
@@ -30,6 +31,7 @@ Preconditions:
 
 - Active-workout steps: a baseline launch plus `--launch-args=--uitest-seed-long-name-active-workout --launch-args=--uitest-seed-supersets`. The app opens straight onto an active workout titled `Upper`, so wait with `"$AD" wait id=WorkoutTitle 15000` rather than for Home. It has six exercises: `Slingshot Pause Bench Press` (single, 2 of 3 sets done), a pair of `Pull-Up` and `Incline Dumbbell Press`, and a trio of `Chest Supported Row`, `Cable Overhead Triceps Extension`, and `Single-Arm Cable Lateral Raise`.
 - Completed-workout steps: a fresh baseline launch plus `--launch-args=--uitest-seed-completed-bench-workout --launch-args="Push Day"`. This seeds one completed Bench Press workout with set 1 at 185 lb × 5 and RPE 8.
+- Completed workout's Exercises sheet: a fresh baseline launch plus `--launch-args=--uitest-seed-history-blocks`. The newest workout has six single exercises, starting with Bench Press and Cable Row.
 
 Exercise menu:
 
@@ -53,7 +55,15 @@ Completed workout (fresh launch with the completed seed):
 - **Swap an exercise.** Card 0's menu can sit under the navigation bar after the add, so run `"$AD" scroll up --until id=HistoryExerciseMenuButton-0` first. Then run `"$AD" press id=HistoryExerciseMenuButton-0`. The menu has `SwapHistoryExerciseButton-0`, `HistorySupersetWithNextButton-0`, and `RemoveHistoryExerciseButton-0`. Run `"$AD" press id=SwapHistoryExerciseButton-0`. The `Swap Exercise` picker shows Bench Press as `Current exercise`, disabled. Run `"$AD" fill 'label="Search exercises"' "Overhead Press"`, then `"$AD" press 'id="ExercisePickerRow-Overhead Press-Barbell"'` and `"$AD" wait 'label="Swap for Overhead Press"' 3000`. `get attrs 'role=button id=ExercisePickerConfirmSwapButton'` shows the label `Swap for Overhead Press` and the value `Removes 1 logged set from Bench Press`. Run `"$AD" press id=ExercisePickerConfirmSwapButton`, then `"$AD" wait absent id=ExercisePickerConfirmSwapButton 2000 || { "$AD" press id=ExercisePickerConfirmSwapButton; "$AD" wait absent id=ExercisePickerConfirmSwapButton 5000; }`. `HistoryExerciseMenuButton-0` now reads `Overhead Press options`, and `HistorySetWeightField-0-0` is empty (`LBS`).
 - **Save and check History.** Run `"$AD" press id=SaveCompletedWorkoutEditButton` and `"$AD" wait id=WorkoutHistoryHeading 5000`. The `WorkoutHistorySummary` label reads `1:00:00, 2 exercises, 1 set`. The detail shows `Overhead Press` with `0 sets`, and `Back Squat` with `Set 1, 225 pounds, 5 reps`.
 - **Remove an exercise.** Run `"$AD" press id=EditWorkoutButton`, `"$AD" scroll down --until id=HistoryExerciseMenuButton-1`, `"$AD" press id=HistoryExerciseMenuButton-1`, and `"$AD" press id=RemoveHistoryExerciseButton-1`. A `Remove Back Squat?` dialog says `This removes the exercise and its sets from this workout when you save.` Run `"$AD" press id=ConfirmRemoveHistoryExerciseButton`, then `"$AD" wait absent id=HistoryExerciseMenuButton-1 3000`. Then run `"$AD" press id=SaveCompletedWorkoutEditButton` and `"$AD" wait id=WorkoutHistoryHeading 5000`. `WorkoutHistorySummary` reads `1:00:00, 1 exercise, 0 sets`, and Back Squat is gone.
-- **Proof.** Capture `screenshot` and `snapshot -i` at the seeded workout, each menu, the sheet at rest, the linked joint, the revealed Remove, the dragged order, the saved active workout, the Discard prompt, the completed editor, the swap confirmation, and each History detail. Write the `ExerciseHeader-N` order and the History summary and set labels into `README.txt`.
+
+Completed workout's Exercises sheet (fresh launch with the history-blocks seed):
+
+- **Open.** Open the first workout's editor as in "Open the editor" above; its sets differ from the ones listed there. Run `"$AD" scroll down --until id=ReorderHistoryExercisesButton`, wait a second for the scroll to stop, then run `"$AD" press id=ReorderHistoryExercisesButton` and `"$AD" wait id=ReorderExercisesList 5000`. The sheet is titled `Exercises`. Done is always enabled, Undo is disabled, and `SupersetLinkButton-0` reads `Link Bench Press and Cable Row`.
+- **Link, Undo, Cancel.** Run `"$AD" press id=SupersetLinkButton-0`. Its label becomes `Unlink Bench Press and Cable Row`. Run `"$AD" press id=ReorderUndoButton`, and it reads `Link ...` again. Run `"$AD" press id=CancelReorderExercisesButton` and `"$AD" wait absent id=ReorderExercisesList 2000`. The sheet closes without asking.
+- **Link, unlink by hand, Cancel.** Reopen the sheet, press `id=SupersetLinkButton-0` twice, a second apart, then press `id=CancelReorderExercisesButton`. The list is back to how it opened, so the sheet closes without asking, even though Undo is enabled.
+- **Link, Cancel.** Reopen the sheet, press `id=SupersetLinkButton-0`, then `id=CancelReorderExercisesButton`. `Discard your changes?` appears. Run `"$AD" press 'label="Discard Changes"'`, and the sheet closes. Reopen it: `SupersetLinkButton-0` reads `Link ...`.
+- **Link, Done, Save.** Press `id=SupersetLinkButton-0`, then `id=DoneReorderExercisesButton`. Run `"$AD" scroll up --until id=HistoryExerciseMenuButton-0`. `snapshot -i` lists `Superset of 2 exercises` above Bench Press. Run `"$AD" press id=SaveCompletedWorkoutEditButton` and `"$AD" wait id=WorkoutHistoryHeading 5000`. The detail lists `Superset of 2 exercises` above Bench Press and Cable Row.
+- **Proof.** Capture `screenshot` and `snapshot -i` at the seeded workout, each menu, the sheet at rest, the linked joint, the revealed Remove, the dragged order, the saved active workout, the Discard prompt, the completed editor, the Exercises sheet and its Discard prompt, the swap confirmation, and each History detail. Write the `ExerciseHeader-N` order and the History summary and set labels into `README.txt`.
 
 ## Gotchas
 

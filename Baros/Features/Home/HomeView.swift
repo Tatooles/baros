@@ -14,7 +14,7 @@ struct HomeView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var contentCache = HomeContentCache()
     @State private var savedHistoryChangeCount = 0
-    @State private var startSheetPresentation: HomeStartSheetPresentation?
+    @State private var showsStartSheet = false
     @State private var quickStartSelection: HomeQuickStartSelection?
     @State private var presentsWorkoutAfterStart = false
     @State private var sessionIDHiddenDuringLaunchHandoff: UUID?
@@ -22,7 +22,7 @@ struct HomeView: View {
     @State private var replayID = 0
     @State private var ring = HomeRingModel(workouts: [], now: .now, calendar: .current)
     @State private var openedWorkoutID: UUID?
-    @State private var ringWorkoutChoice: HomeRingWorkoutChoice?
+    @State private var ringWorkoutChoice: [HomeRingWorkoutOption]?
     @AppStorage(HomeRingPeriod.storageKey) private var periodRaw = HomeRingPeriod.month.rawValue
     #if DEBUG
     private let fixture = HomeRingFixture.launchFixture
@@ -83,12 +83,12 @@ struct HomeView: View {
         }
         .confirmationDialog("Open a workout", isPresented: Binding(
             get: { ringWorkoutChoice != nil }, set: { if !$0 { ringWorkoutChoice = nil } }
-        ), titleVisibility: .hidden, presenting: ringWorkoutChoice) { choice in
-            ForEach(choice.options) { option in
+        ), titleVisibility: .hidden, presenting: ringWorkoutChoice) { options in
+            ForEach(options) { option in
                 Button(option.label) { openedWorkoutID = option.id }
             }
         }
-        .sheet(item: $startSheetPresentation, onDismiss: presentStartedWorkoutIfNeeded) { _ in
+        .sheet(isPresented: $showsStartSheet, onDismiss: presentStartedWorkoutIfNeeded) {
             HomeStartWorkoutSheet(content: content, activeWorkoutEngine: activeWorkoutEngine,
                                   onWorkoutStarted: handOffStartedWorkout)
         }
@@ -145,7 +145,7 @@ struct HomeView: View {
                 .foregroundStyle(AppTheme.textSecondary)
             if WorkoutRecovery.hiddenSessions(in: activeSessions,
                 owner: currentOwnerCoordinator.localDataOwnerTokenIdentifier).isEmpty {
-                SignedOutReminderBanner(bottomSpacing: 0)
+                SignedOutReminderBanner()
                     .padding(.top, 12)
             }
         }
@@ -184,11 +184,11 @@ struct HomeView: View {
             return false
         }
         let sameDay = sessions.allSatisfy { Calendar.current.isDate($0.startedAt, inSameDayAs: sessions[0].startedAt) }
-        ringWorkoutChoice = HomeRingWorkoutChoice(options: sessions.map { session in
+        ringWorkoutChoice = sessions.map { session in
             let when = sameDay ? session.startedAt.formatted(date: .omitted, time: .shortened)
                 : session.startedAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-            return HomeRingWorkoutChoice.Option(id: session.id, label: "\(session.title) · \(when)")
-        })
+            return HomeRingWorkoutOption(id: session.id, label: "\(session.title) · \(when)")
+        }
         return true
     }
 
@@ -244,7 +244,7 @@ struct HomeView: View {
         if activeSession != nil {
             navigationState.presentActiveWorkout()
         } else {
-            startSheetPresentation = HomeStartSheetPresentation()
+            showsStartSheet = true
         }
     }
 
@@ -309,17 +309,9 @@ struct HomeLayout {
     }
 }
 
-private struct HomeStartSheetPresentation: Identifiable {
-    let id = UUID()
-}
-
-private struct HomeRingWorkoutChoice {
-    struct Option: Identifiable {
-        let id: UUID
-        let label: String
-    }
-
-    let options: [Option]
+private struct HomeRingWorkoutOption: Identifiable {
+    let id: UUID
+    let label: String
 }
 
 private struct HomeQuickStartSelection: Identifiable {

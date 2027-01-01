@@ -93,7 +93,6 @@ public enum SeedDataService {
                     category: seed.category,
                     equipment: seed.equipment,
                     primaryMuscleGroup: seed.primaryMuscleGroup,
-                    notes: seed.notes,
                     isSeeded: true,
                     syncOwnerTokenIdentifier: ownerTokenIdentifier
                 )
@@ -157,21 +156,18 @@ struct ExerciseSeed: Sendable {
     var category: ExerciseCategory
     var equipment: ExerciseEquipment
     var primaryMuscleGroup: ExerciseMuscleGroup
-    var notes: String
 
     init(
         _ seedIdentifier: String,
         _ name: String,
         _ category: ExerciseCategory,
         _ equipment: ExerciseEquipment,
-        _ primaryMuscleGroup: ExerciseMuscleGroup,
-        notes: String = ""
+        _ primaryMuscleGroup: ExerciseMuscleGroup
     ) {
         self.seedIdentifier = seedIdentifier
         self.name = name
         self.category = category
         self.equipment = equipment
         self.primaryMuscleGroup = primaryMuscleGroup
-        self.notes = notes
     }
 }

@@ -22,11 +22,15 @@ public enum WorkoutFormatters {
     }
 
     public static func setDurationAccessibilityDescription(_ seconds: Int) -> String {
+        let phrases = unitPhrases(seconds, alwaysIncludingSeconds: false)
+        return phrases.isEmpty ? "0 seconds" : phrases.joined(separator: ", ")
+    }
+
+    private static func unitPhrases(_ seconds: Int, alwaysIncludingSeconds: Bool) -> [String] {
         let seconds = max(0, seconds)
-        let parts = [
-            (seconds / 3_600, "hour"), (seconds % 3_600 / 60, "minute"), (seconds % 60, "second")
-        ].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
-        return parts.isEmpty ? "0 seconds" : parts.joined(separator: ", ")
+        return [(seconds / 3_600, "hour"), (seconds % 3_600 / 60, "minute"), (seconds % 60, "second")]
+            .filter { $0.0 > 0 || (alwaysIncludingSeconds && $0.1 == "second") }
+            .map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
     }
 
     public static func elapsedDescription(_ seconds: Int) -> String {
@@ -38,21 +42,7 @@ public enum WorkoutFormatters {
     }
 
     public static func elapsedAccessibilityDescription(_ seconds: Int) -> String {
-        let elapsedSeconds = max(0, seconds)
-        let hours = elapsedSeconds / 3_600
-        let minutes = (elapsedSeconds % 3_600) / 60
-        let seconds = elapsedSeconds % 60
-        var parts: [String] = []
-
-        if hours > 0 {
-            parts.append("\(hours) \(hours == 1 ? "hour" : "hours")")
-        }
-        if minutes > 0 {
-            parts.append("\(minutes) \(minutes == 1 ? "minute" : "minutes")")
-        }
-        parts.append("\(seconds) \(seconds == 1 ? "second" : "seconds")")
-
-        return parts.joined(separator: ", ") + " elapsed"
+        unitPhrases(seconds, alwaysIncludingSeconds: true).joined(separator: ", ") + " elapsed"
     }
 
     static func homeElapsedDescription(_ seconds: Int) -> String {
@@ -98,20 +88,11 @@ public enum WorkoutFormatters {
         return formatter
     }()
 
-    private static let fractionalNumberFormatter: NumberFormatter = {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = true
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 2
-        return formatter
-    }()
-
     public static func number(_ value: Double) -> String {
         guard value.isFinite else { return "-" }
         let isWholeNumber = value.rounded() == value
 
-        let formatter = isWholeNumber ? wholeNumberFormatter : fractionalNumberFormatter
+        let formatter = isWholeNumber ? wholeNumberFormatter : groupedNumberFormatter
         return formatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 

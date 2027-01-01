@@ -181,17 +181,10 @@ final class WorkoutLiveActivityTests: XCTestCase {
             WorkoutLiveActivityLink.route(from: malformedURL),
             .malformedWorkoutLink
         )
-        XCTAssertEqual(
-            WorkoutLiveActivityLink.route(from: unrelatedURL),
-            .unrelated
-        )
+        XCTAssertNil(WorkoutLiveActivityLink.route(from: unrelatedURL))
     }
 
     func testMalformedWorkoutLinkWaitsForInitialCurrentOwnerResolution() {
-        XCTAssertNotNil(
-            WorkoutLiveActivityPendingLink(route: .malformedWorkoutLink)
-        )
-
         XCTAssertTrue(
             WorkoutLiveActivityOwnerResolutionPolicy.shouldDeferOwnerSensitiveWork(
                 currentOwnerState: .resolving(ownerTokenIdentifier: nil)

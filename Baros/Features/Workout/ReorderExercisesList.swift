@@ -51,7 +51,7 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
         undo: (() -> Void)?,
         notice: Binding<ReorderNotice?>,
         warning: String? = nil,
-        @ViewBuilder header: () -> Header
+        @ViewBuilder header: () -> Header = { EmptyView() }
     ) {
         self.exercises = exercises
         self.rearrange = rearrange
@@ -87,7 +87,6 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
     }
 
     private enum Subject: Equatable {
-        /// An exercise, by id.
         case exercise(UUID)
         /// A superset, by the id of its block.
         case block(UUID)
@@ -159,7 +158,7 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
                         case let .header(block):
                             headerRow(block)
                         case let .exercise(row, index, block):
-                            exerciseRow(row, index: index, block: block, rows: rows)
+                            exerciseRow(row, index: index, block: block)
                         }
                     }
                     .padding(.top, topSpacing(at: position, in: elements))
@@ -270,7 +269,7 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(reorderContentSpace)) } action: { frames[.header(block.id)] = $0 }
     }
 
-    private func exerciseRow(_ row: Row, index: Int, block: Block, rows: [Row]) -> some View {
+    private func exerciseRow(_ row: Row, index: Int, block: Block) -> some View {
         let isMember = block.isSuperset
         let isLifted = drag?.subject == .exercise(row.id) || drag?.subject == .block(block.id)
         return card(row, showsSurface: !isMember, interactive: true)
@@ -318,24 +317,21 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
     // MARK: Layers
 
     /// Superset containers and their hairlines, drawn behind the members.
-    @ViewBuilder
     private func surfaces(_ blocks: [Block], frames: [Part: CGRect]) -> some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(blocks.filter(\.isSuperset)) { block in
-                let members = block.members.compactMap { frames[.exercise($0.id)] }
-                if let first = members.first {
-                    let rect = members.reduce(frames[.header(block.id)] ?? first) { $0.union($1) }
-                    if drag?.subject == .block(block.id) {
-                        placeholder.frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
-                    } else {
-                        SupersetContainerSurface()
-                            .frame(width: rect.width, height: rect.height)
-                            .offset(x: rect.minX, y: rect.minY)
-                        ForEach(Array(zip(members, members.dropFirst()).enumerated()), id: \.offset) { _, pair in
-                            SupersetMemberDivider()
-                                .frame(width: rect.width)
-                                .offset(x: rect.minX, y: (pair.0.maxY + pair.1.minY) / 2)
-                        }
+        ForEach(blocks.filter(\.isSuperset)) { block in
+            let members = block.members.compactMap { frames[.exercise($0.id)] }
+            if let first = members.first {
+                let rect = members.reduce(frames[.header(block.id)] ?? first) { $0.union($1) }
+                if drag?.subject == .block(block.id) {
+                    placeholder.frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
+                } else {
+                    SupersetContainerSurface()
+                        .frame(width: rect.width, height: rect.height)
+                        .offset(x: rect.minX, y: rect.minY)
+                    ForEach(Array(zip(members, members.dropFirst()).enumerated()), id: \.offset) { _, pair in
+                        SupersetMemberDivider()
+                            .frame(width: rect.width)
+                            .offset(x: rect.minX, y: (pair.0.maxY + pair.1.minY) / 2)
                     }
                 }
             }
@@ -685,23 +681,6 @@ struct ReorderExercisesList<Item: ReorderListExercise, Header: View>: View {
             }
             if delta != 0 { scrollHandle.scroll(by: delta) }
         }
-    }
-}
-
-extension ReorderExercisesList where Header == EmptyView {
-    init(
-        exercises: [Item],
-        rearrange: @escaping ([UUID], [UUID?]) -> Void,
-        remove: @escaping (UUID) -> Void,
-        add: @escaping () -> Void,
-        undo: (() -> Void)?,
-        notice: Binding<ReorderNotice?>,
-        warning: String? = nil
-    ) {
-        self.init(
-            exercises: exercises, rearrange: rearrange, remove: remove, add: add, undo: undo, notice: notice,
-            warning: warning
-        ) { EmptyView() }
     }
 }
 

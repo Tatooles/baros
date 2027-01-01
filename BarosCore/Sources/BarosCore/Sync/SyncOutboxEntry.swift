@@ -63,7 +63,6 @@ public final class SyncOutboxEntry: Identifiable {
     }
 
     convenience init(
-        id: UUID = UUID(),
         entityKind: SyncEntityKind,
         entityID: UUID,
         operation: SyncOperation,
@@ -71,7 +70,6 @@ public final class SyncOutboxEntry: Identifiable {
         now: Date = .now
     ) {
         self.init(
-            id: id,
             entityKind: entityKind,
             entityID: entityID,
             operation: operation,
@@ -83,8 +81,7 @@ public final class SyncOutboxEntry: Identifiable {
     }
 
     public var entityKind: SyncEntityKind? {
-        get { SyncEntityKind(rawValue: entityKindRaw) }
-        set { entityKindRaw = newValue?.rawValue ?? "" }
+        SyncEntityKind(rawValue: entityKindRaw)
     }
 
     var operation: SyncOperation? {

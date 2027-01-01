@@ -20,7 +20,6 @@ public final class SyncCursorState: Identifiable {
     var hasRunConvergenceUpgrade: Bool = false
 
     init(
-        id: UUID = UUID(),
         ownerTokenIdentifier: String,
         userSettingsCursor: Double = 0,
         exercisesCursor: Double = 0,
@@ -30,7 +29,7 @@ public final class SyncCursorState: Identifiable {
         hasBootstrappedSettingsExercises: Bool = false,
         hasBootstrappedWorkoutGraph: Bool = false
     ) {
-        self.id = id
+        id = UUID()
         self.ownerTokenIdentifier = ownerTokenIdentifier
         self.userSettingsCursor = userSettingsCursor
         self.exercisesCursor = exercisesCursor

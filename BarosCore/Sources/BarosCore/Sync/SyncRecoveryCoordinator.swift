@@ -17,13 +17,9 @@ private struct AuthenticatedStateCorrelation {
         var expiresAt: Date
     }
 
-    private let pendingLifetime: TimeInterval
+    private let pendingLifetime: TimeInterval = 5
     private var earlyStates: [Key: Int] = [:]
     private var pendingStates: [Key: PendingState] = [:]
-
-    init(pendingLifetime: TimeInterval) {
-        self.pendingLifetime = pendingLifetime
-    }
 
     mutating func shouldDefer(
         key: Key,
@@ -68,12 +64,6 @@ private struct AuthenticatedStateCorrelation {
 
     mutating func keepOnlySession(_ sessionIdentifier: String?, now: Date) {
         discardExpiredPendingStates(now: now)
-        guard let sessionIdentifier else {
-            earlyStates.removeAll()
-            pendingStates.removeAll()
-            return
-        }
-
         earlyStates = earlyStates.filter { key, _ in
             key.sessionIdentifier == sessionIdentifier
         }
@@ -147,15 +137,15 @@ public final class SyncRecoveryCoordinator {
     private let now: @MainActor () -> Date
     private var activeRecovery: ActiveRecovery?
     private var inFlightRecoveries: [UUID: RecoveryMetadata] = [:]
-    private var authenticatedStateCorrelation: AuthenticatedStateCorrelation
+    private var authenticatedStateCorrelation = AuthenticatedStateCorrelation()
     private var sessionsAwaitingDeferredSync: Set<String> = []
 
     var willActiveRecoveryRequestSync: Bool {
         guard let activeRecovery else { return false }
-        return hasActiveSession()
-            && !syncScheduler.isDeletionModeEnabled
-            && syncScheduler.recoveryInvalidationGeneration == activeRecovery.recoveryInvalidationGeneration
-            && currentSessionIdentifier() == activeRecovery.sessionIdentifier
+        return isRecoveryValid(
+            activeRecovery.recoveryInvalidationGeneration,
+            sessionIdentifier: activeRecovery.sessionIdentifier
+        )
     }
 
     init(
@@ -165,7 +155,6 @@ public final class SyncRecoveryCoordinator {
         currentSessionIdentifier: @MainActor @escaping () -> String? = { nil },
         expectedOwnerTokenIdentifier: @MainActor @escaping () -> String?,
         onRecoveredOwner: @MainActor @escaping (String, Trigger) -> Void,
-        pendingAuthenticatedStateLifetime: TimeInterval = 5,
         now: @MainActor @escaping () -> Date = Date.init
     ) {
         self.authenticationClient = authenticationClient
@@ -175,19 +164,6 @@ public final class SyncRecoveryCoordinator {
         self.expectedOwnerTokenIdentifier = expectedOwnerTokenIdentifier
         self.onRecoveredOwner = onRecoveredOwner
         self.now = now
-        self.authenticatedStateCorrelation = AuthenticatedStateCorrelation(
-            pendingLifetime: pendingAuthenticatedStateLifetime
-        )
-    }
-
-    func shouldActivateAuthenticatedState(
-        ownerTokenIdentifier: String,
-        sessionIdentifier: String?
-    ) async -> Bool {
-        await authenticatedStateDecision(
-            ownerTokenIdentifier: ownerTokenIdentifier,
-            sessionIdentifier: sessionIdentifier
-        ) == .activate
     }
 
     func authenticatedStateDecision(
@@ -250,9 +226,7 @@ public final class SyncRecoveryCoordinator {
                     _ = await newerRecovery.task.value
                     return
                 }
-                if self.activeRecovery?.id == activeRecovery.id {
-                    self.activeRecovery = nil
-                }
+                self.activeRecovery = nil
             } else {
                 activeRecovery.task.cancel()
                 self.activeRecovery = nil
@@ -281,13 +255,7 @@ public final class SyncRecoveryCoordinator {
             recoverySessionIdentifier,
             now: now()
         )
-        if let recoverySessionIdentifier {
-            sessionsAwaitingDeferredSync = sessionsAwaitingDeferredSync.filter {
-                $0 == recoverySessionIdentifier
-            }
-        } else {
-            sessionsAwaitingDeferredSync.removeAll()
-        }
+        sessionsAwaitingDeferredSync = sessionsAwaitingDeferredSync.filter { $0 == recoverySessionIdentifier }
         inFlightRecoveries[recoveryID] = RecoveryMetadata(
             sessionIdentifier: recoverySessionIdentifier
         )

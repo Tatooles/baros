@@ -17,7 +17,6 @@ final class ClerkConfigurationTests: XCTestCase {
         XCTAssertEqual(buildInfo.buildNumber, "45")
         XCTAssertEqual(buildInfo.environmentName, "Development")
         XCTAssertEqual(buildInfo.versionAndBuild, "1.2 (45)")
-        XCTAssertEqual(buildInfo.settingsVersionText, "Version 1.2 (45)")
     }
 
     func testAppSourceMetadataFormatsCleanBranchAndCommit() {

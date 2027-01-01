@@ -2,8 +2,8 @@ import SwiftData
 import XCTest
 @testable import BarosCore
 
-/// Adding, removing, reordering, swapping, and grouping exercises while
-/// editing a completed workout.
+/// Adding, removing, reordering, swapping, and grouping exercises, and adding
+/// and removing sets, while editing a completed workout.
 @MainActor
 final class CompletedWorkoutStructureEditTests: XCTestCase {
     private let owner = "owner"
@@ -25,7 +25,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         draft.exercises[2].sets[0].reps = 5
         draft.exercises[2].sets[0].isCompleted = true
         draft.exercises[2].notes = "Felt strong"
-        draft.exercises[2].sets.append(CompletedWorkoutEditSetDraft(orderIndex: 1))
+        draft.exercises[2].sets.append(CompletedWorkoutEditSetDraft())
         try save(draft, session, context)
 
         XCTAssertEqual(session.sortedLoggedExercises.map(\.exerciseSnapshotName), ["Bench", "Row", "Squat"])
@@ -61,7 +61,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertNil(draft.exercises[0].supersetGroupID)
         XCTAssertNotNil(draft.exercises[1].supersetGroupID)
         XCTAssertEqual(draft.exercises[1].supersetGroupID, draft.exercises[2].supersetGroupID)
-        XCTAssertEqual(draft.exerciseIDs, [bench.id, curl.id, pushdown.id])
+        XCTAssertEqual(draft.list.exerciseIDs, [bench.id, curl.id, pushdown.id])
     }
 
     func testAddedExerciseGetsSetKindsFromItsLastPerformanceBeforeThisWorkout() throws {
@@ -122,7 +122,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let rowSetIDs = row.sortedSets.map(\.id)
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.removeExercises([row.id])
+        draft.list.remove([row.id])
         try save(draft, session, context)
 
         XCTAssertEqual(session.sortedLoggedExercises.map(\.exerciseSnapshotName), ["Bench", "Squat"])
@@ -141,7 +141,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let (context, session) = try makeWorkout(names: ["Bench", "Row", "Squat"], groups: [0, 0, nil])
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.removeExercises([session.sortedLoggedExercises[1].id])
+        draft.list.remove([session.sortedLoggedExercises[1].id])
         try save(draft, session, context)
 
         XCTAssertEqual(session.sortedLoggedExercises.map(\.supersetGroupID), [nil, nil])
@@ -158,7 +158,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         session.sortedLoggedExercises[0].syncBaseUpdatedAt = serverVersion
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.reorderExercises([ids[1], ids[0], ids[2]])
+        draft.list.reorder([ids[1], ids[0], ids[2]])
         try save(draft, session, context)
 
         XCTAssertEqual(session.sortedLoggedExercises.map(\.exerciseSnapshotName), ["Row", "Bench", "Squat"])
@@ -180,7 +180,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         var draft = CompletedWorkoutEditDraft(session: session)
         draft.exercises[0].notes = "Moved and noted"
         draft.exercises[2].notes = "Only noted"
-        draft.reorderExercises([ids[1], ids[0], ids[2]])
+        draft.list.reorder([ids[1], ids[0], ids[2]])
         try save(draft, session, context)
 
         let entries = try context.fetch(FetchDescriptor<SyncOutboxEntry>())
@@ -198,7 +198,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let (_, session) = try makeWorkout(names: ["Bench", "Row"])
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.reorderExercises([session.sortedLoggedExercises[1].id])
+        draft.list.reorder([session.sortedLoggedExercises[1].id])
 
         XCTAssertEqual(draft.exercises.map(\.name), ["Bench", "Row"])
         XCTAssertFalse(draft.hasStructureChange)
@@ -209,10 +209,10 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let ids = session.sortedLoggedExercises.map(\.id)
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.changeSuperset(.joinNext, forExerciseID: ids[0])
-        draft.changeSuperset(.joinPrevious, forExerciseID: ids[2])
+        draft.list.changeSuperset(.joinNext, forID: ids[0])
+        draft.list.changeSuperset(.joinPrevious, forID: ids[2])
         XCTAssertEqual(Set(draft.exercises.map(\.supersetGroupID)).count, 1)
-        draft.changeSuperset(.remove, forExerciseID: ids[2])
+        draft.list.changeSuperset(.remove, forID: ids[2])
         try save(draft, session, context)
 
         let groups = session.sortedLoggedExercises.map(\.supersetGroupID)
@@ -234,8 +234,8 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let originalGroup = session.sortedLoggedExercises[0].supersetGroupID
         var draft = CompletedWorkoutEditDraft(session: session)
 
-        draft.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
-        draft.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
+        draft.list.regroup(SupersetGrouping.togglingLink(draft.exercises.map(\.supersetGroupID), below: 0))
 
         XCTAssertFalse(draft.hasStructureChange)
         try save(draft, session, context)
@@ -244,6 +244,17 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
     }
 
     // MARK: - Swapping
+
+    func testUndoingAListEditLeavesNothingToDiscard() throws {
+        let (_, session) = try makeWorkout(names: ["Bench", "Row"])
+        let opened = CompletedWorkoutEditDraft(session: session)
+        var draft = opened
+
+        draft.list.remove([draft.exercises[0].id])
+        XCTAssertTrue(draft.differs(from: opened))
+        draft.list = opened.list
+        XCTAssertFalse(draft.differs(from: opened))
+    }
 
     func testSwapReplacesExerciseInPlaceAndKeepsItsSuperset() throws {
         let (context, session) = try makeWorkout(names: ["Bench", "Row", "Squat"], groups: [0, 0, nil])
@@ -292,13 +303,78 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         XCTAssertTrue(draft.exercises[1].isNew)
     }
 
+    // MARK: - Sets
+
+    func testAddedSetContinuesTheKindOfTheLastShownRow() throws {
+        let (context, session) = try makeWorkout(names: ["Bench"])
+        let saved = session.sortedLoggedExercises[0].sortedSets
+        saved[0].kindRaw = SetKind.warmup.rawValue
+        saved[1].kindRaw = SetKind.drop.rawValue
+        try context.save()
+        var draft = CompletedWorkoutEditDraft(session: session)
+        let benchID = draft.exercises[0].id
+
+        // The removed drop set no longer sits above the new row.
+        draft.removeSet(draft.exercises[0].sets[1].id)
+        let added = try XCTUnwrap(draft.addSet(toExercise: benchID))
+        XCTAssertEqual(draft.exercises[0].visibleSets.map(\.kind), [.warmup, .warmup])
+        XCTAssertEqual(draft.exercises[0].sets.last?.id, added)
+
+        // With no row shown, a new row is a working set.
+        draft.removeSet(draft.exercises[0].sets[0].id)
+        draft.removeSet(added)
+        draft.addSet(toExercise: benchID)
+        XCTAssertEqual(draft.exercises[0].visibleSets.map(\.kind), [.working])
+        XCTAssertNil(draft.addSet(toExercise: UUID()))
+    }
+
+    func testRemovingAnAddedSetDropsItAndLeavesTheRowBelowIntact() throws {
+        let (context, session) = try makeWorkout(names: ["Bench"])
+        var draft = CompletedWorkoutEditDraft(session: session)
+        let benchID = draft.exercises[0].id
+        let first = try XCTUnwrap(draft.addSet(toExercise: benchID))
+        let second = try XCTUnwrap(draft.addSet(toExercise: benchID))
+        draft.exercises[0].sets[3].weight = 135
+        draft.exercises[0].sets[3].reps = 8
+
+        draft.removeSet(first)
+
+        // The row below keeps its id, so its focus and typed text stay with it.
+        XCTAssertEqual(draft.exercises[0].sets.count, 3)
+        XCTAssertEqual(draft.exercises[0].sets[2].id, second)
+        XCTAssertEqual(draft.exercises[0].sets[2].weight, 135)
+        try save(draft, session, context)
+        let sets = session.sortedLoggedExercises[0].sortedSets
+        XCTAssertEqual(sets.map(\.weight), [100, 100, 135])
+        XCTAssertEqual(sets.map(\.orderIndex), [0, 1, 2])
+    }
+
+    func testRemovedSavedSetStaysHiddenUntilSaveDeletesItAndRenumbersTheRest() throws {
+        let (context, session) = try makeWorkout(names: ["Bench"])
+        let saved = session.sortedLoggedExercises[0].sortedSets
+        var draft = CompletedWorkoutEditDraft(session: session)
+        let kept = draft.exercises[0].sets[1].id
+
+        draft.removeSet(draft.exercises[0].sets[0].id)
+
+        XCTAssertEqual(draft.exercises[0].sets.count, 2)
+        XCTAssertEqual(draft.exercises[0].visibleSets.map(\.id), [kept])
+        try save(draft, session, context)
+        XCTAssertNotNil(saved[0].deletedAt)
+        XCTAssertEqual(session.sortedLoggedExercises[0].sortedSets.map(\.id), [saved[1].id])
+        XCTAssertEqual(saved[1].orderIndex, 0)
+        let entries = try outbox(context)
+        XCTAssertEqual(entries[saved[0].id], .delete)
+        XCTAssertEqual(entries[saved[1].id], .update)
+    }
+
     // MARK: - Concurrent changes
 
     func testStructureEditConflictsWithASavedStructureChange() throws {
         let (context, session) = try makeWorkout(names: ["Bench", "Row"])
         let ids = session.sortedLoggedExercises.map(\.id)
         var draft = CompletedWorkoutEditDraft(session: session)
-        draft.reorderExercises([ids[1], ids[0]])
+        draft.list.reorder([ids[1], ids[0]])
         draft.notes = "Local note"
 
         // Sync groups the two exercises while the editor is open.
@@ -318,7 +394,7 @@ final class CompletedWorkoutStructureEditTests: XCTestCase {
         let (context, session) = try makeWorkout(names: ["Bench", "Row"])
         let row = session.sortedLoggedExercises[1]
         var removal = CompletedWorkoutEditDraft(session: session)
-        removal.removeExercises([row.id])
+        removal.list.remove([row.id])
         var swap = CompletedWorkoutEditDraft(session: session)
         swap.swapExercise(id: row.id, with: insertExercise("Squat", into: context))
 

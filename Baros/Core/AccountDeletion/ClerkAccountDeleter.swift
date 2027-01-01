@@ -19,13 +19,6 @@ final class ClerkAccountDeleter: AccountDeleting {
     }
 }
 
-enum ClerkAccountDeletionError: LocalizedError {
+private enum ClerkAccountDeletionError: Error {
     case noCurrentUser
-
-    var errorDescription: String? {
-        switch self {
-        case .noCurrentUser:
-            "No signed-in account is available to delete."
-        }
-    }
 }

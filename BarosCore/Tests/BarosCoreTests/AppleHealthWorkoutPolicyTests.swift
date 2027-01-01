@@ -7,7 +7,7 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func snapshot(
-        _ status: AppleHealthWorkoutSnapshot.Status,
+        _ status: WorkoutSessionStatus,
         endedAfter minutes: Double? = nil,
         updatedAfter updatedMinutes: Double = 0,
         isDeleted: Bool = false,
@@ -32,7 +32,8 @@ final class AppleHealthWorkoutPolicyTests: XCTestCase {
         AppleHealthEnvironment(
             isSettingEnabled: settingEnabled,
             authorization: authorization,
-            now: start.addingTimeInterval(minutesAfterStart * 60)
+            now: start.addingTimeInterval(minutesAfterStart * 60),
+            watchAvailability: nil
         )
     }
 

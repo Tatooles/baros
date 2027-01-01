@@ -14,7 +14,7 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     private static let unresolvedLaunchKey = "Baros.AppleHealth.unresolvedWatchLaunchAt"
 
     private let healthStore: HKHealthStore
-    private let defaults: UserDefaults
+    private let defaults = UserDefaults.standard
     private var handshake = WatchLaunchHandshake()
     private var activationFailed = false
     /// The latest mirrored session, which replies and commands travel over.
@@ -27,9 +27,8 @@ final class WatchWorkoutLink: NSObject, AppleHealthWatchLinking {
     /// Called on the main actor with each message from the Watch.
     var onMessage: ((WatchWorkoutMessage) -> Void)?
 
-    init(healthStore: HKHealthStore, defaults: UserDefaults = .standard) {
+    init(healthStore: HKHealthStore) {
         self.healthStore = healthStore
-        self.defaults = defaults
         super.init()
         if WCSession.isSupported() {
             WCSession.default.delegate = self

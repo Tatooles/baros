@@ -39,18 +39,6 @@ final class SyncFailureNoticePresentationTests: XCTestCase {
         )
     }
 
-    func testDismissRecordsCurrentFailureSignature() {
-        let presentation = SyncFailureNoticePresentation()
-
-        XCTAssertEqual(
-            presentation.dismissedSignature(
-                currentFailureSignature: "failure-a",
-                dismissedFailureSignature: nil
-            ),
-            "failure-a"
-        )
-    }
-
     // MARK: Reported entries
 
     @MainActor

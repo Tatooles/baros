@@ -34,7 +34,6 @@ struct SettingsAccountSection: View {
 
         } header: {
             Text("Account")
-                .accessibilityIdentifier("Account")
         }
     }
 }
@@ -42,7 +41,7 @@ struct SettingsAccountSection: View {
 private struct SettingsSyncStatusRow: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncScheduler.self) private var syncScheduler
-    @Environment(\.syncRecoveryAction) private var syncRecoveryAction
+    @Environment(CurrentOwnerCoordinator.self) private var currentOwnerCoordinator
     @State private var syncStatusRedrawDate = Date.distantPast
     @State private var recountID = 0
 
@@ -118,12 +117,12 @@ private struct SettingsSyncStatusRow: View {
 
             if displayState.canRetry {
                 Button("Retry") {
-                    syncRecoveryAction(.manualRetry)
+                    currentOwnerCoordinator.requestSyncRecovery(for: .manualRetry)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("SettingsSyncRetryButton")
-            } else {
-                Text(displayState.trailingText)
+            } else if let trailingText = displayState.trailingText {
+                Text(trailingText)
                     .foregroundStyle(.secondary)
             }
         }

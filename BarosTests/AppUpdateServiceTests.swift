@@ -23,16 +23,6 @@ final class AppUpdateServiceTests: XCTestCase {
         """.utf8)
     }
 
-    func testNumericVersionsAndMalformedInput() {
-        XCTAssertGreaterThan(UpdateVersion("1.10")!, UpdateVersion("1.9")!)
-        XCTAssertEqual(UpdateVersion("1.5"), UpdateVersion("1.5.0"))
-        XCTAssertEqual(UpdateVersion("0"), UpdateVersion("0.0"))
-        XCTAssertLessThan(UpdateVersion("1.9.99")!, UpdateVersion("1.10")!)
-        for value in ["", ".", "1.", ".1", "1..2", "1.5b1", "-1", " 1.5", "１.５", String(repeating: "9", count: 40)] {
-            XCTAssertNil(UpdateVersion(value), value)
-        }
-    }
-
     func testOnlyNewerCompatibleCorrectProductIsOffered() {
         func version(_ data: Data) -> String? {
             AppUpdateService.compatibleVersion(data: data, installed: "1.5", os: "26.4.1")

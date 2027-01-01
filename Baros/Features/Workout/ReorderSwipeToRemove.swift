@@ -58,7 +58,7 @@ struct SwipeToRemove: ViewModifier {
                 if openID != nil {
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { closeAny() }
+                        .onTapGesture { withAnimation(.snappy(duration: 0.25)) { openID = nil } }
                         .accessibilityHidden(true)
                 }
             }
@@ -149,10 +149,6 @@ struct SwipeToRemove: ViewModifier {
         } else {
             close()
         }
-    }
-
-    private func closeAny() {
-        withAnimation(.snappy(duration: 0.25)) { openID = nil }
     }
 
     private func close() {

@@ -34,7 +34,7 @@ public final class SwiftDataAppleHealthSnapshotSource: AppleHealthWorkoutSnapsho
         return sessions.map { session in
             AppleHealthWorkoutSnapshot(
                 workoutID: session.id,
-                status: Self.status(session.status),
+                status: session.status,
                 startedAt: session.startedAt,
                 endedAt: session.endedAt,
                 updatedAt: session.updatedAt,
@@ -44,14 +44,6 @@ public final class SwiftDataAppleHealthSnapshotSource: AppleHealthWorkoutSnapsho
                     ownerTokenIdentifier: ownerTokenIdentifier
                 ).isEmpty || session.status != .active
             )
-        }
-    }
-
-    private static func status(_ status: WorkoutSessionStatus) -> AppleHealthWorkoutSnapshot.Status {
-        switch status {
-        case .active: .active
-        case .completed: .completed
-        case .discarded: .discarded
         }
     }
 }

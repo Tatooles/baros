@@ -95,10 +95,9 @@ public enum SupersetGrouping {
         _ groupIDs: [UUID?],
         from source: Int,
         to destination: Int,
-        leavesSuperset: Bool = false,
-        makeID: () -> UUID = UUID.init
+        leavesSuperset: Bool = false
     ) -> Arrangement {
-        let current = normalized(groupIDs, makeID: makeID)
+        let current = normalized(groupIDs)
         guard current.indices.contains(source), current.indices.contains(destination) else {
             return Arrangement(order: Array(current.indices), groupIDs: current)
         }
@@ -115,7 +114,7 @@ public enum SupersetGrouping {
         } else {
             groups[destination] = nil
         }
-        return Arrangement(order: order, groupIDs: normalized(groups, makeID: makeID))
+        return Arrangement(order: order, groupIDs: normalized(groups))
     }
 
     /// Moves a whole block, a superset or a single exercise, so it becomes block
@@ -123,10 +122,9 @@ public enum SupersetGrouping {
     public static func movingBlock(
         _ groupIDs: [UUID?],
         from source: Int,
-        to destination: Int,
-        makeID: () -> UUID = UUID.init
+        to destination: Int
     ) -> Arrangement {
-        let current = normalized(groupIDs, makeID: makeID)
+        let current = normalized(groupIDs)
         var ranges = runRanges(current)
         guard ranges.indices.contains(source), ranges.indices.contains(destination) else {
             return Arrangement(order: Array(current.indices), groupIDs: current)

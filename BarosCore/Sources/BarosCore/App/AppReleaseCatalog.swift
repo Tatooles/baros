@@ -1,11 +1,6 @@
 import Foundation
 
 public enum WhatsNewSheetID: Equatable, Sendable {
-    case version1_0
-    case version1_2
-    case version1_3
-    case version1_4
-    case version1_5
     case version1_6
 }
 
@@ -32,15 +27,6 @@ public struct AppReleaseDefinition: Equatable, Sendable {
 
 public enum AppReleaseCatalog {
     private static let releases = [
-        AppReleaseDefinition(
-            version: "1.0",
-            whatsNewSheet: .version1_0
-        ),
-        AppReleaseDefinition(version: "1.1", whatsNewSheet: nil),
-        AppReleaseDefinition(version: "1.2", whatsNewSheet: .version1_2),
-        AppReleaseDefinition(version: "1.3", whatsNewSheet: .version1_3),
-        AppReleaseDefinition(version: "1.4", whatsNewSheet: .version1_4),
-        AppReleaseDefinition(version: "1.5", whatsNewSheet: .version1_5),
         AppReleaseDefinition(version: "1.6", whatsNewSheet: .version1_6),
         AppReleaseDefinition(version: "1.7", whatsNewSheet: nil),
     ]
@@ -52,10 +38,6 @@ public enum AppReleaseCatalog {
     public static func definition(for version: String) -> AppReleaseDefinition {
         release(for: version)
             ?? AppReleaseDefinition(version: version, whatsNewSheet: nil)
-    }
-
-    static func whatsNew(for version: String) -> WhatsNewRelease? {
-        release(for: version)?.whatsNew
     }
 
     public static func latestWhatsNew(upTo version: String) -> WhatsNewRelease? {
@@ -77,42 +59,29 @@ public enum AppReleaseCatalog {
     }
 }
 
-private struct AppVersion: Comparable {
-    let components: [Int]
+/// A dotted version number, such as 1.10. Trailing zeros don't count, so 1.5 equals 1.5.0.
+public struct AppVersion: Comparable {
+    private let components: [Int]
 
-    init?(_ value: String) {
-        let rawComponents = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard !rawComponents.isEmpty else {
-            return nil
+    public init?(_ value: String) {
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.count <= 8 else { return nil }
+        var numbers: [Int] = []
+        for part in parts {
+            guard !part.isEmpty, part.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let number = Int(part) else { return nil }
+            numbers.append(number)
         }
-
-        var components: [Int] = []
-        components.reserveCapacity(rawComponents.count)
-        for rawComponent in rawComponents {
-            guard !rawComponent.isEmpty,
-                  rawComponent.allSatisfy(\.isNumber),
-                  let component = Int(rawComponent) else {
-                return nil
-            }
-            components.append(component)
-        }
-
-        while components.count > 1, components.last == 0 {
-            components.removeLast()
-        }
-        self.components = components
+        while numbers.last == 0 { numbers.removeLast() }
+        components = numbers
     }
 
-    static func < (lhs: AppVersion, rhs: AppVersion) -> Bool {
-        let componentCount = max(lhs.components.count, rhs.components.count)
-        for index in 0..<componentCount {
-            let lhsComponent = index < lhs.components.count ? lhs.components[index] : 0
-            let rhsComponent = index < rhs.components.count ? rhs.components[index] : 0
-            if lhsComponent != rhsComponent {
-                return lhsComponent < rhsComponent
-            }
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        for index in 0..<max(lhs.components.count, rhs.components.count) {
+            let left = index < lhs.components.count ? lhs.components[index] : 0
+            let right = index < rhs.components.count ? rhs.components[index] : 0
+            if left != right { return left < right }
         }
-
         return false
     }
 }

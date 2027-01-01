@@ -12,19 +12,11 @@ public struct WorkoutExerciseCollapseItem: Identifiable, Equatable, Sendable {
     }
 
     public init(_ loggedExercise: LoggedExercise) {
-        var hasActiveSet = false
-        var allCompleted = true
-        for set in loggedExercise.sets where set.deletedAt == nil {
-            hasActiveSet = true
-            if !set.isCompleted {
-                allCompleted = false
-                break
-            }
-        }
+        let sets = loggedExercise.sortedSets
         self.init(
             id: loggedExercise.id,
             supersetGroupID: loggedExercise.supersetGroupID,
-            isComplete: hasActiveSet && allCompleted
+            isComplete: !sets.isEmpty && sets.allSatisfy(\.isCompleted)
         )
     }
 }
@@ -83,8 +75,7 @@ public struct WorkoutExerciseCollapseState: Codable, Equatable, Sendable {
         in newlyCollapsed: Set<UUID>,
         exercises: [WorkoutExerciseCollapseItem]
     ) -> Bool {
-        guard !newlyCollapsed.isEmpty,
-              let targetIndex = exercises.firstIndex(where: { $0.id == exerciseID }) else {
+        guard let targetIndex = exercises.firstIndex(where: { $0.id == exerciseID }) else {
             return false
         }
         return exercises[..<targetIndex].contains { newlyCollapsed.contains($0.id) }
