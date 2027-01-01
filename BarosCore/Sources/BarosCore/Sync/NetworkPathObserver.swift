@@ -1,30 +1,11 @@
 import Foundation
 import Network
 
-public enum NetworkAvailability: Equatable {
+public enum NetworkAvailability: Equatable, Sendable {
     case unknown
     case available
     case requiresConnection
     case unavailable
-}
-
-public enum NetworkPathStatus: Equatable, Sendable {
-    case satisfied
-    case unsatisfied
-    case requiresConnection
-}
-
-private extension NetworkAvailability {
-    init(pathStatus: NetworkPathStatus) {
-        self = switch pathStatus {
-        case .satisfied:
-            .available
-        case .requiresConnection:
-            .requiresConnection
-        case .unsatisfied:
-            .unavailable
-        }
-    }
 }
 
 @MainActor
@@ -65,9 +46,8 @@ public final class NetworkRecoveryActivity {
 @MainActor
 public protocol NetworkPathMonitoring: AnyObject {
     func start(
-        receiveStatus: @escaping @MainActor @Sendable (NetworkPathStatus) -> Void
+        receiveStatus: @escaping @MainActor @Sendable (NetworkAvailability) -> Void
     )
-    func cancel()
 }
 
 @MainActor
@@ -76,15 +56,13 @@ public final class SystemNetworkPathMonitor: NetworkPathMonitoring {
 
     private let queue = DispatchQueue(label: "com.tatooles.baros.network-path")
     private var monitor: NWPathMonitor?
-    private var statusContinuation: AsyncStream<NetworkPathStatus>.Continuation?
+    private var statusContinuation: AsyncStream<NetworkAvailability>.Continuation?
     private var deliveryTask: Task<Void, Never>?
 
     public func start(
-        receiveStatus: @escaping @MainActor @Sendable (NetworkPathStatus) -> Void
+        receiveStatus: @escaping @MainActor @Sendable (NetworkAvailability) -> Void
     ) {
-        cancel()
-
-        let statuses = AsyncStream<NetworkPathStatus>.makeStream()
+        let statuses = AsyncStream<NetworkAvailability>.makeStream()
         statusContinuation = statuses.continuation
         deliveryTask = Task { @MainActor in
             for await status in statuses.stream {
@@ -95,29 +73,20 @@ public final class SystemNetworkPathMonitor: NetworkPathMonitoring {
 
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { path in
-            let status: NetworkPathStatus = switch path.status {
+            let status: NetworkAvailability = switch path.status {
             case .satisfied:
-                .satisfied
+                .available
             case .unsatisfied:
-                .unsatisfied
+                .unavailable
             case .requiresConnection:
                 .requiresConnection
             @unknown default:
-                .unsatisfied
+                .unavailable
             }
             statuses.continuation.yield(status)
         }
         self.monitor = monitor
         monitor.start(queue: queue)
-    }
-
-    public func cancel() {
-        monitor?.cancel()
-        monitor = nil
-        statusContinuation?.finish()
-        statusContinuation = nil
-        deliveryTask?.cancel()
-        deliveryTask = nil
     }
 
     deinit {
@@ -132,7 +101,7 @@ public final class NetworkPathObserver<RecoveryCandidate> {
     private let monitor: any NetworkPathMonitoring
     private let settlingDelay: Duration
     private let makeRecoveryCandidate: @MainActor () -> RecoveryCandidate?
-    private var latestStatus: NetworkPathStatus?
+    private var latestStatus: NetworkAvailability?
     private var settlingTask: Task<Void, Never>?
     private var isStarted = false
 
@@ -163,16 +132,8 @@ public final class NetworkPathObserver<RecoveryCandidate> {
         }
     }
 
-    func cancel() {
-        isStarted = false
-        latestStatus = nil
-        settlingTask?.cancel()
-        settlingTask = nil
-        monitor.cancel()
-    }
-
     private func handle(
-        _ status: NetworkPathStatus,
+        _ status: NetworkAvailability,
         onAvailabilityChange: @escaping @MainActor (NetworkAvailability) -> Void,
         onNetworkRecovery: @escaping @MainActor (RecoveryCandidate) -> Void
     ) {
@@ -180,15 +141,12 @@ public final class NetworkPathObserver<RecoveryCandidate> {
 
         let previousStatus = latestStatus
         latestStatus = status
-        let availability = NetworkAvailability(pathStatus: status)
-        if previousStatus.map(NetworkAvailability.init(pathStatus:)) != availability {
-            onAvailabilityChange(availability)
-        }
+        onAvailabilityChange(status)
         settlingTask?.cancel()
         settlingTask = nil
 
-        guard status == .satisfied,
-              previousStatus == .unsatisfied || previousStatus == .requiresConnection,
+        guard status == .available,
+              previousStatus == .unavailable || previousStatus == .requiresConnection,
               let recoveryCandidate = makeRecoveryCandidate() else {
             return
         }
@@ -196,7 +154,7 @@ public final class NetworkPathObserver<RecoveryCandidate> {
         settlingTask = Task { @MainActor [weak self] in
             guard let self else { return }
             try? await Task.sleep(for: settlingDelay)
-            guard !Task.isCancelled, latestStatus == .satisfied else { return }
+            guard !Task.isCancelled, latestStatus == .available else { return }
             settlingTask = nil
             onNetworkRecovery(recoveryCandidate)
         }

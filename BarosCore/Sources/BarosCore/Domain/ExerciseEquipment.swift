@@ -1,5 +1,3 @@
-import Foundation
-
 public enum ExerciseEquipment: String, CaseIterable, Codable, Identifiable, Sendable {
     case barbell
     case dumbbell

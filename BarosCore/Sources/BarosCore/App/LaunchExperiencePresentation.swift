@@ -1,5 +1,3 @@
-import Foundation
-
 public enum LaunchExperiencePresentation: Identifiable, Equatable {
     case onboarding
     case whatsNew(WhatsNewRelease)

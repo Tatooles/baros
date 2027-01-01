@@ -17,9 +17,9 @@ final class NetworkPathObserverTests: XCTestCase {
             },
             onNetworkRecovery: { _ in }
         )
-        monitor.send(.unsatisfied)
+        monitor.send(.unavailable)
         monitor.send(.requiresConnection)
-        monitor.send(.satisfied)
+        monitor.send(.available)
 
         XCTAssertEqual(receivedAvailability, [.unavailable, .requiresConnection, .available])
     }
@@ -36,7 +36,7 @@ final class NetworkPathObserverTests: XCTestCase {
         observer.start { _ in
             recoveryCount += 1
         }
-        monitor.send(.satisfied)
+        monitor.send(.available)
         try await Task.sleep(for: .milliseconds(300))
 
         XCTAssertEqual(recoveryCount, 0)
@@ -54,14 +54,14 @@ final class NetworkPathObserverTests: XCTestCase {
         observer.start { _ in
             recoveryCount += 1
         }
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
+        monitor.send(.unavailable)
+        monitor.send(.available)
         try await Task.sleep(for: .milliseconds(300))
 
         XCTAssertEqual(recoveryCount, 1)
 
         monitor.send(.requiresConnection)
-        monitor.send(.satisfied)
+        monitor.send(.available)
         try await Task.sleep(for: .milliseconds(300)) // allow-sleep: the settling delay runs on the real clock
 
         XCTAssertEqual(recoveryCount, 2)
@@ -79,11 +79,11 @@ final class NetworkPathObserverTests: XCTestCase {
         observer.start { _ in
             recoveryCount += 1
         }
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
+        monitor.send(.unavailable)
+        monitor.send(.available)
         try await Task.sleep(for: .milliseconds(5))
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
+        monitor.send(.unavailable)
+        monitor.send(.available)
         try await Task.sleep(for: .milliseconds(400))
 
         XCTAssertEqual(recoveryCount, 1)
@@ -101,10 +101,10 @@ final class NetworkPathObserverTests: XCTestCase {
         observer.start { _ in
             recoveryCount += 1
         }
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
+        monitor.send(.unavailable)
+        monitor.send(.available)
         try await Task.sleep(for: .milliseconds(5))
-        monitor.send(.unsatisfied)
+        monitor.send(.unavailable)
         try await Task.sleep(for: .milliseconds(400))
 
         XCTAssertEqual(recoveryCount, 0)
@@ -122,33 +122,13 @@ final class NetworkPathObserverTests: XCTestCase {
         observer.start { _ in
             recoveryCount += 1
         }
-        monitor.send(.unsatisfied)
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
-        monitor.send(.satisfied)
+        monitor.send(.unavailable)
+        monitor.send(.unavailable)
+        monitor.send(.available)
+        monitor.send(.available)
         try await Task.sleep(for: .milliseconds(300))
 
         XCTAssertEqual(recoveryCount, 1)
-    }
-
-    func testCancellationDuringSettlingPreventsRecovery() async throws {
-        let monitor = TestNetworkPathMonitor()
-        let observer = NetworkPathObserver(
-            monitor: monitor,
-            settlingDelay: .milliseconds(200),
-            makeRecoveryCandidate: { true }
-        )
-        var recoveryCount = 0
-
-        observer.start { _ in
-            recoveryCount += 1
-        }
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
-        observer.cancel()
-        try await Task.sleep(for: .milliseconds(400))
-
-        XCTAssertEqual(recoveryCount, 0)
     }
 
     func testStartingTwiceDoesNotStartTwoMonitors() {
@@ -177,8 +157,8 @@ final class NetworkPathObserverTests: XCTestCase {
         observer.start { candidate in
             recoveredCandidate = candidate
         }
-        monitor.send(.unsatisfied)
-        monitor.send(.satisfied)
+        monitor.send(.unavailable)
+        monitor.send(.available)
         candidateSource.value = "owner-b|session-b"
         try await Task.sleep(for: .milliseconds(400))
 
@@ -222,21 +202,17 @@ private final class TestRecoveryCandidateSource {
 
 @MainActor
 private final class TestNetworkPathMonitor: NetworkPathMonitoring {
-    private var receiveStatus: (@MainActor @Sendable (NetworkPathStatus) -> Void)?
+    private var receiveStatus: (@MainActor @Sendable (NetworkAvailability) -> Void)?
     private(set) var startCount = 0
 
     func start(
-        receiveStatus: @escaping @MainActor @Sendable (NetworkPathStatus) -> Void
+        receiveStatus: @escaping @MainActor @Sendable (NetworkAvailability) -> Void
     ) {
         startCount += 1
         self.receiveStatus = receiveStatus
     }
 
-    func cancel() {
-        receiveStatus = nil
-    }
-
-    func send(_ status: NetworkPathStatus) {
+    func send(_ status: NetworkAvailability) {
         receiveStatus?(status)
     }
 }

@@ -5,14 +5,8 @@ import Foundation
 /// The recorder never reads or writes `WorkoutSession` directly (ADR 0005). It only compares
 /// these snapshots with its device-local ledger.
 public struct AppleHealthWorkoutSnapshot: Equatable, Sendable {
-    public enum Status: Equatable, Sendable {
-        case active
-        case completed
-        case discarded
-    }
-
     public let workoutID: UUID
-    public let status: Status
+    public let status: WorkoutSessionStatus
     public let startedAt: Date
     public let endedAt: Date?
     public let updatedAt: Date
@@ -20,24 +14,6 @@ public struct AppleHealthWorkoutSnapshot: Equatable, Sendable {
     public let isDeleted: Bool
     /// The Current Owner can see this workout. An Active Workout hidden by sign-out (ADR 0004) is not visible.
     public let isVisible: Bool
-
-    public init(
-        workoutID: UUID,
-        status: Status,
-        startedAt: Date,
-        endedAt: Date?,
-        updatedAt: Date,
-        isDeleted: Bool,
-        isVisible: Bool
-    ) {
-        self.workoutID = workoutID
-        self.status = status
-        self.startedAt = startedAt
-        self.endedAt = endedAt
-        self.updatedAt = updatedAt
-        self.isDeleted = isDeleted
-        self.isVisible = isVisible
-    }
 }
 
 /// Whether Baros may write workouts to Apple Health. It reflects write authorization for workouts,
@@ -61,18 +37,6 @@ public struct AppleHealthEnvironment: Equatable, Sendable {
     public let now: Date
     /// Nil when there's no link or another workout is already using it to launch.
     public let watchAvailability: AppleHealthWatchAvailability?
-
-    public init(
-        isSettingEnabled: Bool,
-        authorization: AppleHealthAuthorization,
-        now: Date,
-        watchAvailability: AppleHealthWatchAvailability? = nil
-    ) {
-        self.isSettingEnabled = isSettingEnabled
-        self.authorization = authorization
-        self.now = now
-        self.watchAvailability = watchAvailability
-    }
 
     var allowsWriting: Bool {
         isSettingEnabled && authorization == .authorized

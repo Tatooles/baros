@@ -209,7 +209,8 @@ public final class SyncObservability: SyncObserving {
                 failure,
                 pseudonymousCurrentOwnerID: pseudonymousCurrentOwnerID
             )
-            recordEventWithLifecycleBreadcrumb(observation)
+            sink.record(Self.makeLifecycleBreadcrumb(from: observation))
+            sink.record(observation)
         }
     }
 
@@ -231,11 +232,6 @@ public final class SyncObservability: SyncObserving {
             fingerprint: [],
             pseudonymousCurrentOwnerID: pseudonymousCurrentOwnerID
         ))
-    }
-
-    private func recordEventWithLifecycleBreadcrumb(_ observation: SanitizedSyncObservation) {
-        sink.record(Self.makeLifecycleBreadcrumb(from: observation))
-        sink.record(observation)
     }
 
     private static func makeFailureObservation(
@@ -270,7 +266,7 @@ public final class SyncObservability: SyncObserving {
     ) -> SanitizedSyncObservation {
         SanitizedSyncObservation(
             kind: .breadcrumb,
-            level: observation.kind == .durableFailure ? .warning : .info,
+            level: .warning,
             phase: observation.phase,
             entityKind: observation.entityKind,
             operation: observation.operation,
@@ -337,9 +333,6 @@ enum TransientSyncConditionClassifier {
     }
 
     private static func urlErrorCode(from error: Error) -> URLError.Code? {
-        if let urlError = error as? URLError {
-            return urlError.code
-        }
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain {
             return URLError.Code(rawValue: nsError.code)
@@ -362,14 +355,7 @@ public struct SentryRuntimeConfiguration: Equatable {
         let dsn = (info["SentryDSN"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let environmentValue = (info["BarosEnvironment"] as? String) ?? ""
-        let explicitFlag: Bool = switch info["SentryEnabled"] {
-        case let value as Bool:
-            value
-        case let value as String:
-            ["1", "true", "yes"].contains(value.lowercased())
-        default:
-            false
-        }
+        let explicitFlag = (info["SentryEnabled"] as? String).map { ["1", "true", "yes"].contains($0.lowercased()) } ?? false
         let isProduction = environmentValue.caseInsensitiveCompare("Production") == .orderedSame
         #if DEBUG
         let isDevelopment = environmentValue.caseInsensitiveCompare("Development") == .orderedSame

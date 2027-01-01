@@ -1,5 +1,3 @@
-import Foundation
-
 public enum ExerciseTrackingMethod: String, CaseIterable, Identifiable, Sendable {
     case reps
     case duration

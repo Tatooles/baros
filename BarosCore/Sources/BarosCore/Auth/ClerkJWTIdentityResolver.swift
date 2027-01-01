@@ -50,11 +50,7 @@ public enum ClerkJWTIdentityResolver {
         var base64 = value
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
-
-        let paddingLength = (4 - base64.count % 4) % 4
-        if paddingLength > 0 {
-            base64.append(String(repeating: "=", count: paddingLength))
-        }
+        base64.append(String(repeating: "=", count: (4 - base64.count % 4) % 4))
 
         return Data(base64Encoded: base64)
     }

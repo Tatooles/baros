@@ -46,7 +46,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
     }
 
     private func snapshot(
-        _ status: AppleHealthWorkoutSnapshot.Status,
+        _ status: WorkoutSessionStatus,
         endedAfter minutes: Double? = nil,
         isVisible: Bool = true,
         isDeleted: Bool = false
@@ -261,7 +261,7 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         let reconciler = makeReconciler()
         await startOnWatch(reconciler)
 
-        reconciler.prepareForLocalDataReset()
+        reconciler.localDataResetWillBegin()
 
         XCTAssertEqual(watch.commands, [.discard(workoutID: id, token: watch.claims.first!.token)])
         XCTAssertTrue(ledger.entries.isEmpty)
@@ -376,10 +376,10 @@ final class AppleHealthWatchWriterTests: XCTestCase {
         source.snapshots = [snapshot(.active)]
         await reconciler.requestReconciliation().value
 
-        reconciler.prepareForLocalDataReset()
+        reconciler.localDataResetWillBegin()
         XCTAssertEqual(watch.launchCancellations, 1, "The Watch session is told to end")
         source.snapshots = []
-        reconciler.resumeAfterLocalDataReset(succeeded: true)
+        reconciler.localDataResetDidEnd(succeeded: true)
         await reconciler.requestReconciliation().value
 
         XCTAssertTrue(watch.claims.isEmpty)
