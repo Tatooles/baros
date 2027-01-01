@@ -39,29 +39,17 @@ export const exercises = internalQuery({
     if (await accountDeletionBlocksOwner(ctx, args.ownerTokenIdentifier)) {
       return null;
     }
-    const rows = await ctx.db
-      .query("exercises")
-      .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
-        q.eq("ownerTokenIdentifier", args.ownerTokenIdentifier),
-      )
-      .order("desc")
-      .take(maxLibraryRows);
+    const { rows, isTruncated } = await newestExercises(ctx, args.ownerTokenIdentifier);
     const matching = rows
       .filter((row) => row.deletedAt === null && (args.includeArchived || !row.isArchived))
-      .map((row) => ({
-        id: row.clientId,
-        name: row.name,
-        ...libraryMetadata(row),
-        tracks: trackingMethod(row),
-        isArchived: row.isArchived,
-      }))
+      .map(exerciseView)
       .filter((exercise) => matchesSearch(exercise, args.search ?? ""))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     const end = args.offset + args.limit;
     return {
       exercises: matching.slice(args.offset, end),
       nextOffset: end < matching.length ? end : null,
-      isTruncated: rows.length === maxLibraryRows,
+      isTruncated,
     };
   },
 });
@@ -246,6 +234,29 @@ export const templates = internalQuery({
     };
   },
 });
+
+/** The library's rows, deleted ones included. */
+export async function newestExercises(ctx: QueryCtx, ownerTokenIdentifier: string) {
+  const rows = await ctx.db
+    .query("exercises")
+    .withIndex("by_ownerTokenIdentifier_and_serverUpdatedAt", (q) =>
+      q.eq("ownerTokenIdentifier", ownerTokenIdentifier),
+    )
+    .order("desc")
+    .take(maxLibraryRows);
+  return { rows, isTruncated: rows.length === maxLibraryRows };
+}
+
+/** An exercise as the library lists it. */
+export function exerciseView(exercise: Doc<"exercises">) {
+  return {
+    id: exercise.clientId,
+    name: exercise.name,
+    ...libraryMetadata(exercise),
+    tracks: trackingMethod(exercise),
+    isArchived: exercise.isArchived,
+  };
+}
 
 /** A template as the app lists it. */
 export async function templateView(ctx: QueryCtx, template: Doc<"workoutTemplates">) {
@@ -480,12 +491,12 @@ function libraryMetadata(exercise: Doc<"exercises">) {
   };
 }
 
-function trackingMethod(row: { trackingMethodRaw?: string }) {
+function trackingMethod(row: { trackingMethodRaw?: string }): "reps" | "duration" {
   return row.trackingMethodRaw === "duration" ? "duration" : "reps";
 }
 
 /** "smithMachine" as the app writes it: "Smith Machine". */
-function displayName(raw: string) {
+export function displayName(raw: string) {
   const words = raw.replace(/([a-z])([A-Z])/g, "$1 $2");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

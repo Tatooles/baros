@@ -2,12 +2,18 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
+import { equipment, muscleGroups } from "./mcp/exercises";
 import schema from "./schema";
 
 // The training tools, called as an assistant calls them. Sign-in itself is covered by
 // mcp.test.ts, so here every token "oat_<user>" simply belongs to that user.
 
 const modules = import.meta.glob("./**/*.{ts,js}");
+// @ts-expect-error convex-test declares glob without Vite's options.
+const appDomain = import.meta.glob("../BarosCore/Sources/BarosCore/Domain/*.swift", {
+  query: "?raw",
+  import: "default",
+});
 const issuer = "https://clerk.example.com";
 const resource = "https://mcp.example.com/mcp";
 
@@ -22,7 +28,7 @@ beforeEach(() => {
       client_id: "https://claude.ai/oauth/client.json",
       type: "oauth:access_token",
       subject: JSON.parse(String(init?.body)).access_token.replace("oat_", ""),
-      scopes: ["training:read", "templates:create"],
+      scopes: ["training:read", "templates:create", "exercises:create"],
       revoked: false,
       revocation_reason: null,
       expired: false,
@@ -753,6 +759,193 @@ describe("create_template", () => {
     ["name", { name: "x".repeat(101) }],
     ["exerciseIds", { exerciseIds: [] }],
     ["exerciseIds", { exerciseIds: Array.from({ length: 51 }, () => "bench") }],
+  ])("refuses a bad request and names the problem: %s", async (field, args) => {
+    expect(await refusal(await library(), args)).toContain(field);
+  });
+
+  test("refuses an account that is being deleted", async () => {
+    const t = await library();
+    await t.run((ctx) =>
+      ctx.db.insert("accountDeletionMarkers", {
+        ownerTokenIdentifier: `${issuer}|a`,
+        cancellationToken: "cancel",
+        createdAt: Date.now(),
+        phaseRaw: "deleting",
+      }),
+    );
+    expect(await refusal(t, {})).toContain("being deleted");
+  });
+});
+
+describe("create_exercise", () => {
+  const hackSquat = {
+    name: "Hack Squat",
+    equipment: "smithMachine",
+    muscleGroup: "quads",
+    tracks: "reps",
+  };
+
+  async function library() {
+    const t = testDb();
+    await addExercise(t, "bench", { name: "Bench Press" });
+    await addExercise(t, "old", { name: "Old Lift", isArchived: true });
+    await addExercise(t, "gone", { name: "Gone Lift", deletedAt: 5 });
+    await addExercise(t, "theirs", { name: "Their Lift" }, "b");
+    return t;
+  }
+
+  const all = (t: TestDb) => t.run((ctx) => ctx.db.query("exercises").collect());
+
+  async function refusal(t: TestDb, args: object) {
+    const before = await all(t);
+    const result = await call(t, "create_exercise", { ...hackSquat, ...args });
+    expect(result.isError).toBe(true);
+    expect(await all(t)).toEqual(before);
+    return result.content[0].text;
+  }
+
+  test("adds it to the library, and the phone downloads it as its own form would save it", async () => {
+    const t = await library();
+    const before = await all(t);
+
+    const created = await read(t, "create_exercise", { ...hackSquat, name: " Hack\n Squat " });
+    const uuid = expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    const listed = {
+      id: uuid,
+      name: "Hack Squat",
+      equipment: "Smith Machine",
+      muscleGroup: "Quads",
+      tracks: "reps",
+      isArchived: false,
+    };
+    expect(created).toEqual({ exercise: listed, alreadyExisted: false });
+    expect((await read(t, "list_exercises", { search: "hack" })).exercises).toEqual([
+      created.exercise,
+    ]);
+
+    const phone = t.withIdentity({ issuer, subject: "a", tokenIdentifier: `${issuer}|a` });
+    const { exercises: pulled } = (await phone.query(api.sync.fetchChanges, {
+      cursors: {
+        userSettings: 0,
+        exercises: 1, // Everything from before the call.
+        workoutSessions: 0,
+        loggedExercises: 0,
+        loggedSets: 0,
+      },
+    })) as { exercises: object[] };
+    expect(pulled).toEqual([
+      {
+        clientId: created.exercise.id,
+        createdAt: expect.closeTo(Date.now() / 1000, -2),
+        updatedAt: expect.closeTo(Date.now() / 1000, -2),
+        deletedAt: null,
+        serverUpdatedAt: expect.any(Number),
+        seedIdentifier: null,
+        name: "Hack Squat",
+        categoryRaw: "strength",
+        equipmentRaw: "smithMachine",
+        primaryMuscleRaw: "Quads",
+        primaryMuscleGroupRaw: "quads",
+        notes: "",
+        isArchived: false,
+        isSeeded: false,
+        trackingMethodRaw: "reps",
+      },
+    ]);
+    expect((await all(t)).slice(0, before.length)).toEqual(before);
+  });
+
+  test("a template can use it right away", async () => {
+    const t = await library();
+    const { exercise } = await read(t, "create_exercise", hackSquat);
+    const { template } = await read(t, "create_template", {
+      name: "Legs",
+      exerciseIds: [exercise.id],
+      requestKey: "key-legs-1",
+    });
+    expect(template.exercises).toMatchObject([{ exerciseId: exercise.id, name: "Hack Squat" }]);
+  });
+
+  test("a timed exercise tracks duration, and reps is the default", async () => {
+    const t = await library();
+    const plank = { name: "Plank", equipment: "bodyweight", muscleGroup: "core" };
+    expect(
+      (await read(t, "create_exercise", { ...plank, tracks: "duration" })).exercise.tracks,
+    ).toBe("duration");
+    expect((await read(t, "create_exercise", { ...plank, name: "Crunch" })).exercise.tracks).toBe(
+      "reps",
+    );
+  });
+
+  test("returns the one the library has instead of adding a second", async () => {
+    const t = await library();
+    const first = await read(t, "create_exercise", hackSquat);
+    const before = await all(t);
+
+    // A retry, and a request that differs in everything but the name and equipment.
+    expect(await read(t, "create_exercise", hackSquat)).toEqual({ ...first, alreadyExisted: true });
+    expect(
+      await read(t, "create_exercise", {
+        name: "bench  PRESS",
+        equipment: "barbell",
+        muscleGroup: "triceps",
+        tracks: "duration",
+      }),
+    ).toMatchObject({
+      exercise: { id: "bench", name: "Bench Press", muscleGroup: "Chest", tracks: "reps" },
+      alreadyExisted: true,
+    });
+    expect(await all(t)).toEqual(before);
+  });
+
+  test.each([
+    ["the same name with other equipment", "Bench Press", "dumbbell"],
+    ["a name the person deleted", "Gone Lift", "barbell"],
+    ["a name only someone else has", "Their Lift", "barbell"],
+  ])("adds %s", async (_, name, equipment) => {
+    const t = await library();
+    const created = await read(t, "create_exercise", { ...hackSquat, name, equipment });
+    expect(created).toMatchObject({ exercise: { name }, alreadyExisted: false });
+  });
+
+  test("points to the archived exercise instead of replacing it", async () => {
+    const text = await refusal(await library(), { name: "old lift", equipment: "barbell" });
+    expect(text).toContain("Old Lift");
+    expect(text).toContain("restore");
+  });
+
+  test("waits for the phone's first sync, so the built-in exercises still upload", async () => {
+    const t = testDb();
+    await addExercise(t, "theirs", {}, "b");
+    expect(await refusal(t, {})).toContain("sync once");
+  });
+
+  test("adds nothing when the library is too big to check for a match", async () => {
+    const t = await library();
+    const [{ _id, _creationTime, ...row }] = await all(t);
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 2000; index += 1) {
+        await ctx.db.insert("exercises", { ...row, clientId: `e${index}`, name: `Lift ${index}` });
+      }
+    });
+    expect(await refusal(t, {})).toContain("too many exercises");
+  });
+
+  test("offers exactly the equipment and muscle groups the app has", async () => {
+    const cases = async (file: string) => {
+      const source: string = await appDomain[`../BarosCore/Sources/BarosCore/Domain/${file}`]();
+      return [...source.matchAll(/^ {4}case (\w+)$/gm)].map(([, name]) => name).sort();
+    };
+    expect([...equipment].sort()).toEqual(await cases("ExerciseEquipment.swift"));
+    expect([...muscleGroups].sort()).toEqual(await cases("ExerciseMuscleGroup.swift"));
+  });
+
+  test.each([
+    ["notes", { notes: "Slow negatives" }],
+    ["name", { name: "  " }],
+    ["name", { name: "x".repeat(101) }],
+    ["equipment", { equipment: "Trap Bar" }],
+    ["muscleGroup", { muscleGroup: "legs" }],
   ])("refuses a bad request and names the problem: %s", async (field, args) => {
     expect(await refusal(await library(), args)).toContain(field);
   });

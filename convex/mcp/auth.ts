@@ -18,7 +18,7 @@ const opaqueTokenPrefix = "oat_";
  * have, so create one there before adding it here. Everyone already connected has to
  * approve again to get it.
  */
-export const connectionScopes = ["training:read", "templates:create"];
+export const connectionScopes = ["training:read", "templates:create", "exercises:create"];
 
 /**
  * Asks Clerk about the token on every request, so a disconnected assistant is
