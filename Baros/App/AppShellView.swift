@@ -12,6 +12,7 @@ struct AppShellView: View {
     let workoutLiveActivityCoordinator: WorkoutLiveActivityCoordinator
     @Query(filter: WorkoutSession.activeRows, sort: \.startedAt, order: .reverse)
     private var activeSessions: [WorkoutSession]
+    @State private var updateService = AppUpdateService.live()
 
     var body: some View {
         let activeSession = WorkoutSession.visibleActiveSessions(
@@ -22,6 +23,7 @@ struct AppShellView: View {
             navigationState: navigationState,
             activeWorkoutEngine: activeWorkoutEngine,
             workoutLiveActivityCoordinator: workoutLiveActivityCoordinator,
+            updateService: updateService,
             activeSession: activeSession,
             activeSessionID: activeSession?.id,
             hasUnfinishedWorkout: activeSessions.contains { !$0.isDeleted }
@@ -40,6 +42,7 @@ private struct AppShellContent: View {
     @Bindable var navigationState: AppNavigationState
     @Bindable var activeWorkoutEngine: ActiveWorkoutEngine
     let workoutLiveActivityCoordinator: WorkoutLiveActivityCoordinator
+    let updateService: AppUpdateService
     let activeSession: WorkoutSession?
     /// A save reports every property of the workout as changed, so reading even `activeSession.id`
     /// in `body` would rebuild this view after every set.
@@ -53,7 +56,9 @@ private struct AppShellContent: View {
 
     var body: some View {
         tabShell
-            .modifier(AppUpdatePrompt(isIdle: isIdleForAppUpdate))
+            .task(id: scenePhase) {
+                if scenePhase == .active { await updateService.check() }
+            }
             .background {
                 RestTimerLifecycleObserver(session: activeSession, timer: activeWorkoutEngine.restTimer,
                     ownerState: currentOwnerCoordinator.state)
@@ -213,16 +218,29 @@ private struct AppShellContent: View {
         return UIHangShellState(screen: UIHangScreen(tab: navigationState.selectedTab), presentation: presentation)
     }
 
+    private var updateOffer: AppUpdateOffer? {
+        isIdleForAppUpdate ? updateService.offer : nil
+    }
+
+    private var showsActiveWorkoutAccessory: Bool {
+        navigationState.mountsActiveWorkoutAccessory && activeSession != nil
+    }
+
     @ViewBuilder
     private var tabShell: some View {
         if #available(iOS 26.1, *) {
             tabs
-                .tabViewBottomAccessory(
-                    isEnabled: navigationState.mountsActiveWorkoutAccessory && activeSession != nil
-                ) {
-                    activeWorkoutAccessory
+                .tabViewBottomAccessory(isEnabled: showsActiveWorkoutAccessory || updateOffer != nil) {
+                    if showsActiveWorkoutAccessory {
+                        activeWorkoutAccessory
+                    } else if let updateOffer {
+                        AppUpdateBar(offer: updateOffer) { updateService.dismiss(updateOffer) }
+                            .accessibilityDynamicTypeForUITesting()
+                    }
                 }
-        } else if navigationState.mountsActiveWorkoutAccessory, activeSession != nil {
+        // iOS 26.0 has no `isEnabled`, so adding the accessory rebuilds the tabs and closes any sheet
+        // open on them. The update bar can appear at any moment, so it's left out there.
+        } else if showsActiveWorkoutAccessory {
             tabs
                 .tabViewBottomAccessory {
                     activeWorkoutAccessory
@@ -377,6 +395,7 @@ extension AppShellContent: @MainActor Equatable {
         lhs.navigationState === rhs.navigationState
             && lhs.activeWorkoutEngine === rhs.activeWorkoutEngine
             && lhs.workoutLiveActivityCoordinator === rhs.workoutLiveActivityCoordinator
+            && lhs.updateService === rhs.updateService
             && lhs.activeSession === rhs.activeSession
             && lhs.activeSessionID == rhs.activeSessionID
             && lhs.hasUnfinishedWorkout == rhs.hasUnfinishedWorkout

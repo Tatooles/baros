@@ -1,7 +1,7 @@
 import XCTest
 
 @MainActor
-final class AppUpdatePromptUITests: XCTestCase {
+final class AppUpdateBarUITests: XCTestCase {
     private func app(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--uitest-in-memory-store", "--uitest-force-signed-out-auth",
@@ -10,25 +10,26 @@ final class AppUpdatePromptUITests: XCTestCase {
         return app
     }
 
-    func testLaterPersistsAcrossRelaunch() {
+    func testDismissalPersistsAcrossRelaunch() {
         let app = app(extra: ["--uitest-update-reset"])
         app.launch()
-        let alert = app.alerts["Update available"]
-        XCTAssertTrue(alert.waitToExist(timeout: 12))
+        let dismiss = app.buttons["AppUpdateDismissButton"]
+        XCTAssertTrue(dismiss.waitToExist(timeout: 12))
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
         app.activate()
-        XCTAssertTrue(alert.waitToExist(timeout: 8))
-        XCTAssertTrue(alert.buttons["Update"].exists)
-        alert.buttons["Later"].tap()
-        XCTAssertFalse(alert.exists)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        XCTAssertTrue(waitUntil(timeout: 8) { dismiss.isHittable })
+        XCTAssertTrue(app.buttons["AppUpdateButton"].exists)
+        dismiss.tap()
+        XCTAssertTrue(dismiss.waitToDisappear(timeout: 3))
         app.terminate()
         app.launchArguments.removeAll { $0 == "--uitest-update-reset" }
         app.launch()
-        XCTAssertFalse(alert.waitForExistence(timeout: 4))
+        XCTAssertFalse(dismiss.waitForExistence(timeout: 4))
     }
 
-    func testHiddenOutgoingOwnerWorkoutDefersPrompt() {
+    func testHiddenOutgoingOwnerWorkoutHidesBar() {
         let app = app(extra: [
             "--uitest-update-reset", "--uitest-update-hidden-active-workout",
         ])
@@ -36,21 +37,21 @@ final class AppUpdatePromptUITests: XCTestCase {
         XCTAssertTrue(app.buttons["StartWorkoutButton"].waitToExist(timeout: 10))
         XCTAssertFalse(app.textFields["WorkoutTitle"].exists)
         XCTAssertFalse(app.buttons["ActiveWorkoutAccessory"].exists)
-        XCTAssertFalse(app.alerts["Update available"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["AppUpdateButton"].waitForExistence(timeout: 5))
     }
 
-    func testDeletedHiddenWorkoutDoesNotDeferPrompt() {
+    func testDeletedHiddenWorkoutDoesNotHideBar() {
         let app = app(extra: [
             "--uitest-update-reset", "--uitest-update-hidden-active-workout",
             "--uitest-update-hidden-workout-deleted",
         ])
         app.launch()
-        let alert = app.alerts["Update available"]
-        XCTAssertTrue(alert.waitToExist(timeout: 10))
-        alert.buttons["Later"].tap()
+        let dismiss = app.buttons["AppUpdateDismissButton"]
+        XCTAssertTrue(dismiss.waitToExist(timeout: 10))
+        dismiss.tap()
     }
 
-    func testModalDefersOfferUntilDismissal() {
+    func testBarArrivingUnderSheetLeavesSheetOpen() {
         let app = app(extra: ["--uitest-update-reset", "--uitest-update-delayed"])
         app.launch()
         let start = app.buttons["StartWorkoutButton"]
@@ -58,13 +59,14 @@ final class AppUpdatePromptUITests: XCTestCase {
         start.tap()
         let cancel = app.buttons["StartWorkoutCancelButton"]
         XCTAssertTrue(cancel.waitToExist(timeout: 3))
-        XCTAssertFalse(app.alerts["Update available"].waitForExistence(timeout: 6))
+        // The sheet is half height, so the bar behind it is still in the tree.
+        XCTAssertTrue(app.buttons["AppUpdateButton"].waitToExist(timeout: 8))
+        XCTAssertTrue(cancel.isHittable)
         cancel.tap()
-        XCTAssertTrue(app.alerts["Update available"].waitToExist(timeout: 5))
-        app.alerts["Update available"].buttons["Later"].tap()
+        XCTAssertTrue(waitUntil(timeout: 5) { !cancel.exists && app.buttons["AppUpdateButton"].isHittable })
     }
 
-    func testAccountDeletionDefersOfferUntilCloudRequestFinishes() {
+    func testAccountDeletionHidesBarUntilCloudRequestFinishes() {
         let app = app(extra: [
             "--uitest-update-reset", "--uitest-force-signed-in-auth",
             "--uitest-sync-owner", "issuer|ui_owner", "--uitest-seed-large-active-workout",
@@ -90,19 +92,17 @@ final class AppUpdatePromptUITests: XCTestCase {
         XCTAssertFalse(app.buttons["ActiveWorkoutAccessory"].exists)
         let release = app.buttons["UITestReleaseCloudDeletionButton"]
         XCTAssertTrue(release.waitToExist(timeout: 5))
-        XCTAssertFalse(app.alerts["Update available"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["AppUpdateButton"].waitForExistence(timeout: 2))
         release.tap()
-        // The prompt waits for the account change to end, then checks each second until
-        // nothing covers the screen. That took over 5 s on the CI runner.
-        XCTAssertTrue(app.alerts["Update available"].waitToExist(timeout: 10))
-        app.alerts["Update available"].buttons["Later"].tap()
+        XCTAssertTrue(app.buttons["AppUpdateButton"].waitToExist(timeout: 10))
+        app.buttons["AppUpdateDismissButton"].tap()
     }
 
-    func testOnboardingDefersPrompt() {
+    func testOnboardingHidesBar() {
         let app = app(extra: ["--uitest-update-reset", "--uitest-reset-first-run-experience"])
         app.launchArguments.removeAll { $0 == "--uitest-skip-first-run-experience" }
         app.launch()
-        XCTAssertFalse(app.alerts["Update available"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["AppUpdateButton"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Continue"].exists)
     }
 }

@@ -64,7 +64,11 @@ final class AppUpdateService {
         guard !checking else { return }
         checking = true
         defer { checking = false }
-        offer = nil
+        // The bar stays up during the check, so returning to the app doesn't make it blink.
+        offer = await availableOffer()
+    }
+
+    private func availableOffer() async -> AppUpdateOffer? {
         let throttled: Bool
         if let last = defaults.object(forKey: Self.attemptKey) as? Date,
            now().timeIntervalSince(last) < Self.interval { throttled = true }
@@ -73,12 +77,12 @@ final class AppUpdateService {
             defaults.set(now(), forKey: Self.attemptKey)
             defaults.removeObject(forKey: "appUpdate.cachedResponse")
         }
-        guard let country = await context() else { return }
+        guard let country = await context() else { return nil }
         do {
             let data: Data
             if throttled {
                 guard defaults.string(forKey: "appUpdate.cachedCountry") == country,
-                      let cached = defaults.data(forKey: "appUpdate.cachedResponse") else { return }
+                      let cached = defaults.data(forKey: "appUpdate.cachedResponse") else { return nil }
                 data = cached
             } else {
                 data = try await lookup(country)
@@ -86,19 +90,19 @@ final class AppUpdateService {
                 defaults.set(country, forKey: "appUpdate.cachedCountry")
             }
             guard let version = Self.compatibleVersion(data: data, installed: installedVersion, os: osVersion),
-                  !isDismissed(version) else { return }
-            offer = AppUpdateOffer(version: version, country: country)
-        } catch {}
+                  !isDismissed(version) else { return nil }
+            return AppUpdateOffer(version: version, country: country)
+        } catch {
+            return nil
+        }
     }
 
-    func later(_ offer: AppUpdateOffer) {
+    func dismiss(_ offer: AppUpdateOffer) {
         var dismissed = defaults.stringArray(forKey: Self.dismissedKey) ?? []
         if !isDismissed(offer.version) { dismissed.append(offer.version) }
         defaults.set(dismissed, forKey: Self.dismissedKey)
         self.offer = nil
     }
-
-    func didChooseUpdate() { offer = nil }
 
     private func isDismissed(_ version: String) -> Bool {
         (defaults.stringArray(forKey: Self.dismissedKey) ?? []).contains {
