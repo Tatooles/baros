@@ -542,6 +542,124 @@ describe("get_exercise_history", () => {
     expect(workoutIds(await history())).toEqual([]);
   });
 
+  describe("workouts that lost their library link", () => {
+    const oldName = { exerciseSnapshotName: "Bench" };
+    const history = async (t: TestDb, exerciseId = "bench") =>
+      workoutIds(await read(t, "get_exercise_history", { exerciseId }));
+
+    /** "Bench", since renamed to "Bench Press", with one linked and one unlinked workout. */
+    async function renamed() {
+      const t = testDb();
+      await addExercise(t, "bench", { name: "Bench Press" });
+      await addWorkout(t, "linked", "2026-12-02T12:00:00Z", [{ ...oldName, sets: [{}] }]);
+      await addWorkout(t, "unlinked", "2026-12-01T12:00:00Z", [
+        { ...oldName, exerciseClientId: null, sets: [{}] },
+      ]);
+      return t;
+    }
+
+    test("count under the exercise's old name after a rename", async () => {
+      expect(await history(await renamed())).toEqual(["linked", "unlinked"]);
+    });
+
+    test("don't count when another exercise was logged under the old name too", async () => {
+      const t = await renamed();
+      await addExercise(t, "other", { name: "Other" });
+      const other = { ...oldName, exerciseClientId: "other" };
+      await addWorkout(t, "planned", "2026-12-03T12:00:00Z", [
+        { ...other, sets: [{ isCompleted: false }] },
+      ]);
+      await addWorkout(t, "gone", "2026-12-03T12:00:00Z", [{ ...other, sets: [{}] }], {
+        deletedAt: 5,
+      });
+      expect(await history(t)).toEqual(["linked", "unlinked"]);
+
+      await addWorkout(t, "done", "2026-12-03T12:00:00Z", [{ ...other, sets: [{}] }]);
+      expect(await history(t)).toEqual(["linked"]);
+      expect(await history(t, "other")).toEqual(["done"]);
+    });
+
+    test.each([
+      ["workouts", 1000, 0],
+      ["sets", 5, 400],
+    ])("don't count when a rival has too many %s to check", async (_what, workouts, sets) => {
+      const t = await renamed();
+      await addExercise(t, "other", { name: "Other" });
+      for (let index = 0; index < workouts; index += 1) {
+        await addWorkout(t, `planned${index}`, "2026-12-03T12:00:00Z", [
+          {
+            ...oldName,
+            exerciseClientId: "other",
+            sets: Array.from({ length: sets }, () => ({ isCompleted: false })),
+          },
+        ]);
+      }
+
+      const page = await read(t, "get_exercise_history", { exerciseId: "bench" });
+      expect(workoutIds(page)).toEqual(["linked"]);
+      expect(page.isTruncated).toBe(true);
+    });
+
+    test("don't count for an exercise whose own claim is too much to check", async () => {
+      const t = testDb();
+      await addExercise(t, "bench", { name: "Bench Press" });
+      await addExercise(t, "new", { name: "Bench" });
+      for (let index = 0; index < 5; index += 1) {
+        await addWorkout(t, `planned${index}`, "2026-12-03T12:00:00Z", [
+          { ...oldName, sets: Array.from({ length: 400 }, () => ({ isCompleted: false })) },
+        ]);
+      }
+      await addWorkout(t, "unlinked", "2026-12-01T12:00:00Z", [
+        { ...oldName, exerciseClientId: null, sets: [{}] },
+      ]);
+
+      for (const exerciseId of ["bench", "new"]) {
+        const page = await read(t, "get_exercise_history", { exerciseId });
+        expect(workoutIds(page)).toEqual([]);
+        expect(page.isTruncated).toBe(true);
+      }
+    });
+
+    test("stay with the renamed exercise when a new one takes the old name", async () => {
+      const t = await renamed();
+      await addExercise(t, "new", { name: "Bench" });
+
+      expect(await history(t)).toEqual(["linked", "unlinked"]);
+      expect(await history(t, "new")).toEqual([]);
+    });
+
+    test("go to the new exercise when the renamed one is archived", async () => {
+      const t = testDb();
+      await addExercise(t, "bench", { name: "Bench Press", isArchived: true });
+      await addExercise(t, "new", { name: "Bench" });
+      await addWorkout(t, "linked", "2026-12-02T12:00:00Z", [{ ...oldName, sets: [{}] }]);
+      await addWorkout(t, "unlinked", "2026-12-01T12:00:00Z", [
+        { ...oldName, exerciseClientId: null, sets: [{}] },
+      ]);
+
+      expect(await history(t)).toEqual(["linked"]);
+      expect(await history(t, "new")).toEqual(["unlinked"]);
+    });
+
+    test("match a linked workout from a build that didn't save the equipment", async () => {
+      const t = testDb();
+      await addExercise(t, "bench", { name: "Bench Press" });
+      await addWorkout(t, "linked", "2026-12-02T12:00:00Z", [
+        {
+          ...oldName,
+          exerciseSnapshotEquipmentRaw: "other",
+          hasSnapshotMetadata: false,
+          sets: [{}],
+        },
+      ]);
+      await addWorkout(t, "unlinked", "2026-12-01T12:00:00Z", [
+        { ...oldName, exerciseClientId: null, sets: [{}] },
+      ]);
+
+      expect(await history(t)).toEqual(["linked", "unlinked"]);
+    });
+  });
+
   test("works for an archived exercise and explains an unknown one", async () => {
     const t = testDb();
     await addExercise(t, "bench", { isArchived: true });
